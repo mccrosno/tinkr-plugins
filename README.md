@@ -1,0 +1,28 @@
+# tinkr-plugins
+
+My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop app that combines a chat with Claude, an editor and a terminal. Each plugin lives in its own folder and has its own README with details and settings.
+
+## Plugins
+
+| Plugin | What it does |
+|---|---|
+| [flight-deck](flight-deck/) | Session telemetry for Claude: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts. Needs Node.js. |
+| [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
+
+## Installing a plugin
+
+1. Copy the plugin's folder into your Tinkr plugins folder, `~/.config/tinkr/plugins` (on Windows, `C:\Users\<you>\.config\tinkr\plugins`).
+2. Keep the folder name as it is. Tinkr requires it to match the `"name"` in the plugin's `plugin.json`.
+3. Approve the plugin when Tinkr asks the first time it sees it.
+
+Plugins can also be turned on and off from Tinkr's plugin settings. Themes such as lavender-synthwave are picked in the Appearance panel.
+
+## Layout
+
+Each plugin folder follows Tinkr's convention: a `plugin.json` manifest (name, version, permissions, settings) and an `index.js` entry point, plus any supporting files.
+
+```
+tinkr-plugins/
+  flight-deck/
+  lavender-synthwave/
+```
