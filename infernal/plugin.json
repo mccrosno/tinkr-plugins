@@ -1,0 +1,12 @@
+{
+  "name": "infernal",
+  "displayName": "Infernal",
+  "version": "0.1.0",
+  "description": "An original DOOM-style first-person shooter in a panel. All art and sound are generated in code.",
+  "main": "index.js",
+  "settings": [
+    { "key": "sound", "label": "Sound effects", "type": "boolean", "default": true },
+    { "key": "volume", "label": "Volume", "description": "0 to 100.", "type": "number", "default": 40, "min": 0, "max": 100 },
+    { "key": "sensitivity", "label": "Mouse sensitivity", "description": "How fast the mouse turns you, 1 to 20.", "type": "number", "default": 6, "min": 1, "max": 20 }
+  ]
+}
