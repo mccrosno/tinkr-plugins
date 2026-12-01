@@ -1,0 +1,100 @@
+{
+  "name": "lavender-synthwave",
+  "displayName": "Lavender Synthwave",
+  "version": "1.1.0",
+  "description": "A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. Pick it in the Appearance panel.",
+  "main": "index.js",
+  "minTinkr": "0.4.0",
+  "permissions": ["ui", "pty:startup"],
+  "settings": [
+    {
+      "key": "palette",
+      "label": "Palette",
+      "type": "select",
+      "default": "lavender",
+      "options": [
+        { "value": "lavender", "label": "Lavender Dusk" },
+        { "value": "outrun", "label": "Neon Outrun" },
+        { "value": "miami", "label": "Miami Night" },
+        { "value": "ultraviolet", "label": "Ultraviolet" },
+        { "value": "pastel", "label": "Pastel Vapor" }
+      ]
+    },
+    { "key": "accent", "label": "Custom main color", "description": "A hex code or color name. Empty uses the palette's.", "type": "text", "default": "", "placeholder": "e.g. #b794ff" },
+    { "key": "accent2", "label": "Custom second color", "description": "The hot color in gradients and the grid. Empty uses the palette's.", "type": "text", "default": "", "placeholder": "e.g. #ff7ad9" },
+
+    { "key": "glass", "label": "Glass see-through (%)", "description": "How much of the wallpaper shows through the panels.", "type": "number", "default": 50, "min": 0, "max": 90, "step": 5 },
+    { "key": "workGlass", "label": "Editor and terminal see-through (%)", "description": "Kept lower so code stays easy to read.", "type": "number", "default": 30, "min": 0, "max": 90, "step": 5 },
+    { "key": "blur", "label": "Frost blur (px)", "type": "number", "default": 16, "min": 0, "max": 40 },
+
+    { "key": "gap", "label": "Gap between windows (px)", "type": "number", "default": 10, "min": 0, "max": 24 },
+    { "key": "radius", "label": "Corner rounding (px)", "type": "number", "default": 14, "min": 0, "max": 22 },
+    {
+      "key": "borders",
+      "label": "Window borders",
+      "type": "select",
+      "default": "focus",
+      "options": [
+        { "value": "focus", "label": "Spinning gradient on the window in use" },
+        { "value": "all", "label": "Spinning gradient on every window" },
+        { "value": "static", "label": "Still gradient" },
+        { "value": "off", "label": "None" }
+      ]
+    },
+    { "key": "borderWidth", "label": "Border width (px)", "type": "number", "default": 2, "min": 1, "max": 5 },
+    { "key": "borderSpeed", "label": "Border spin time (seconds)", "description": "Seconds for one turn. Lower is faster.", "type": "number", "default": 6, "min": 1, "max": 60 },
+    {
+      "key": "glow",
+      "label": "Neon glow",
+      "type": "select",
+      "default": "soft",
+      "options": [
+        { "value": "off", "label": "Off" },
+        { "value": "soft", "label": "Soft" },
+        { "value": "strong", "label": "Strong" }
+      ]
+    },
+
+    {
+      "key": "wallpaper",
+      "label": "Wallpaper",
+      "type": "select",
+      "default": "sunset",
+      "options": [
+        { "value": "sunset", "label": "Synthwave sunset" },
+        { "value": "grid", "label": "Grid and stars" },
+        { "value": "nebula", "label": "Nebula" },
+        { "value": "custom", "label": "My own picture" }
+      ]
+    },
+    { "key": "wallpaperFile", "label": "Own picture file", "description": "For \"My own picture\": copy it into the lavender-synthwave plugin folder and enter its file name.", "type": "text", "default": "", "placeholder": "e.g. city.png" },
+    { "key": "motion", "label": "Animate the wallpaper", "description": "Turn off if Tinkr feels slow or the laptop runs warm.", "type": "boolean", "default": true },
+    { "key": "brightness", "label": "Wallpaper brightness (%)", "type": "number", "default": 90, "min": 20, "max": 100, "step": 5 },
+
+    {
+      "key": "fontScope",
+      "label": "Monospace font",
+      "type": "select",
+      "default": "all",
+      "options": [
+        { "value": "all", "label": "Everywhere" },
+        { "value": "chrome", "label": "Bars, tabs and code only" },
+        { "value": "off", "label": "Leave Tinkr's fonts" }
+      ]
+    },
+    { "key": "fontName", "label": "Font name", "description": "An installed font. Empty uses FiraCode Nerd Font, then Cascadia Code.", "type": "text", "default": "", "placeholder": "e.g. Cascadia Code" },
+
+    { "key": "statusBar", "label": "Status bar above the message box", "type": "boolean", "default": true },
+    { "key": "visualizer", "label": "Visualizer bars", "description": "Bounces while Claude works. It reacts to activity, not sound.", "type": "boolean", "default": true },
+    { "key": "terminalFetch", "label": "Fetch screen in new terminals", "description": "A neofetch-style banner in new PowerShell terminals while this theme is on.", "type": "boolean", "default": true },
+    { "key": "scanlines", "label": "CRT scanlines", "type": "boolean", "default": true },
+    { "key": "scanlineStrength", "label": "Scanline strength (%)", "type": "number", "default": 10, "min": 2, "max": 40 }
+  ],
+  "contributes": {
+    "themes": ["Lavender Synthwave"],
+    "commands": [
+      "Lavender Synthwave: settings",
+      "Lavender Synthwave: next palette"
+    ]
+  }
+}

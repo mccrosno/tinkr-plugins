@@ -1,0 +1,179 @@
+// Turns telemetry.mjs output into the numbers the deck shows: totals, cost, context.
+//
+// Prices are Anthropic's first-party API rates per million tokens (as of November 2026).
+// Cache writes cost 1.25x input (5 minute) or 2x input (1 hour); fast mode doubles the rate.
+// On a subscription plan nothing is billed per token, so the deck labels this an estimate
+// of the API-equivalent cost.
+
+/** [pattern, input $/MTok, output $/MTok, cache read $/MTok, context window] — first match wins. */
+const PRICES = [
+  [/fable-5-2|mythos-5-2/, 8, 40, 0.2, 1_000_000],
+  [/fable-5|mythos-5/, 10, 50, 1.0, 1_000_000],
+  [/opus-5-5/, 4, 20, 0.2, 1_000_000],
+  [/opus-(5|4)/, 5, 25, 0.5, 1_000_000],
+  [/sonnet-5-5/, 2, 10, 0.1, 1_000_000],
+  [/sonnet-5/, 2, 10, 0.2, 1_000_000],
+  [/sonnet-4/, 3, 15, 0.3, 1_000_000],
+  [/haiku-5-5/, 0.1, 0.5, 0.01, 1_000_000],
+  [/haiku-4/, 1, 5, 0.1, 200_000],
+]
+const FALLBACK = PRICES[2]
+
+export function priceOf(model) {
+  return PRICES.find(([re]) => re.test(model)) ?? FALLBACK
+}
+
+/** Cost of one request in dollars. */
+export function costOf(req) {
+  const [, inP, outP, readP] = priceOf(req.model)
+  const m = req.fast ? 2 : 1
+  return (m * (req.in * inP + req.w5 * inP * 1.25 + req.w1 * inP * 2 + req.r * readP + req.out * outP)) / 1e6
+}
+
+/** Tokens sent as input to a request: what it had in context. */
+export const contextOf = (req) => req.in + req.w5 + req.w1 + req.r
+
+/** "claude-opus-5-5" -> "Opus 5.5". */
+export function prettyModel(id) {
+  const m = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id || '')
+  if (!m) return id || 'unknown model'
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+}
+
+/** "C--Users-me-GitHub-BPOS3" or a cwd -> "BPOS3". */
+export function prettyProject(cwd, slug) {
+  if (cwd) return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd
+  return (slug || '').split('-').filter(Boolean).pop() || slug || ''
+}
+
+/**
+ * Everything the deck draws, from one telemetry snapshot.
+ * opts: { window: tokens or 0 for the model's, subTools: count subagents' tool calls too,
+ *         staleMs: how long a silent, unfinished agent still counts as running }
+ */
+export function summarize(raw, opts = {}) {
+  const windowOverride = opts.window || 0
+  const now = Date.now()
+  const main = raw.requests.filter((r) => !r.side).sort((a, b) => a.t - b.t)
+  const side = raw.requests.filter((r) => r.side)
+  const sub = raw.subagents.flatMap((s) => s.requests).concat(side)
+
+  const sum = (list, f) => list.reduce((a, r) => a + f(r), 0)
+  const last = main.at(-1) ?? null
+  const model = last?.model ?? ''
+  const window = windowOverride > 0 ? windowOverride : priceOf(model)[4]
+  const context = last ? contextOf(last) : 0
+
+  const totals = {
+    requests: main.length,
+    input: sum(main, (r) => r.in),
+    write: sum(main, (r) => r.w5 + r.w1),
+    read: sum(main, (r) => r.r),
+    output: sum(main, (r) => r.out),
+    thinking: sum(main, (r) => r.think),
+    cost: sum(main, costOf),
+    subCost: sum(sub, costOf),
+    subOutput: sum(sub, (r) => r.out),
+    subRequests: sub.length,
+  }
+  const allInput = totals.input + totals.write + totals.read
+  totals.cacheHit = allInput ? totals.read / allInput : 0
+  totals.allCost = totals.cost + totals.subCost
+
+  const toolMap = {}
+  const addTools = (map) => {
+    for (const [name, t] of Object.entries(map || {})) {
+      const into = (toolMap[name] ??= { n: 0, err: 0 })
+      into.n += t.n
+      into.err += t.err
+    }
+  }
+  addTools(raw.tools)
+  if (opts.subTools) for (const a of raw.subagents) addTools(a.tools)
+  const tools = Object.entries(toolMap)
+    .map(([name, t]) => ({ name, n: t.n, err: t.err }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
+
+  const staleMs = opts.staleMs ?? 90_000
+  const agents = raw.subagents.map((a) => {
+    const tl = Object.values(a.tools || {})
+    const status = a.finished ? 'done' : now - (a.modified || a.end) < staleMs ? 'running' : 'stalled'
+    return {
+      id: a.id,
+      type: a.type || 'agent',
+      description: a.description || a.id,
+      model: a.model || a.requests.at(-1)?.model || '',
+      modelName: prettyModel(a.model || a.requests.at(-1)?.model || ''),
+      background: !!a.background,
+      start: a.start,
+      end: status === 'running' ? now : a.end,
+      status,
+      requests: a.requests.length,
+      output: sum(a.requests, (r) => r.out),
+      context: a.requests.length ? contextOf(a.requests.at(-1)) : 0,
+      cost: sum(a.requests, costOf),
+      toolCalls: tl.reduce((x, t) => x + t.n, 0),
+      toolErrors: tl.reduce((x, t) => x + t.err, 0),
+    }
+  })
+
+  return {
+    sessionId: raw.sessionId,
+    project: prettyProject(raw.cwd, raw.project),
+    branch: raw.branch,
+    effort: raw.effort,
+    model,
+    modelName: prettyModel(model),
+    fast: !!last?.fast,
+    window,
+    context,
+    contextPct: window ? context / window : 0,
+    prompts: raw.prompts,
+    subagents: raw.subagents.length,
+    agents,
+    agentsRunning: agents.filter((a) => a.status === 'running').length,
+    compactions: raw.compactions,
+    main,
+    totals,
+    tools,
+    toolCalls: tools.reduce((a, t) => a + t.n, 0),
+    toolErrors: tools.reduce((a, t) => a + t.err, 0),
+  }
+}
+
+// ---- Formatting ----
+
+export function fmtTok(n) {
+  if (n == null || !isFinite(n)) return '–'
+  if (n < 1000) return String(Math.round(n))
+  if (n < 1e6) return `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k`
+  return `${(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`
+}
+
+export function fmtCost(d) {
+  if (d == null || !isFinite(d)) return '–'
+  if (d === 0) return '$0.00'
+  if (d < 0.01) return '<$0.01'
+  return `$${d < 100 ? d.toFixed(2) : Math.round(d).toLocaleString()}`
+}
+
+export function fmtPct(p) {
+  if (!isFinite(p)) return '–'
+  return `${(p * 100).toFixed(p < 0.1 ? 1 : 0)}%`
+}
+
+export function fmtDur(ms) {
+  if (ms == null || ms < 0) return '–'
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+export function fmtClock(t) {
+  return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/** ok under 60%, warn under 85%, danger above. */
+export const levelOf = (p) => (p >= 0.85 ? 'danger' : p >= 0.6 ? 'warn' : 'ok')

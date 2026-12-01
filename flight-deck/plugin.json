@@ -1,0 +1,52 @@
+{
+  "name": "flight-deck",
+  "displayName": "Flight Deck",
+  "version": "0.2.0",
+  "description": "Session telemetry for Claude: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts. Reads Claude Code's session transcripts (read only) through Node.js.",
+  "main": "index.js",
+  "minTinkr": "0.2.0",
+  "permissions": ["ui", "run:node"],
+  "settings": [
+    { "key": "strip", "label": "Telemetry strip above the message box", "description": "A one-line readout of activity, context, cost and tool calls. Click it to open the deck.", "type": "boolean", "default": true },
+    { "key": "stripStyle", "label": "Telemetry strip contents", "type": "select", "default": "full",
+      "options": [{ "value": "full", "label": "Full: activity, context, cost, output, tools, agents" }, { "value": "compact", "label": "Compact: activity, context and cost" }] },
+
+    { "key": "showContext", "label": "Show the Context per request card", "type": "boolean", "default": true },
+    { "key": "showMix", "label": "Show the Token mix card", "type": "boolean", "default": true },
+    { "key": "showTools", "label": "Show the Tool calls card", "type": "boolean", "default": true },
+    { "key": "showAgents", "label": "Show the Agents card", "type": "boolean", "default": true },
+    { "key": "showActivity", "label": "Show the Activity card", "type": "boolean", "default": true },
+    { "key": "showTurns", "label": "Show the Recent turns card", "type": "boolean", "default": true },
+    { "key": "showCost", "label": "Show estimated cost", "description": "Turn off if you're on a subscription plan and the API-equivalent cost isn't useful to you.", "type": "boolean", "default": true },
+    { "key": "motion", "label": "Animate status lights and running agents", "description": "Always still when your system asks for reduced motion.", "type": "boolean", "default": true },
+
+    { "key": "palette", "label": "Chart colors", "description": "Follow the theme recolors the deck with every theme. Colorblind-safe uses a tested palette that stays distinguishable for all common kinds of color blindness.", "type": "select", "default": "theme",
+      "options": [{ "value": "theme", "label": "Follow the theme" }, { "value": "safe", "label": "Colorblind-safe" }] },
+    { "key": "colorThinking", "label": "Color override: thinking, cache reads, context chart", "description": "Any CSS color, e.g. #4f8cff or rebeccapurple. Leave empty to use the palette.", "type": "text", "default": "", "placeholder": "From palette" },
+    { "key": "colorReplying", "label": "Color override: replying, cache writes", "type": "text", "default": "", "placeholder": "From palette" },
+    { "key": "colorTool", "label": "Color override: tools, uncached input", "type": "text", "default": "", "placeholder": "From palette" },
+    { "key": "colorOutput", "label": "Color override: output tokens", "type": "text", "default": "", "placeholder": "From palette" },
+    { "key": "colorAgents", "label": "Color override: agents", "type": "text", "default": "", "placeholder": "From palette" },
+    { "key": "colorOk", "label": "Color override: OK (context meter, finished)", "type": "text", "default": "", "placeholder": "From theme" },
+    { "key": "colorWarn", "label": "Color override: warning (waiting, quiet agents)", "type": "text", "default": "", "placeholder": "From theme" },
+    { "key": "colorDanger", "label": "Color override: danger (failures, full context)", "type": "text", "default": "", "placeholder": "From theme" },
+
+    { "key": "refresh", "label": "Refresh session data every (seconds)", "description": "Also refreshes after every reply, and every 5 seconds while a subagent is running.", "type": "number", "default": 20, "min": 5, "max": 600 },
+    { "key": "session", "label": "Pin to a session id", "description": "Leave empty to follow the most recently active session. Pin one if you also run Claude Code in a terminal. The id is in the tooltip of the project chip.", "type": "text", "default": "", "placeholder": "Most recent session" },
+    { "key": "contextWindow", "label": "Context window (tokens)", "description": "0 uses the model's window. Set it lower to measure against your own budget.", "type": "number", "default": 0, "min": 0, "max": 2000000, "step": 1000 },
+    { "key": "contextWarn", "label": "Context warning at (%)", "type": "number", "default": 60, "min": 1, "max": 100 },
+    { "key": "contextDanger", "label": "Context danger at (%)", "description": "Also puts a dot on the panel's icon.", "type": "number", "default": 85, "min": 1, "max": 100 },
+    { "key": "chartPoints", "label": "Requests in the context chart", "type": "number", "default": 120, "min": 10, "max": 1000 },
+    { "key": "timelineMinutes", "label": "Activity timeline length (minutes)", "type": "number", "default": 10, "min": 1, "max": 60 },
+    { "key": "recentTurns", "label": "Recent turns to list", "type": "number", "default": 5, "min": 1, "max": 20 },
+    { "key": "maxAgents", "label": "Agents to list", "description": "The most recent ones.", "type": "number", "default": 6, "min": 1, "max": 30 },
+    { "key": "agentStaleSeconds", "label": "An unfinished agent counts as running for (seconds)", "description": "After this long without writing anything, it's shown as quiet: it may have stopped.", "type": "number", "default": 90, "min": 10, "max": 3600 },
+    { "key": "subagentTools", "label": "Count subagents' tool calls in the Tool calls card", "type": "boolean", "default": false }
+  ],
+  "contributes": {
+    "panels": ["Flight Deck"],
+    "commands": ["Flight Deck: show or hide", "Flight Deck: refresh session data", "Flight Deck: show or hide the telemetry strip"],
+    "actions": ["Flight Deck (title bar)"],
+    "layouts": ["Flight Deck cockpit"]
+  }
+}
