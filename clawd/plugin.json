@@ -1,0 +1,35 @@
+{
+  "name": "clawd",
+  "displayName": "Claw'd",
+  "version": "0.3.0",
+  "description": "A little pet Claw'd on the message box that changes outfit and behavior with what you and Claude are doing. Click it to pet it, or type /clawd to see every outfit.",
+  "main": "index.js",
+  "minTinkr": "0.4.0",
+  "permissions": ["ui", "pointer", "agent:tools"],
+  "settings": [
+    {
+      "key": "size",
+      "label": "Size",
+      "type": "select",
+      "default": "medium",
+      "options": [
+        { "value": "small", "label": "Small" },
+        { "value": "medium", "label": "Medium" },
+        { "value": "large", "label": "Large" }
+      ]
+    },
+    { "key": "speed", "label": "Walking speed (pixels a second)", "type": "number", "default": 35, "min": 5, "max": 200 },
+    { "key": "sleepAfter", "label": "Fall asleep after (seconds of quiet)", "type": "number", "default": 90, "min": 10, "max": 3600 },
+    { "key": "climbing", "label": "Climb around", "description": "Where Claw'd may jump, put up ladders and parachute off things. Floors and the message box are always allowed.", "type": "select", "default": "everywhere",
+      "options": [
+        { "value": "everywhere", "label": "Everywhere" },
+        { "value": "chat", "label": "Only on chat messages" },
+        { "value": "panels", "label": "Only in other panels" },
+        { "value": "off", "label": "Nowhere extra" }
+      ] },
+    { "key": "roam", "label": "Visit other panes", "description": "Lets Claw'd visit the panes around now and then: by door to the sides, ladder up and parachute down.", "type": "boolean", "default": true },
+    { "key": "portalSpeed", "label": "Speed to get through a divider", "description": "How fast your mouse must move (pixels a second) to drag or throw Claw'd into another pane. Higher is harder.", "type": "number", "default": 1500, "min": 0, "max": 10000, "step": 100 },
+    { "key": "eggs", "label": "Easter eggs", "description": "Lets Claw'd react to particular panels and themes in quiet moments.", "type": "boolean", "default": true },
+    { "key": "clickable", "label": "Click to pet, drag to move", "description": "Turn off if Claw'd gets in the way of clicking things.", "type": "boolean", "default": true }
+  ]
+}
