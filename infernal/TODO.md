@@ -2,7 +2,9 @@
 
 This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 
-## Status (2026-12-01)
+> **Superseded by 0.3.0 (2026-12-02).** Version 0.3 was built from [`SPEC-v3.md`](SPEC-v3.md): a fourth level with a boss, two more weapons and three more enemies, triggers and lava, 52 sound effects and four music tracks rendered by `music.js`. Its tests live in [`../infernal-dev`](../infernal-dev/). They pass in Node or Bun, but 0.3 hasn't been checked by hand in the real panel yet. The rest of this file is the 0.2 plan, kept for reference.
+
+## Status of 0.2 (2026-12-01)
 
 Steps 1 to 5 and 7 are done: `art.js`, `audio.js`, the new `index.js`, `plugin.json` 0.2.0 and the README. It passes the fake-browser test in Node (every run under "Testing", plus checks of shooting, auto-switching, armor and pathfinding) and loads in Tinkr with no errors. Still left:
 

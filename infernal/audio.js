@@ -1,124 +1,87 @@
-// Infernal's sound: effects designed with ZzFX (see sfx.js), and three original heavy-metal
-// tracks scheduled live with Web Audio.
+// Infernal's sound: effects designed with ZzFX (see sfx.js), and four original heavy-metal
+// tracks rendered in code (see music.js) and looped with Web Audio.
+//
+// Nothing here blocks for long: the music renders in short chunks in the background, and
+// the effects are made a few at a time after the first click (any effect that is asked for
+// before its turn is made on the spot).
 
 import { SFX, renderSfx } from './sfx.js'
+import { renderSteps, runChunked, MUSIC_RATE, TRACKS, TRACK_COUNT } from './music.js'
 
 /** The rate the effects are rendered at. */
 export const SFX_RATE = 44100
+/** One entry per music track: { name, bpm, seconds }. */
+export const SONG_DATA = TRACKS
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
-const white = () => Math.random() * 2 - 1
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
+const isTrack = (i) => Number.isInteger(i) && i >= 0 && i < TRACK_COUNT
 
-// ---------------------------------------------------------------------------
-// Music notation (see TODO.md): 16 steps a bar, "|" between bars.
-
-const SONGS = [
-  {
-    name: 'Outpost', root: 38, bpm: 138,
-    A: {
-      gtr: '0m . 0m 0m 0m . 0m 0m 7 - - - 5 - 6 - | 0m . 0m 0m 0m . 0m 0m 3 - - - 1 - 0 -',
-      drm: 'x.kkS.kkx.kkS.kk|x.kkS.kkx.kkSsSs',
-    },
-    B: {
-      gtr: '10 - - - - - 8 - - - - - 7 - - - | 5 - - - - - 3 - - - 5 - 6 - - -',
-      drm: 'c...S...k.k.S...|x...S...k.k.SsSs',
-    },
-    lead: '7 - - 5 - - 3 - 5 - - - - - . . | 3 - 1 - 0 - - - - - - - . . . .',
-  },
-  {
-    name: 'Foundry', root: 36, bpm: 112,
-    A: {
-      gtr: '0m 0m . 0m 0m . 0m 0m . 0m . 3 - - 2 - | 0m 0m . 0m 0m . 0m 0m . 0m . 6 - - 5 -',
-      drm: 'x...h...S...h.k.|x...h...S...hSkS',
-    },
-    B: {
-      gtr: '6 - - - - - - - 5 - - - 3 - 1 - | 0 - - - - - - - - - - - . . . .',
-      drm: 'c...h...S...h...|x...h...S...SSSS',
-    },
-    lead: '12 - - - 11 - - - 8 - - - 7 - - - | 8 - - - 7 - 6 - 5 - - - - - . .',
-  },
-  {
-    name: 'Hell Gate', root: 35, bpm: 162,
-    A: {
-      gtr: '0m 0m 0m 0m 1 - 0m 0m 0m 0m 4 - 3 - 1 - | 0m 0m 0m 0m 1 - 0m 0m 7 - 6 - 5 - 4 -',
-      drm: 'x.k.S.k.x.k.S.k.|x.k.S.k.x.k.SSSS',
-    },
-    B: {
-      gtr: '5 - - - - - - - 6 - - - - - - - | 8 - - - 7 - - - 6 - - - 6 - 7 -',
-      drm: 'c.h.S.h.k.h.S.h.|x.h.S.h.k.h.SSSS',
-    },
-    lead: '12 - 10 - 8 - 7 - 8 - 10 - 12 - - - | 13 - 12 - 10 - 8 - 7 - - - - - - -',
-  },
-]
-
-/** Parses a melodic line into notes: { step, len, n, muted }. */
-export function parseLine(str) {
-  const tokens = str.replace(/\|/g, ' ').trim().split(/\s+/)
-  if (tokens.length !== 32) throw new Error(`music: expected 32 steps, got ${tokens.length}: ${str}`)
-  const notes = []
-  let cur = null
-  tokens.forEach((tk, step) => {
-    if (tk === '-') {
-      if (cur) cur.len++
-      return
-    }
-    cur = null
-    if (tk === '.') return
-    const muted = tk.endsWith('m')
-    const n = parseInt(tk, 10)
-    if (!Number.isFinite(n)) throw new Error(`music: bad token "${tk}"`)
-    cur = { step, len: 1, n, muted }
-    notes.push(cur)
-  })
-  return notes
-}
-
-function parseDrums(str) {
-  const s = str.replace(/\|/g, '')
-  if (s.length !== 32) throw new Error(`music: expected 32 drum steps, got ${s.length}`)
-  return s.split('')
-}
-
-// Sections play A A B C C B; C is A's guitar and drums with the lead on top.
-const ORDER = ['A', 'A', 'B', 'C', 'C', 'B']
-export const SONG_DATA = SONGS.map((s) => {
-  const A = { gtr: parseLine(s.A.gtr), drm: parseDrums(s.A.drm), lead: [] }
-  const B = { gtr: parseLine(s.B.gtr), drm: parseDrums(s.B.drm), lead: [] }
-  const C = { gtr: A.gtr, drm: A.drm, lead: parseLine(s.lead) }
-  return { ...s, sections: { A, B, C } }
-})
-
-// ---------------------------------------------------------------------------
-// The audio engine
+const MUSIC_LEVEL = 0.5 // the rendered tracks are mastered loud; this sits them under the effects
+const XFADE = 0.5 // seconds, switching tracks
+const FADE_IN = 0.3 // seconds, starting from silence
+const FADE_OUT = 0.3 // seconds, stopMusic
+const MAX_CACHED = 2 // rendered tracks kept (about 20 MB each)
+// Effects made at once on the first click: the ones heard in the first seconds.
+const FIRST_SFX = ['pistol', 'shotgun', 'fistSwing', 'punch', 'pickup', 'menuMove', 'menuSelect', 'playerPain']
 
 export function createAudio() {
   let ac = null
   let sfxBus = null
   let musicBus = null
-  let gtrBus = null
-  let leadBus = null
-  let noise = null
-  const buffers = {}
-  let raw = null
+  const buffers = {} // effect name -> AudioBuffer
+  const raw = {} // effect name -> Float32Array
   const lastPlayed = {}
   let musicVol = 0.5
   let sfxVol = 0.7
   let disposed = false
+  let pausedByUs = false
+  let sfxJob = null // { aborted } while effects are being made in the background
 
   // Music state
-  let track = -1
-  let nextTime = 0
-  let section = 0
-  let step = 0
-  let timer = 0
-  let running = false
+  let track = -1 // the track that should be playing
+  const cache = new Map() // index -> { pcm, buffer, loopStart, loopEnd, used }
+  let useClock = 0
+  const queue = [] // indices waiting to render, most wanted first
+  let job = null // { index, signal } for the render in progress
+  let playing = null // { index, src, gain }
+  const waiters = [] // renders waiting for resume()
 
-  // The effects are rendered once, on the first click or key press.
+  // --- Effects --------------------------------------------------------------
+  function renderOne(k) {
+    if (!raw[k]) raw[k] = renderSfx(SFX[k], SFX_RATE)
+    return raw[k]
+  }
+  /** Every effect rendered (for tests). */
   function sounds() {
-    if (!raw) {
-      raw = {}
-      for (const k in SFX) raw[k] = renderSfx(SFX[k], SFX_RATE)
-    }
+    for (const k in SFX) renderOne(k)
     return raw
+  }
+  function sfxBuffer(name) {
+    if (buffers[name]) return buffers[name]
+    if (!ac || !has(SFX, name)) return null
+    const data = renderOne(name)
+    const b = ac.createBuffer(1, data.length, SFX_RATE)
+    b.getChannelData(0).set(data)
+    buffers[name] = b
+    return b
+  }
+  function startSfxJob() {
+    const signal = { aborted: false }
+    sfxJob = signal
+    function* steps() {
+      for (const k in SFX) {
+        if (!ac) return
+        if (!buffers[k]) {
+          sfxBuffer(k)
+          yield
+        }
+      }
+    }
+    // About one effect per chunk: the longest takes ~20 ms on its own.
+    runChunked(steps(), { signal, budgetMs: 1, pause: waitWhilePaused })
+      .catch(() => {})
+      .finally(() => { if (sfxJob === signal) sfxJob = null })
   }
 
   function ensure() {
@@ -135,64 +98,10 @@ export function createAudio() {
     sfxBus.gain.value = sfxVol
     sfxBus.connect(ac.destination)
     musicBus = ac.createGain()
-    musicBus.gain.value = musicVol * 0.55
+    musicBus.gain.value = musicVol * MUSIC_LEVEL
     musicBus.connect(ac.destination)
-
-    // Guitar: distortion, a highpass, a scooped middle and a cabinet lowpass.
-    const shaper = ac.createWaveShaper()
-    const curve = new Float32Array(1024)
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i / (curve.length - 1)) * 2 - 1
-      curve[i] = Math.tanh(x * 9) * 0.8
-    }
-    shaper.curve = curve
-    shaper.oversample = '2x'
-    const hp = ac.createBiquadFilter()
-    hp.type = 'highpass'
-    hp.frequency.value = 90
-    const mid = ac.createBiquadFilter()
-    mid.type = 'peaking'
-    mid.frequency.value = 800
-    mid.Q.value = 1
-    mid.gain.value = -7
-    const cab = ac.createBiquadFilter()
-    cab.type = 'lowpass'
-    cab.frequency.value = 3200
-    cab.Q.value = 0.9
-    gtrBus = ac.createGain()
-    gtrBus.gain.value = 1.4
-    const gtrOut = ac.createGain()
-    gtrOut.gain.value = 0.28
-    gtrBus.connect(shaper)
-    shaper.connect(hp)
-    hp.connect(mid)
-    mid.connect(cab)
-    cab.connect(gtrOut)
-    gtrOut.connect(musicBus)
-
-    // Lead with an echo
-    leadBus = ac.createGain()
-    leadBus.gain.value = 0.16
-    const delay = ac.createDelay(1)
-    delay.delayTime.value = 0.3
-    const fb = ac.createGain()
-    fb.gain.value = 0.33
-    leadBus.connect(musicBus)
-    leadBus.connect(delay)
-    delay.connect(fb)
-    fb.connect(delay)
-    delay.connect(musicBus)
-
-    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
-    const d = noise.getChannelData(0)
-    for (let i = 0; i < d.length; i++) d[i] = white()
-
-    const S = sounds()
-    for (const k in S) {
-      const b = ac.createBuffer(1, S[k].length, SFX_RATE)
-      b.getChannelData(0).set(S[k])
-      buffers[k] = b
-    }
+    for (const k of FIRST_SFX) if (has(SFX, k)) sfxBuffer(k)
+    startSfxJob()
     return ac
   }
 
@@ -200,19 +109,21 @@ export function createAudio() {
   function unlock() {
     const a = ensure()
     if (a && a.state === 'suspended' && !pausedByUs) a.resume().catch(() => {})
-    if (a && track >= 0 && !running && !pausedByUs) startScheduler()
+    if (a && track >= 0 && !pausedByUs) startTrack()
   }
 
   /** Plays an effect. dist in map units (quieter with distance), pan -1..1. */
   function play(name, dist = 0, pan = 0) {
-    if (!ac || pausedByUs || !buffers[name] || sfxVol <= 0) return
+    if (!ac || pausedByUs || !has(SFX, name) || sfxVol <= 0) return
     const now = ac.currentTime
     if (lastPlayed[name] !== undefined && now - lastPlayed[name] < 0.03) return
     const k = clamp(1 - dist / 24, 0, 1) ** 1.5
     if (k <= 0.01) return
+    const buf = sfxBuffer(name) // made on the spot if the background job hasn't reached it
+    if (!buf) return
     lastPlayed[name] = now
     const src = ac.createBufferSource()
-    src.buffer = buffers[name]
+    src.buffer = buf
     src.playbackRate.value = 1 + (Math.random() * 2 - 1) * 0.05
     const g = ac.createGain()
     g.gain.value = k
@@ -229,236 +140,200 @@ export function createAudio() {
   }
 
   function setSfxVolume(v) {
-    sfxVol = clamp(v, 0, 100) / 100
+    const n = Number(v)
+    if (!Number.isFinite(n)) return
+    sfxVol = clamp(n, 0, 100) / 100
     if (sfxBus) sfxBus.gain.value = sfxVol
   }
   function setMusicVolume(v) {
-    musicVol = clamp(v, 0, 100) / 100
-    if (musicBus) musicBus.gain.value = musicVol * 0.55
-  }
-
-  // --- Instruments ------------------------------------------------------
-  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12)
-
-  function guitar(t, midi, dur, muted) {
-    const g = ac.createGain()
-    const end = t + (muted ? Math.min(dur, 0.09) : dur * 0.95)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(1, t + 0.005)
-    g.gain.setValueAtTime(1, Math.max(t + 0.006, end - 0.03))
-    g.gain.exponentialRampToValueAtTime(0.0001, end)
-    let dest = g
-    if (muted) {
-      const f = ac.createBiquadFilter()
-      f.type = 'lowpass'
-      f.frequency.value = 900
-      g.connect(f)
-      f.connect(gtrBus)
-    } else g.connect(gtrBus)
-    for (const [iv, det, lvl] of [[0, -7, 0.5], [0, 7, 0.5], [7, -5, 0.4], [7, 5, 0.4], [12, 0, 0.3]]) {
-      const o = ac.createOscillator()
-      o.type = 'sawtooth'
-      o.frequency.value = hz(midi + iv)
-      o.detune.value = det
-      const og = ac.createGain()
-      og.gain.value = lvl * 0.3
-      o.connect(og)
-      og.connect(dest)
-      o.start(t)
-      o.stop(end + 0.01)
+    const n = Number(v)
+    if (!Number.isFinite(n)) return
+    musicVol = clamp(n, 0, 100) / 100
+    if (musicBus) {
+      const p = musicBus.gain
+      const t = ac.currentTime
+      p.cancelScheduledValues(t)
+      p.setTargetAtTime(musicVol * MUSIC_LEVEL, t, 0.02)
     }
+    if (musicVol > 0) pump() // renders put off while the music was off
   }
 
-  function bass(t, midi, dur, muted) {
-    const o = ac.createOscillator()
-    o.type = 'square'
-    o.frequency.value = hz(midi)
-    const f = ac.createBiquadFilter()
-    f.type = 'lowpass'
-    f.frequency.value = muted ? 350 : 600
-    const g = ac.createGain()
-    const end = t + (muted ? Math.min(dur, 0.1) : dur * 0.95)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(0.32, t + 0.008)
-    g.gain.setValueAtTime(0.32, Math.max(t + 0.009, end - 0.03))
-    g.gain.exponentialRampToValueAtTime(0.0001, end)
-    o.connect(f)
-    f.connect(g)
-    g.connect(musicBus)
-    o.start(t)
-    o.stop(end + 0.01)
+  // --- Music: rendering -----------------------------------------------------
+  const waitWhilePaused = () => (pausedByUs && !disposed ? new Promise((r) => waiters.push(r)) : null)
+
+  /** Queues track i to render; urgent puts it first. */
+  function want(i, urgent) {
+    if (disposed || cache.has(i) || (job && job.index === i)) return
+    const at = queue.indexOf(i)
+    if (at >= 0) queue.splice(at, 1)
+    if (urgent) queue.unshift(i)
+    else queue.push(i)
+    // More renders than the cache holds would only push each other out.
+    if (queue.length > MAX_CACHED) queue.length = MAX_CACHED
+    pump()
   }
 
-  function lead(t, midi, dur) {
-    const g = ac.createGain()
-    const end = t + dur * 0.97
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(1, t + 0.02)
-    g.gain.setValueAtTime(1, Math.max(t + 0.021, end - 0.05))
-    g.gain.exponentialRampToValueAtTime(0.0001, end)
-    g.connect(leadBus)
-    const lfo = ac.createOscillator()
-    lfo.frequency.value = 5.5
-    const lfoG = ac.createGain()
-    lfoG.gain.value = 18 // cents
-    lfo.connect(lfoG)
-    for (const type of ['square', 'sawtooth']) {
-      const o = ac.createOscillator()
-      o.type = type
-      o.frequency.value = hz(midi)
-      lfoG.connect(o.detune)
-      const og = ac.createGain()
-      og.gain.value = 0.4
-      o.connect(og)
-      og.connect(g)
-      o.start(t)
-      o.stop(end + 0.01)
-    }
-    lfo.start(t)
-    lfo.stop(end + 0.01)
+  function pump() {
+    if (job || disposed || !queue.length || musicVol <= 0) return
+    const index = queue.shift()
+    const signal = { aborted: false }
+    job = { index, signal }
+    runChunked(renderSteps(index, MUSIC_RATE), { signal, pause: waitWhilePaused })
+      .then(({ value }) => { if (!signal.aborted && !disposed) store(index, value) })
+      .catch((err) => {
+        if (err && err.name !== 'AbortError' && globalThis.console) console.warn('Infernal: music render failed', err)
+      })
+      .finally(() => {
+        if (job && job.signal === signal) job = null
+        pump()
+      })
   }
 
-  function noiseHit(t, type, freq, dur, level) {
-    const s = ac.createBufferSource()
-    s.buffer = noise
-    const f = ac.createBiquadFilter()
-    f.type = type
-    f.frequency.value = freq
-    const g = ac.createGain()
-    g.gain.setValueAtTime(level, t)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-    s.connect(f)
-    f.connect(g)
-    g.connect(musicBus)
-    s.start(t, Math.random() * 0.5)
-    s.stop(t + dur + 0.01)
-  }
-
-  function kick(t) {
-    const o = ac.createOscillator()
-    o.frequency.setValueAtTime(130, t)
-    o.frequency.exponentialRampToValueAtTime(42, t + 0.12)
-    const g = ac.createGain()
-    g.gain.setValueAtTime(0.9, t)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25)
-    o.connect(g)
-    g.connect(musicBus)
-    o.start(t)
-    o.stop(t + 0.26)
-  }
-  function snare(t) {
-    noiseHit(t, 'highpass', 1200, 0.16, 0.55)
-    const o = ac.createOscillator()
-    o.type = 'triangle'
-    o.frequency.setValueAtTime(200, t)
-    o.frequency.exponentialRampToValueAtTime(140, t + 0.08)
-    const g = ac.createGain()
-    g.gain.setValueAtTime(0.4, t)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1)
-    o.connect(g)
-    g.connect(musicBus)
-    o.start(t)
-    o.stop(t + 0.11)
-  }
-  const hat = (t) => noiseHit(t, 'highpass', 7000, 0.04, 0.22)
-  const crash = (t) => noiseHit(t, 'highpass', 4000, 1.2, 0.3)
-
-  function drum(t, ch) {
-    if (ch === 'k' || ch === 'x' || ch === 'c') kick(t)
-    if (ch === 's' || ch === 'S') snare(t)
-    if (ch === 'h' || ch === 'x' || ch === 'S') hat(t)
-    if (ch === 'c') crash(t)
-  }
-
-  // --- Scheduler --------------------------------------------------------
-  function scheduleStep(t, song, sec, st) {
-    if (musicVol <= 0) return // keep time, create nothing
-    const stepDur = 60 / song.bpm / 4
-    for (const n of sec.gtr) {
-      if (n.step !== st) continue
-      guitar(t, song.root + 12 + n.n, n.len * stepDur, n.muted)
-      bass(t, song.root + n.n, n.len * stepDur, n.muted)
-    }
-    for (const n of sec.lead) if (n.step === st) lead(t, song.root + 24 + n.n, n.len * stepDur)
-    const d = sec.drm[st]
-    if (d && d !== '.') drum(t, d)
-  }
-
-  function tick() {
-    if (!ac || track < 0) return
-    const song = SONG_DATA[track]
-    const stepDur = 60 / song.bpm / 4
-    if (nextTime < ac.currentTime) nextTime = ac.currentTime + 0.02
-    let guard = 0
-    while (nextTime < ac.currentTime + 0.12 && guard++ < 64) {
-      const sec = song.sections[ORDER[section]]
-      scheduleStep(nextTime, song, sec, step)
-      nextTime += stepDur
-      step++
-      if (step >= 32) {
-        step = 0
-        section = (section + 1) % ORDER.length
+  function store(i, pcm) {
+    cache.set(i, { pcm, buffer: null, loopStart: pcm.loopStart, loopEnd: pcm.loopEnd, used: ++useClock })
+    // Keep at most MAX_CACHED, never the one that should be playing or is.
+    while (cache.size > MAX_CACHED) {
+      let victim = -1
+      let oldest = Infinity
+      for (const [k, e] of cache) {
+        if (k === track || (playing && playing.index === k)) continue
+        if (e.used < oldest) { oldest = e.used; victim = k }
       }
+      if (victim < 0) break
+      cache.delete(victim)
     }
+    if (i === track) startTrack()
   }
 
-  function startScheduler() {
-    if (running || !ac || track < 0) return
-    running = true
-    tick()
-    timer = setInterval(tick, 40)
-  }
-  function stopScheduler() {
-    running = false
-    if (timer) clearInterval(timer)
-    timer = 0
+  /** The cached track as an AudioBuffer (made once there is a context; the PCM is then dropped). */
+  function bufferOf(e) {
+    if (!e.buffer && ac && e.pcm) {
+      const { left, right, sampleRate, length } = e.pcm
+      const b = ac.createBuffer(2, length, sampleRate)
+      if (b.copyToChannel) {
+        b.copyToChannel(left, 0)
+        b.copyToChannel(right, 1)
+      } else {
+        b.getChannelData(0).set(left)
+        b.getChannelData(1).set(right)
+      }
+      e.buffer = b
+      e.pcm = null
+    }
+    return e.buffer
   }
 
-  /** Starts track 0..2 from the top (or keeps it going if it's already playing). */
+  // --- Music: playing -------------------------------------------------------
+  /** Starts `track` if it's rendered and not already playing, crossfading from what plays. */
+  function startTrack() {
+    if (!ac || disposed || track < 0 || (playing && playing.index === track)) return
+    const e = cache.get(track)
+    if (!e) return
+    const buf = bufferOf(e)
+    if (!buf) return
+    e.used = ++useClock
+    const t = ac.currentTime
+    const src = ac.createBufferSource()
+    src.buffer = buf
+    src.loop = true
+    src.loopStart = e.loopStart
+    src.loopEnd = e.loopEnd
+    const g = ac.createGain()
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(1, t + (playing ? XFADE : FADE_IN))
+    src.connect(g)
+    g.connect(musicBus)
+    src.start(t)
+    if (playing) fadeOut(playing, XFADE)
+    playing = { index: track, src, gain: g }
+  }
+
+  function fadeOut(p, secs) {
+    const t = ac.currentTime
+    const gp = p.gain.gain
+    const v = Number.isFinite(gp.value) ? clamp(gp.value, 0, 1) : 1
+    gp.cancelScheduledValues(t)
+    gp.setValueAtTime(v, t)
+    gp.linearRampToValueAtTime(0, t + secs)
+    p.src.onended = () => {
+      try { p.src.disconnect(); p.gain.disconnect() } catch {}
+    }
+    try { p.src.stop(t + secs + 0.05) } catch {}
+  }
+
+  /**
+   * Plays track 0..3, looping (keeps it going if it's already the current track). If it isn't
+   * rendered yet it renders first, and what was playing carries on until it's ready.
+   */
   function playMusic(i) {
+    if (disposed) return
+    if (!isTrack(i)) {
+      stopMusic()
+      return
+    }
     if (i === track) return
     track = i
-    section = 0
-    step = 0
-    nextTime = ac ? ac.currentTime + 0.05 : 0
-    if (ac && !pausedByUs) {
-      stopScheduler()
-      startScheduler()
-    }
-  }
-  function stopMusic() {
-    track = -1
-    stopScheduler()
+    const e = cache.get(i)
+    if (e) {
+      e.used = ++useClock
+      startTrack()
+    } else want(i, true)
   }
 
-  let pausedByUs = false
-  /** The panel lost focus: suspend everything. */
+  /** Starts rendering track i in the background (no sound), so playMusic(i) starts at once. */
+  function prepareMusic(i) {
+    if (disposed || !isTrack(i)) return
+    const e = cache.get(i)
+    if (e) e.used = ++useClock
+    else want(i, false)
+  }
+
+  function stopMusic() {
+    track = -1
+    if (playing && ac) fadeOut(playing, FADE_OUT)
+    playing = null
+  }
+
+  /** The panel lost focus: suspend everything (rendering waits too). */
   function suspend() {
     pausedByUs = true
-    stopScheduler()
     if (ac && ac.state === 'running') ac.suspend().catch(() => {})
   }
   /** Focus came back. */
   function resume() {
     pausedByUs = false
+    for (const w of waiters.splice(0)) w()
     if (!ac) return
     if (ac.state === 'suspended') ac.resume().catch(() => {})
-    startScheduler()
+    startTrack()
   }
 
   function dispose() {
     disposed = true
-    stopScheduler()
+    if (job) job.signal.aborted = true
+    if (sfxJob) sfxJob.aborted = true
+    queue.length = 0
+    for (const w of waiters.splice(0)) w()
+    if (playing) {
+      try { playing.src.stop() } catch {}
+      playing = null
+    }
+    cache.clear()
+    for (const k in buffers) delete buffers[k]
+    for (const k in raw) delete raw[k]
     if (ac) ac.close().catch(() => {})
     ac = null
   }
 
   return {
-    unlock, play, setSfxVolume, setMusicVolume, playMusic, stopMusic, suspend, resume, dispose,
+    unlock, play, setSfxVolume, setMusicVolume, playMusic, prepareMusic, stopMusic, suspend, resume, dispose,
     get context() { return ac },
     get track() { return track },
     // For tests
     _sounds: sounds,
-    _tick: tick,
+    _music: () => ({
+      cached: [...cache.keys()], queue: queue.slice(), rendering: job ? job.index : -1,
+      playing: playing ? playing.index : -1, sfxReady: Object.keys(buffers).length,
+    }),
   }
 }

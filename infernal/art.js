@@ -212,6 +212,108 @@ function exitTex() {
   })
 }
 
+// Raw meat with dark creases, purple veins, half-buried ribs and a seam of teeth.
+function fleshTex() {
+  return makeTex((x, y) => {
+    const f = fbm(x, y, 100)
+    let k = 0.5 + 0.65 * f
+    let c = [158 * k, 36 * k, 34 * k]
+    const ridge = fbm(x + 5, y + 9, 102)
+    if (ridge > 0.6) {
+      const h = Math.min(1, (ridge - 0.6) * 4)
+      c = [c[0] + 80 * h, c[1] + 46 * h, c[2] + 44 * h] // wet highlights on the folds
+    }
+    const cr = Math.abs(vnoise(x, y, 16, 103) - 0.5)
+    if (cr < 0.05) c = mul(c, 0.3 + cr * 12) // deep creases
+    const v = Math.abs(vnoise(x, y, 8, 104) - 0.5) + Math.abs(vnoise(x, y, 32, 105) - 0.5) * 0.35
+    if (v < 0.035) {
+      const t = 1 - v / 0.035
+      c = [c[0] * (1 - t) + 92 * t, c[1] * (1 - t) + 24 * t, c[2] * (1 - t) + 70 * t] // veins
+    }
+    // A rib cage pushing through the meat: four arched ribs, buried at the ends
+    if (x >= 4 && x <= 60 && y <= 30) {
+      const t = (x - 32) / 28
+      for (let i = 0; i < 4; i++) {
+        const cy = 7 + i * 6 + t * t * 6 - (i - 1.5) * t * t * 1.2
+        const d = y - cy
+        const bury = Math.abs(t) + (fbm(x, i * 16, 106) - 0.5) * 0.6
+        if (bury > 0.85) continue
+        if (Math.abs(d) < 1.9) {
+          const b = (d < -0.8 ? 1.12 : d > 0.8 ? 0.62 : 0.95) * (0.85 + 0.2 * f) * (1 - Math.max(0, bury - 0.6))
+          return [228 * b, 210 * b, 176 * b]
+        }
+        if (d >= 1.9 && d < 3) return mul(c, 0.4) // shadow under each rib
+      }
+    }
+    // A lipless mouth of teeth
+    if (x >= 12 && x <= 51 && y >= 38 && y <= 58) {
+      const my = 47 + Math.sin((x - 12) * 0.16) * 2
+      const d = y - my
+      const half = 19.5 - Math.abs(x - 31.5)
+      const open = clamp(half * 0.35, 0, 1.4)
+      if (Math.abs(d) < open) return [22, 3, 4]
+      const tx = (x - 12) % 5
+      const tooth = clamp(half * 0.5, 0, 4) - Math.abs(tx - 2) * 1.3
+      if (d < 0 && -d < open + tooth) return tx === 0 ? [120, 100, 80] : -d > open + tooth - 1 ? [190, 172, 136] : [238, 226, 196]
+      if (d > 0 && d < open + tooth * 0.8) return tx === 0 ? [110, 90, 70] : [214, 198, 164]
+      const lip = Math.abs(d) - open - 4
+      if (lip < 3 && half > 0) return mul(c, lip < 0 ? 0.55 : 1.25 - lip * 0.08) // swollen lips
+    }
+    return c
+  })
+}
+
+// Skulls and long bones stacked in dark mortar.
+function boneTex() {
+  return makeTex((x, y) => {
+    const row = y >> 4
+    const ly = y & 15
+    const mortar = () => {
+      const k = 0.5 + 0.5 * fbm(x, y, 120)
+      return [46 * k, 36 * k, 30 * k]
+    }
+    const grime = 0.8 + 0.3 * fbm(x, y, 121)
+    const stain = fbm(x + 17, y + 3, 122) > 0.64 ? [0.72, 0.46, 0.38] : [1, 1, 1]
+    const boneCol = (k) => [226 * k * grime * stain[0], 210 * k * grime * stain[1], 172 * k * grime * stain[2]]
+    if ((row & 1) === 0) {
+      // A row of skulls
+      const off = row & 2 ? 8 : 0
+      const lx = (x + off) & 15
+      const tint = 0.85 + 0.2 * hash((x + off) >> 4, row, 123)
+      const dx = lx - 7.5
+      const dy = ly - 6.5
+      const r2 = dx * dx + dy * dy
+      const inCran = r2 < 36
+      const inJaw = ly >= 9 && ly <= 14 && lx >= 4 && lx <= 11
+      if (!inCran && !inJaw) return mortar()
+      // Eye sockets, nose and teeth
+      const e1 = (lx - 5) ** 2 + (ly - 7.5) ** 2
+      const e2 = (lx - 10) ** 2 + (ly - 7.5) ** 2
+      if (e1 < 3.2 || e2 < 3.2) return [16, 10, 8]
+      if (ly >= 9 && ly <= 11 && Math.abs(lx - 7.5) <= (ly - 8) * 0.6) return [24, 16, 12]
+      if (ly === 13 && (lx & 1)) return [40, 30, 24]
+      if (ly === 12) return [30, 22, 18]
+      const shade = inCran ? 1.15 - (dx + dy) * 0.045 - r2 * 0.006 : 0.85 - (ly - 9) * 0.03
+      return boneCol(shade * tint)
+    }
+    // A row of long bones, two per row
+    const band = ly < 8 ? 0 : 1
+    const cy = band ? 11.5 : 4
+    const off = ((hash(row, band, 124) * 4) | 0) * 8
+    const lx = (x + off) & 31
+    const d = ly - cy
+    const knob = Math.min(
+      (lx - 3) ** 2 + (d + 1.4) ** 2, (lx - 3) ** 2 + (d - 1.4) ** 2,
+      (lx - 28) ** 2 + (d + 1.4) ** 2, (lx - 28) ** 2 + (d - 1.4) ** 2,
+    )
+    if (knob < 5 || (lx > 3 && lx < 28 && Math.abs(d) < 1.8)) {
+      const k = (1.1 - d * 0.12) * (0.85 + 0.15 * hash(lx >> 3, row + band, 125))
+      return boneCol(k)
+    }
+    return mortar()
+  })
+}
+
 function tileFloor() {
   return makeTex((x, y) => {
     const lx = x & 15
@@ -272,6 +374,44 @@ function dirtFloor() {
   })
 }
 
+// Molten rock: bright orange-yellow flows around drifting plates of dark crust.
+function lavaFloor() {
+  const pts = []
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < 4; i++) pts.push([i * 16 + 2 + hash(i, j, 110) * 12, j * 16 + 2 + hash(i, j, 111) * 12, hash(i, j, 112)])
+  }
+  return makeTex((x, y) => {
+    let d1 = 1e9
+    let d2 = 1e9
+    let id = 0
+    for (const p of pts) {
+      for (let ox = -64; ox <= 64; ox += 64) {
+        for (let oy = -64; oy <= 64; oy += 64) {
+          const dx = x - p[0] - ox
+          const dy = y - p[1] - oy
+          const d = Math.sqrt(dx * dx + dy * dy)
+          if (d < d1) { d2 = d1; d1 = d; id = p[2] } else if (d < d2) d2 = d
+        }
+      }
+    }
+    const edge = d2 - d1
+    const f = fbm(x, y, 113)
+    const lim = 2.6 + f * 3
+    if (id > 0.38 && edge > lim) {
+      // Crust: dark basalt with hot cracks
+      if (edge < lim + 1.2) return [150, 36, 8]
+      const crack = Math.abs(vnoise(x, y, 8, 114) - 0.5) < 0.025
+      if (crack) return [230, 90, 14]
+      const k = 0.55 + 0.7 * fbm(x + 9, y + 21, 115)
+      return [48 * k, 28 * k, 22 * k]
+    }
+    // Molten flow: hottest along the seams
+    const t = clamp(1 - edge / 9 + (f - 0.5) * 0.8, 0, 1)
+    const swirl = 0.85 + 0.3 * vnoise(x, y, 4, 116)
+    return [255 * swirl, (96 + 150 * t) * swirl, (12 + 110 * t * t) * swirl]
+  })
+}
+
 function panelCeil() {
   return makeTex((x, y) => {
     const lx = x & 31
@@ -311,9 +451,11 @@ export function buildTextures() {
   const walls = [stoneTex(), brickTex(), metalTex(), techTex(), hellRockTex(), woodTex()]
   for (let l = 0; l < 4; l++) walls.push(doorTex(l))
   walls.push(exitTex())
+  walls.push(fleshTex(), boneTex()) // 11 flesh (K), 12 bone (N)
   return {
     walls, // indexed by levels.js WALL_TEX / DOOR_TEX / EXIT_TEX
-    floors: [tileFloor(), grateFloor(), woodFloor(), rockFloor(), dirtFloor()],
+    floors: [tileFloor(), grateFloor(), woodFloor(), rockFloor(), dirtFloor(), lavaFloor()], // 5 lava
+
     ceils: [panelCeil(), rockCeil(), lampCeil()],
     sky: buildSky(),
   }
@@ -686,6 +828,905 @@ function fiendDeath(n) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared bits for the bigger monsters
+
+const BONE = '#eadfc4'
+const BONE_D = '#9a8a6a'
+
+// A tapered limb through joint points (x0, y0, x1, y1, ...), from width w0 to w1.
+function limb(g, col, w0, w1, ...pts) {
+  g.strokeStyle = col
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  const n = pts.length / 2 - 1
+  for (let i = 0; i < n; i++) {
+    g.lineWidth = Math.max(0.2, w0 + (w1 - w0) * (n > 1 ? i / (n - 1) : 0))
+    g.beginPath()
+    g.moveTo(pts[i * 2], pts[i * 2 + 1])
+    g.lineTo(pts[i * 2 + 2], pts[i * 2 + 3])
+    g.stroke()
+  }
+}
+
+// Three claws at (x, y), pointing along dx (-1 left, 1 right, 0 down).
+function claws(g, x, y, dx, col = BONE, s = 1) {
+  for (let k = -1; k <= 1; k++) {
+    if (dx === 0) poly(g, col, x + k * 1.6 * s - 0.7 * s, y, x + k * 1.6 * s + 0.7 * s, y, x + k * 1.9 * s, y + 2.2 * s)
+    else poly(g, col, x, y + k * 1.1 * s - 0.6 * s, x, y + k * 1.1 * s + 0.6 * s, x + dx * 2.4 * s, y + k * 1.3 * s + 0.6 * s)
+  }
+}
+
+function strokeLine(g, col, w, ...pts) {
+  g.strokeStyle = col
+  g.lineWidth = w
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.beginPath()
+  g.moveTo(pts[0], pts[1])
+  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1])
+  g.stroke()
+}
+
+// ---------------------------------------------------------------------------
+// The hound: a lean, skinless hell-beast on four legs, ribs showing, eyes burning. Faces left,
+// head turned toward the viewer.
+
+function houndCols(pain, dead) {
+  if (pain) return { a: '#f4a894', m: '#d07a68', b: '#a85848', d: '#5a2018', s: '#ffe6da', eye: '#ffffff' }
+  if (dead) return { a: '#a83a2e', m: '#8a2a20', b: '#5a120c', d: '#240604', s: '#d08a78', eye: '#7a2010' }
+  return { a: '#d44c3a', m: '#a8302a', b: '#661410', d: '#2a0604', s: '#f4aa92', eye: '#fff27a' }
+}
+
+// Head in local coordinates: skull at 0,0, snout to the left. jaw 0..1 opens the mouth.
+function houndHead(g, c, jaw, eyesLit = true) {
+  // Bone spikes swept back
+  poly(g, BONE_D, 1, -4, 11, -9.5, 4, -1)
+  poly(g, BONE, 2, -2, 12.5, -4.5, 4, 1)
+  // Lower jaw and the inside of the mouth, hinged at (2, 3)
+  const a = -jaw * 0.8
+  const jx = (px, py) => [2 + px * Math.cos(a) - py * Math.sin(a), 3 + px * Math.sin(a) + py * Math.cos(a)]
+  if (jaw > 0.05) {
+    const [tx, ty] = jx(-13, 0.5)
+    poly(g, '#3a0404', 2, 3, -11.5, 3.5, tx, ty)
+    ell(g, (tx - 6) / 2 - 1, (ty + 4) / 2 + 0.5, 3.5, 1.2, '#b8303a', a * 0.5)
+  }
+  g.save()
+  g.translate(2, 3)
+  g.rotate(a)
+  poly(g, c.b, 1, -0.5, -12.5, 0, -11.5, 2.8, 0, 3.6)
+  for (let i = 0; i < 4; i++) poly(g, '#f4eedc', -11.5 + i * 2.6, 0.3, -10.1 + i * 2.6, 0.3, -10.8 + i * 2.6, -1.7)
+  g.restore()
+  // Skull and snout
+  g.fillStyle = rad(g, -1, -2, 8, [c.a, c.b])
+  g.beginPath(); g.ellipse(0, 0, 6.5, 5, 0, 0, Math.PI * 2); g.fill()
+  g.fillStyle = lin(g, 0, -3, 0, 4, [c.a, c.b])
+  poly(g, g.fillStyle, -3, -3.5, -11.5, 1, -12, 3.6, -1, 4)
+  // Bare bone over the brow and the bridge of the snout
+  poly(g, BONE, -1.5, -5, 4.5, -4.6, 1, -2.4, -9.5, 1, -11, 0.8)
+  poly(g, BONE_D, 1, -2.4, -9.5, 1, -9, 1.8, 0.5, -1.4)
+  // Upper fangs
+  for (let i = 0; i < 4; i++) poly(g, '#f4eedc', -11 + i * 2.5, 3.3, -9.7 + i * 2.5, 3.3, -10.4 + i * 2.5, 5.6)
+  ell(g, -11.2, 1.9, 0.7, 0.5, c.d)
+  // Two burning eyes
+  if (eyesLit) {
+    g.fillStyle = 'rgba(255,130,20,0.75)'
+    g.fillRect(-6, -2.8, 4.4, 3)
+    g.fillRect(-0.8, -2.6, 4, 3)
+  }
+  g.fillStyle = c.eye
+  g.fillRect(-5.4, -2.2, 3.2, 1.8)
+  g.fillRect(-0.2, -2, 2.8, 1.8)
+}
+
+const HOUND_POSES = {
+  walk0: {
+    legs: [[22, 40, 19, 50, 18, 56, 15, 61.5], [25, 40, 28, 49, 28, 55, 26, 61.5], [50, 38, 46, 47, 53, 53, 51, 61.5], [52, 37, 52, 46, 58, 53, 58, 61.5]],
+    head: [10, 35, 0], jaw: 0.15, tail: [64, 35, 62, 24],
+  },
+  walk1: {
+    legs: [[22, 40, 15, 47, 11, 53, 7, 60], [25, 40, 23, 50, 22, 56, 20, 61.5], [50, 38, 53, 46, 59, 51, 61, 57], [52, 37, 46, 46, 50, 54, 47, 61.5]],
+    head: [10, 36, 0.05], jaw: 0.2, tail: [63, 31, 63, 20], ty: -1,
+  },
+  wind: {
+    legs: [[22, 40, 16, 45, 15, 52, 11, 58], [25, 40, 22, 47, 23, 53, 19, 58], [50, 38, 44, 46, 51, 52, 48, 59], [52, 37, 48, 46, 55, 52, 54, 59]],
+    head: [11, 40, -0.15], jaw: 0.45, tail: [64, 27, 62, 16], ty: 3, rot: -0.04,
+  },
+  lunge: {
+    legs: [[22, 40, 15, 43, 8, 44, 2, 45], [25, 40, 18, 45, 12, 47, 6, 49], [50, 38, 54, 44, 57, 47, 60, 50], [52, 37, 56, 42, 58, 46, 61, 48]],
+    head: [9, 34, 0.18], jaw: 1, tail: [60, 33, 61, 30], ty: -5, sx: 1.12, sy: 0.92, rot: 0.04,
+  },
+  pain: {
+    legs: [[22, 40, 18, 50, 16, 56, 13, 61.5], [25, 40, 29, 49, 30, 55, 28, 61.5], [50, 38, 46, 47, 53, 53, 51, 61.5], [52, 37, 53, 46, 59, 53, 59, 61.5]],
+    head: [12, 32, 0.55], jaw: 0.75, tail: [64, 40, 63, 47],
+  },
+  die0: {
+    legs: [[22, 40, 18, 45, 13, 43, 9, 46], [25, 40, 22, 47, 18, 47, 15, 50], [50, 38, 46, 47, 53, 53, 51, 61.5], [52, 37, 52, 46, 58, 53, 58, 61.5]],
+    head: [10, 34, 0.8], jaw: 1, tail: [64, 44, 62, 52], rot: 0.32, pivot: [54, 60],
+  },
+}
+
+function houndDraw(g, c, p) {
+  const [px, py] = p.pivot || [32, 40]
+  g.save()
+  // Leave a margin for the snout and the tail
+  g.translate(33.5, 62)
+  g.scale(0.9, 0.9)
+  g.translate(-32, -62)
+  g.translate(px, py + (p.ty || 0))
+  g.rotate(p.rot || 0)
+  g.scale(p.sx || 1, p.sy || 1)
+  g.translate(-px, -py)
+  const [nf, ff, nh, fh] = p.legs
+  // Far legs
+  limb(g, c.b, 4.2, 2.1, ...ff)
+  limb(g, c.b, 6, 2.2, ...fh)
+  claws(g, ff[6] - 1, ff[7] + 0.4, -1, BONE_D, 0.8)
+  claws(g, fh[6] - 1, fh[7] + 0.4, -1, BONE_D, 0.8)
+  // Tail, with a barbed bone tip
+  g.strokeStyle = c.b
+  g.lineWidth = 1.8
+  g.lineCap = 'round'
+  g.beginPath(); g.moveTo(55, 34); g.quadraticCurveTo(p.tail[0], p.tail[1], p.tail[2], p.tail[3]); g.stroke()
+  ell(g, p.tail[2], p.tail[3], 1.6, 1.6, BONE)
+  // Body: deep chest, tucked belly, bony haunch
+  g.fillStyle = lin(g, 0, 28, 0, 47, [c.a, c.m, c.b])
+  g.beginPath()
+  g.moveTo(17, 33)
+  g.quadraticCurveTo(22, 29, 30, 29.5)
+  g.quadraticCurveTo(36, 30, 40, 33)
+  g.quadraticCurveTo(46, 29, 52, 29)
+  g.quadraticCurveTo(57.5, 30, 57, 36)
+  g.quadraticCurveTo(57, 44, 50, 45)
+  g.quadraticCurveTo(45, 43, 41, 40.5)
+  g.quadraticCurveTo(34, 47, 27, 47)
+  g.quadraticCurveTo(18, 47, 16, 40)
+  g.closePath()
+  g.fill()
+  // The rib cage, open to the air
+  ell(g, 33, 39.5, 7.5, 4.6, c.d)
+  ell(g, 33, 41, 5, 2.4, '#5a0a10')
+  for (let i = 0; i < 4; i++) {
+    const x = 27.5 + i * 3.3
+    g.strokeStyle = BONE
+    g.lineWidth = 1.25
+    g.beginPath(); g.moveTo(x + 1, 33.5); g.quadraticCurveTo(x - 1.6, 39, x + 0.6, 44.5 - i * 0.7); g.stroke()
+  }
+  // Muscle fibres on the shoulder and haunch
+  g.strokeStyle = c.s
+  g.lineWidth = 0.55
+  g.beginPath()
+  g.moveTo(19, 34); g.quadraticCurveTo(21, 39, 23.5, 44)
+  g.moveTo(21.5, 32); g.quadraticCurveTo(24, 37, 26, 42)
+  g.moveTo(47, 31); g.quadraticCurveTo(52, 35, 53.5, 42)
+  g.moveTo(50.5, 30.5); g.quadraticCurveTo(55, 34, 55.5, 39)
+  g.stroke()
+  // Spine ridge
+  for (const [x, y, h] of [[21, 31.2, 2], [25.5, 30, 2.6], [30, 29.8, 2.2], [46, 30, 2], [50.5, 29.2, 2.4]]) {
+    poly(g, BONE, x - 1.3, y + 1, x + 1.3, y + 1, x + 2, y - h)
+  }
+  // Near legs
+  limb(g, c.m, 4.6, 2.2, ...nf)
+  limb(g, c.m, 6.6, 2.3, ...nh)
+  ell(g, nh[0] - 1, nh[1], 4.5, 5, c.m)
+  claws(g, nf[6] - 1, nf[7] + 0.4, -1)
+  claws(g, nh[6] - 1, nh[7] + 0.4, -1)
+  // Neck and head
+  const [hx, hy, hr] = p.head
+  limb(g, c.b, 8, 6, 22, 36, hx + 3, hy + 1)
+  g.save()
+  g.translate(hx, hy)
+  g.rotate(hr)
+  houndHead(g, c, p.jaw, !p.dim)
+  g.restore()
+  g.restore()
+}
+
+function hound(frame) {
+  return makeSprite(96, (g) => houndDraw(g, houndCols(frame === 'pain'), HOUND_POSES[frame]))
+}
+
+function houndDeath(n) {
+  return makeSprite(96, (g) => {
+    const c = houndCols(false, true)
+    if (n === 0) {
+      houndDraw(g, c, { ...HOUND_POSES.die0, dim: false })
+      ell(g, 30, 38, 3, 2.5, '#ff3a20')
+      return
+    }
+    if (n === 1) {
+      // Collapsed on its side
+      ell(g, 34, 61, 24, 3, '#5a0a08')
+      limb(g, c.b, 3, 1.5, 44, 57, 52, 52, 57, 54)
+      limb(g, c.b, 3, 1.5, 26, 57, 20, 51, 15, 52)
+      g.fillStyle = lin(g, 0, 48, 0, 62, [c.a, c.b])
+      g.beginPath(); g.ellipse(35, 56, 17, 6.5, 0.05, 0, Math.PI * 2); g.fill()
+      ell(g, 33, 56, 7, 3, c.d)
+      for (let i = 0; i < 4; i++) strokeLine(g, BONE, 1.2, 28 + i * 3.4, 59, 27 + i * 3.4, 54, 29 + i * 3.4, 50.5)
+      limb(g, c.m, 4, 1.6, 40, 58, 47, 61, 55, 60.5)
+      limb(g, c.m, 3.5, 1.5, 26, 58, 19, 61, 13, 61.5)
+      g.save()
+      g.translate(13, 56)
+      g.rotate(-0.35)
+      houndHead(g, c, 0.55, false)
+      g.restore()
+      return
+    }
+    // A carcass: a pool of blood, a cage of ribs and a bare skull
+    ell(g, 32, 61, 28, 3.5, '#4a0805')
+    ell(g, 26, 60, 12, 2.2, '#7a1010')
+    g.fillStyle = lin(g, 0, 55, 0, 63, [c.b, c.d])
+    g.beginPath(); g.ellipse(36, 60, 17, 3.6, 0, 0, Math.PI * 2); g.fill()
+    for (let i = 0; i < 5; i++) {
+      const x = 28 + i * 3.6
+      g.strokeStyle = i & 1 ? BONE_D : BONE
+      g.lineWidth = 1.2
+      g.beginPath(); g.moveTo(x, 60); g.quadraticCurveTo(x - 2, 53, x + 2.5, 50 + i * 0.4); g.stroke()
+    }
+    strokeLine(g, BONE_D, 1.6, 26, 51, 47, 53)
+    ell(g, 50, 59, 6, 2.6, c.m)
+    strokeLine(g, c.b, 1.4, 54, 60, 60, 61, 63, 58)
+    // Skull
+    ell(g, 12, 57, 5, 4, BONE)
+    poly(g, BONE, 9, 55.5, 2, 58.5, 2.5, 60.5, 10, 60)
+    ell(g, 10.5, 57, 1.3, 1, '#1a0604')
+    ell(g, 14, 57, 1.1, 0.9, '#1a0604')
+    for (let i = 0; i < 3; i++) poly(g, '#f4eedc', 3 + i * 2.3, 60.3, 4.2 + i * 2.3, 60.3, 3.6 + i * 2.3, 62)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// The brute: a hulk of flesh with iron plates bolted and fused into it, a hand that is a
+// slag cannon (green core, orange vents) and a clawed fist on the other arm.
+
+function bruteCols(pain) {
+  return pain
+    ? { fa: '#e8a898', fb: '#a05e4e', fd: '#5a2a20', aa: '#f0f2f6', am: '#b4bac2', ad: '#5e646c', tr: '#f4cc8c', glow: '#ffffff', hot: '#ffe0b0' }
+    : { fa: '#a85a42', fb: '#521e14', fd: '#240a06', aa: '#aaa49c', am: '#5c5550', ad: '#221e1c', tr: '#b8843e', glow: '#b8ff3a', hot: '#ff8a20' }
+}
+
+function bruteLegs(g, c, step) {
+  for (const [lx, s] of [[18, -step], [35, step]]) {
+    const x = lx + s
+    g.fillStyle = lin(g, x - 1, 0, x + 12, 0, [c.fb, c.fa, c.fb])
+    poly(g, g.fillStyle, x - 1, 44, x + 12, 44, x + 11, 54, x, 54)
+    g.strokeStyle = c.fb
+    g.lineWidth = 0.6
+    g.beginPath(); g.moveTo(x + 3, 46); g.quadraticCurveTo(x + 5, 50, x + 4, 53); g.stroke()
+    g.fillStyle = lin(g, x, 0, x + 11, 0, [c.ad, c.aa, c.am, c.ad])
+    poly(g, g.fillStyle, x - 0.5, 53, x + 11.5, 53, x + 10.5, 60, x + 0.5, 60)
+    ell(g, x + 5.5, 53, 4.4, 3, c.am)
+    ell(g, x + 4.6, 52.2, 1.4, 0.9, c.aa)
+    g.fillStyle = lin(g, 0, 58, 0, 64, [c.am, c.ad])
+    poly(g, g.fillStyle, x - 2.5, 64, x - 1, 58.5, x + 12, 58.5, x + 13.5, 64)
+    g.fillStyle = c.fd
+    g.fillRect(x + 5, 60.5, 1, 3.5)
+  }
+}
+
+function bruteTorso(g, c, dy = 0) {
+  g.fillStyle = rad(g, 30, 26 + dy, 22, [c.fa, c.fa, c.fb])
+  g.beginPath()
+  g.moveTo(13, 20 + dy); g.lineTo(51, 20 + dy)
+  g.quadraticCurveTo(53, 34 + dy, 47, 47 + dy)
+  g.lineTo(17, 47 + dy)
+  g.quadraticCurveTo(11, 34 + dy, 13, 20 + dy)
+  g.closePath(); g.fill()
+  // A hide loincloth between two iron hip plates
+  poly(g, '#3a2418', 26, 44 + dy, 38, 44 + dy, 36.5, 53 + dy, 32, 51.5 + dy, 27.5, 53 + dy)
+  for (const [x, f] of [[16, -1], [40, 1]]) {
+    g.fillStyle = lin(g, x, 0, x + 8, 0, [c.am, c.aa, c.ad])
+    poly(g, g.fillStyle, x, 44 + dy, x + 8, 44 + dy, x + 8 + f * 1.5, 51 + dy, x + f * 1.5, 51 + dy)
+    ell(g, x + 4, 46.5 + dy, 0.7, 0.7, c.tr)
+  }
+  g.fillStyle = c.ad
+  g.fillRect(16, 43 + dy, 32, 2)
+  g.fillStyle = c.tr
+  g.fillRect(30.5, 43 + dy, 3, 2)
+  // Belly bands bolted into the flesh
+  for (const y of [36, 40]) {
+    g.fillStyle = lin(g, 0, y + dy, 0, y + 3 + dy, [c.aa, c.am, c.ad])
+    g.fillRect(19, y + dy, 26, 2.6)
+    ell(g, 20.5, y + 1.3 + dy, 0.7, 0.7, c.tr)
+    ell(g, 43.5, y + 1.3 + dy, 0.7, 0.7, c.tr)
+  }
+  // Chest plate, its edges swallowed by swollen flesh
+  g.fillStyle = lin(g, 18, 18 + dy, 40, 36 + dy, [c.aa, c.am, c.ad])
+  poly(g, g.fillStyle, 19, 19 + dy, 45, 19 + dy, 43, 30 + dy, 32, 34.5 + dy, 21, 30 + dy)
+  poly(g, c.aa, 31.4, 19.5 + dy, 32.6, 19.5 + dy, 32.6, 33.8 + dy, 31.4, 33.8 + dy)
+  for (const [x, y] of [[21.5, 21], [42.5, 21], [24, 28], [40, 28]]) ell(g, x, y + dy, 0.8, 0.8, c.tr)
+  for (const [x, y, rx, ry] of [[20.2, 26, 2.2, 3.4], [44, 25.5, 2, 3.2], [26.5, 33.2, 3, 1.6], [37.8, 32.8, 2.6, 1.5]]) {
+    ell(g, x, y + dy, rx, ry, c.fa)
+  }
+  g.strokeStyle = c.ad
+  g.lineWidth = 0.6
+  g.beginPath()
+  for (const [x, y] of [[19.6, 24.5], [19.8, 27.5], [44.6, 24.2], [44.6, 27], [26, 32.6], [38, 32.3]]) {
+    g.moveTo(x - 1.1, y + dy - 0.6); g.lineTo(x + 1.1, y + dy + 0.6)
+  }
+  g.stroke()
+}
+
+function bruteShoulders(g, c, dy = 0) {
+  for (const sgn of [-1, 1]) {
+    const m = (x) => (sgn < 0 ? x : 64 - x)
+    poly(g, c.am, m(8), 16 + dy, m(11.5), 13.5 + dy, m(4), 5 + dy)
+    poly(g, c.aa, m(14), 13 + dy, m(17.5), 13.5 + dy, m(13), 4 + dy)
+    g.fillStyle = lin(g, 0, 12 + dy, 0, 28 + dy, [c.aa, c.am, c.ad])
+    g.beginPath(); g.ellipse(m(13), 20 + dy, 10, 7.2, 0, 0, Math.PI * 2); g.fill()
+    g.fillStyle = lin(g, 0, 22 + dy, 0, 30 + dy, [c.am, c.ad])
+    g.beginPath(); g.ellipse(m(13.5), 26.5 + dy, 8.5, 3.6, 0, 0, Math.PI * 2); g.fill()
+    g.strokeStyle = c.tr
+    g.lineWidth = 0.9
+    g.beginPath(); g.ellipse(m(13), 20 + dy, 9.2, 6.4, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke()
+    ell(g, m(9), 19 + dy, 0.8, 0.8, c.tr)
+    ell(g, m(17), 19 + dy, 0.8, 0.8, c.tr)
+  }
+}
+
+function bruteHead(g, c, dy = 0, lit = true) {
+  ell(g, 32, 15 + dy, 8, 5.5, c.fb)
+  g.fillStyle = rad(g, 31, 10 + dy, 7, [c.fa, c.fb])
+  g.beginPath(); g.ellipse(32, 11.5 + dy, 6, 6, 0, 0, Math.PI * 2); g.fill()
+  g.fillStyle = lin(g, 0, 5 + dy, 0, 14 + dy, [c.aa, c.am, c.ad])
+  poly(g, g.fillStyle, 25.5, 6.5 + dy, 38.5, 6.5 + dy, 38, 12.5 + dy, 32, 14.5 + dy, 26, 12.5 + dy)
+  g.fillStyle = c.fd
+  g.fillRect(26.8, 9 + dy, 4.8, 2.6)
+  g.fillRect(32.4, 9 + dy, 4.8, 2.6)
+  if (lit) {
+    g.fillStyle = 'rgba(160,255,60,0.6)'
+    g.fillRect(26.5, 8.6 + dy, 5.4, 3.4)
+    g.fillRect(32.1, 8.6 + dy, 5.4, 3.4)
+    g.fillStyle = c.glow
+    g.fillRect(27.4, 9.6 + dy, 3.6, 1.4)
+    g.fillRect(33, 9.6 + dy, 3.6, 1.4)
+  }
+  ell(g, 26.8, 7.6 + dy, 0.7, 0.7, c.tr)
+  ell(g, 37.2, 7.6 + dy, 0.7, 0.7, c.tr)
+  poly(g, c.fb, 28, 14 + dy, 36, 14 + dy, 35, 17.5 + dy, 29, 17.5 + dy)
+  g.fillStyle = c.fd
+  g.fillRect(29, 15.4 + dy, 6, 1)
+  poly(g, BONE, 28.6, 16.5 + dy, 26.6, 11 + dy, 30.2, 15 + dy)
+  poly(g, BONE, 35.4, 16.5 + dy, 37.4, 11 + dy, 33.8, 15 + dy)
+}
+
+function bruteFist(g, c, sw, dy = 0) {
+  g.fillStyle = lin(g, 46, 0, 60, 0, [c.fb, c.fa, c.fb])
+  poly(g, g.fillStyle, 45, 24 + dy, 57, 24 + dy, 59 + sw * 0.5, 40 + dy, 49 + sw * 0.5, 42 + dy)
+  g.fillStyle = lin(g, 48, 0, 61, 0, [c.ad, c.aa, c.am, c.ad])
+  poly(g, g.fillStyle, 48 + sw * 0.6, 37 + dy, 60 + sw * 0.6, 36 + dy, 60.5 + sw, 45 + dy, 48.5 + sw, 46 + dy)
+  g.fillStyle = c.tr
+  g.fillRect(48.5 + sw * 0.6, 37.5 + dy, 11.5, 1)
+  g.fillStyle = rad(g, 53 + sw, 47 + dy, 7, [c.fa, c.fb])
+  g.beginPath(); g.ellipse(54.5 + sw, 49 + dy, 5.8, 5.2, 0, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = c.fd
+  g.lineWidth = 0.6
+  g.beginPath()
+  for (const x of [52, 55, 58]) { g.moveTo(x + sw, 47 + dy); g.lineTo(x + sw, 52 + dy) }
+  g.stroke()
+  claws(g, 54.5 + sw, 53.5 + dy, 0, BONE, 1.1)
+}
+
+// The slag cannon hanging at the brute's right side (the viewer's left).
+function bruteCannonDown(g, c, sw, dy = 0) {
+  g.fillStyle = lin(g, 4, 0, 18, 0, [c.fb, c.fa, c.fb])
+  poly(g, g.fillStyle, 7, 24 + dy, 19, 24 + dy, 17, 34 + dy, 6, 34 + dy)
+  const x = 3 + sw * 0.5
+  g.fillStyle = lin(g, x, 0, x + 14, 0, [c.ad, c.am, c.aa, c.am, c.ad])
+  g.fillRect(x, 31 + dy, 14, 21)
+  for (const y of [31, 40.5, 50]) {
+    g.fillStyle = lin(g, 0, y + dy, 0, y + 2 + dy, [c.tr, '#5a3a14'])
+    g.fillRect(x - 0.5, y + dy, 15, 2)
+  }
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = 'rgba(255,120,20,0.6)'
+    g.fillRect(x + 2.4 + i * 3.5, 42.6 + dy, 3, 6.4)
+    g.fillStyle = c.hot
+    g.fillRect(x + 3 + i * 3.5, 43.5 + dy, 1.8, 4.6)
+  }
+  poly(g, c.am, x + 2, 52 + dy, x + 12, 52 + dy, x + 10.5, 57 + dy, x + 3.5, 57 + dy)
+  ell(g, x + 7, 57 + dy, 3.6, 1.5, '#0a0a08')
+  ell(g, x + 7, 57.2 + dy, 2.2, 0.9, c.glow)
+  ell(g, x + 7, 31.5 + dy, 7.5, 2.4, c.fa)
+  g.strokeStyle = c.glow
+  g.lineWidth = 1.3
+  g.lineCap = 'round'
+  g.beginPath(); g.moveTo(18, 21 + dy); g.quadraticCurveTo(21, 30 + dy, x + 13.5, 36 + dy); g.stroke()
+}
+
+// The cannon raised and pointed at the viewer, seen end-on.
+function bruteCannonUp(g, c, firing) {
+  g.fillStyle = lin(g, 4, 0, 20, 0, [c.fb, c.fa, c.fb])
+  poly(g, g.fillStyle, 7, 23, 19, 23, 20, 31, 6, 32)
+  g.strokeStyle = c.glow
+  g.lineWidth = 1.3
+  g.lineCap = 'round'
+  g.beginPath(); g.moveTo(19, 21); g.quadraticCurveTo(23, 27, 19, 32); g.stroke()
+  g.fillStyle = lin(g, 3, 22, 21, 41, [c.aa, c.am, c.ad])
+  g.beginPath(); g.ellipse(12, 31, 9.5, 9, 0, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = c.tr
+  g.lineWidth = 1.3
+  g.beginPath(); g.ellipse(12, 31, 7.4, 7, 0, 0, Math.PI * 2); g.stroke()
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.4
+    ell(g, 12 + Math.cos(a) * 8.6, 31 + Math.sin(a) * 8.1, 0.9, 0.9, c.hot)
+  }
+  ell(g, 12, 31, 4.8, 4.6, '#070806')
+  g.fillStyle = rad(g, 12, 31, 4, ['#f4ffc0', c.glow, '#2a5a06'])
+  g.beginPath(); g.ellipse(12, 31, 3.4, 3.2, 0, 0, Math.PI * 2); g.fill()
+  if (firing) {
+    star(g, 12, 31, 17, 6, '#ff8a20', 9)
+    star(g, 12, 31, 12, 4.5, '#c8ff50', 9)
+    ell(g, 12, 31, 5, 5, '#fbffe0')
+  }
+}
+
+function bruteDraw(g, frame, c) {
+  const step = frame === 'walk1' ? 2.5 : frame === 'walk0' ? -2 : 0
+  const sw = frame === 'walk1' ? -2 : frame === 'walk0' ? 2 : 0
+  const aiming = frame === 'aim' || frame === 'fire'
+  bruteLegs(g, c, step)
+  bruteTorso(g, c)
+  bruteFist(g, c, sw)
+  if (!aiming) bruteCannonDown(g, c, -sw)
+  bruteShoulders(g, c)
+  bruteHead(g, c, frame === 'pain' ? -1 : 0)
+  if (aiming) bruteCannonUp(g, c, frame === 'fire')
+}
+
+function brute(frame) {
+  return makeSprite(96, (g) => bruteDraw(g, frame, bruteCols(frame === 'pain')))
+}
+
+function bruteDeath(n) {
+  return makeSprite(96, (g) => {
+    const c = bruteCols(false)
+    const dim = { ...c, glow: '#5a8a20', hot: '#a04a10' }
+    if (n === 0) {
+      // Rocked back, sparks spitting from the cannon
+      g.save()
+      g.translate(32, 64)
+      g.rotate(0.1)
+      g.translate(-32, -64)
+      bruteDraw(g, 'walk0', c)
+      g.restore()
+      ell(g, 30, 27, 4, 3, '#a01010')
+      ell(g, 33, 25, 1.8, 1.4, '#e02a10')
+      star(g, 9, 46, 6, 2, '#ffb020', 7)
+      star(g, 9, 46, 3, 1.2, '#c8ff50', 7)
+      return
+    }
+    if (n === 1) {
+      // Down on its knees, slumping forward
+      ell(g, 32, 61, 24, 3, '#4a0a06')
+      ell(g, 12, 61, 8, 2, '#4a8a14')
+      for (const x of [15, 37]) {
+        g.fillStyle = lin(g, 0, 54, 0, 62, [c.aa, c.am, c.ad])
+        poly(g, g.fillStyle, x, 55, x + 12, 55, x + 13, 62, x - 1, 62)
+      }
+      bruteTorso(g, dim, 9)
+      bruteFist(g, dim, 1, 11)
+      // The cannon lies on its side
+      g.fillStyle = lin(g, 0, 53, 0, 62, [c.aa, c.am, c.ad])
+      g.fillRect(1, 54, 18, 8)
+      g.fillStyle = c.tr
+      g.fillRect(6, 53.5, 2, 9)
+      g.fillRect(14, 53.5, 2, 9)
+      ell(g, 1.5, 58, 1.6, 3.6, '#0a0a08')
+      bruteShoulders(g, dim, 9)
+      bruteHead(g, dim, 13, false)
+      return
+    }
+    // A heap of plates and meat in a spreading pool of blood and slag
+    ell(g, 32, 61, 29, 3.5, '#3e0804')
+    ell(g, 14, 61, 11, 2.4, '#4a8a14')
+    ell(g, 14, 61, 6, 1.2, '#a0e040')
+    g.fillStyle = rad(g, 34, 54, 18, [c.fa, c.fb, c.fd])
+    g.beginPath(); g.ellipse(34, 58, 19, 6.5, 0, 0, Math.PI * 2); g.fill()
+    g.fillStyle = lin(g, 22, 50, 40, 60, [c.aa, c.am, c.ad])
+    poly(g, g.fillStyle, 22, 54, 40, 52, 42, 58, 24, 61)
+    g.fillStyle = lin(g, 0, 50, 0, 60, [c.aa, c.ad])
+    g.beginPath(); g.ellipse(48, 55, 7, 4.5, 0.3, Math.PI, Math.PI * 2); g.fill()
+    g.beginPath(); g.ellipse(20, 56, 6.5, 4, -0.2, Math.PI, Math.PI * 2); g.fill()
+    ell(g, 34, 56, 2.2, 1.4, '#c01810')
+    g.fillStyle = lin(g, 0, 56, 0, 63, [c.am, c.ad])
+    g.fillRect(2, 57, 14, 6)
+    g.fillStyle = c.tr
+    g.fillRect(7, 56.5, 1.5, 7)
+    ell(g, 52, 60, 5, 2.5, c.fb)
+    g.fillStyle = lin(g, 0, 57, 0, 63, [c.aa, c.ad])
+    poly(g, g.fillStyle, 47, 58, 57, 58, 56.5, 62, 47.5, 62)
+    g.fillStyle = '#0c0a08'
+    g.fillRect(48.5, 59.3, 3, 1)
+    g.fillRect(52.5, 59.3, 3, 1)
+  })
+}
+
+// ---------------------------------------------------------------------------
+// The Warden: a towering horned jailer with a burning halo, an eye-rune blazing in its chest,
+// massive arms in broken manacles and a lock-plate at its belt. 128 px canvases.
+
+function bossCols(pain, dying) {
+  if (pain) return { a: '#d8b8d4', m: '#a888a4', b: '#6a4a68', d: '#2a1828', rune: '#ffffff', eye: '#ffffff', iron: ['#f0f2f6', '#b0b4bc', '#6a6e76'] }
+  return {
+    a: dying ? '#6a4c68' : '#8a6488', m: '#5c3e5c', b: '#301c32', d: '#120a14',
+    rune: dying ? '#ffffff' : '#ffc838', eye: '#fff4b0', iron: ['#a8acb4', '#5e626a', '#24262a'],
+  }
+}
+
+function bossHalo(g, cx, cy, r, amt) {
+  if (amt <= 0) return
+  const n = 14
+  const on = (i) => amt >= 1 || hash(i, 3, 140) < amt
+  for (let i = 0; i < n; i++) {
+    if (!on(i)) continue
+    const a = (i / n) * Math.PI * 2 + 0.11
+    const len = i & 1 ? 3.4 : 5.6
+    const nx = Math.cos(a)
+    const ny = Math.sin(a)
+    const x = cx + nx * r
+    const y = cy + ny * r
+    const tipX = x + nx * len
+    const tipY = y + ny * len - 1.5
+    poly(g, '#e04a08', x - ny * 2.2, y + nx * 2.2, tipX, tipY, x + ny * 2.2, y - nx * 2.2)
+    poly(g, '#ffb030', x - ny * 1.1, y + nx * 1.1, x + nx * len * 0.6, y + ny * len * 0.6 - 0.8, x + ny * 1.1, y - nx * 1.1)
+  }
+  g.lineCap = 'butt'
+  for (const [w, col] of [[3, '#ff6a10'], [1.2, '#fff0a0']]) {
+    g.strokeStyle = col
+    g.lineWidth = w
+    for (let i = 0; i < n; i++) {
+      if (!on(i)) continue
+      g.beginPath()
+      g.arc(cx, cy, r, (i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2 + 0.02)
+      g.stroke()
+    }
+  }
+}
+
+// The eye-rune on the chest.
+function bossRune(g, cx, cy, col, bright) {
+  g.fillStyle = bright > 0.5 ? 'rgba(255,140,30,0.6)' : 'rgba(255,110,20,0.5)'
+  g.beginPath(); g.ellipse(cx, cy, 8, 7.5, 0, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = col
+  g.lineWidth = 0.9
+  g.beginPath(); g.arc(cx, cy, 5.6, 0, Math.PI * 2); g.stroke()
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 - Math.PI / 2
+    g.beginPath()
+    g.moveTo(cx + Math.cos(a) * 5.6, cy + Math.sin(a) * 5.6)
+    g.lineTo(cx + Math.cos(a) * 7.4, cy + Math.sin(a) * 7.4)
+    g.stroke()
+  }
+  // A lidless eye with a slit pupil
+  g.beginPath()
+  g.moveTo(cx - 4, cy)
+  g.quadraticCurveTo(cx, cy - 3.6, cx + 4, cy)
+  g.quadraticCurveTo(cx, cy + 3.6, cx - 4, cy)
+  g.stroke()
+  g.fillStyle = col
+  g.fillRect(cx - 0.5, cy - 2, 1, 4)
+  // Cracks of light spreading from it
+  g.lineWidth = 0.6
+  g.beginPath()
+  g.moveTo(cx - 6, cy - 3); g.lineTo(cx - 9, cy - 6); g.lineTo(cx - 11, cy - 6)
+  g.moveTo(cx + 6, cy - 3); g.lineTo(cx + 9, cy - 6); g.lineTo(cx + 11, cy - 5)
+  g.moveTo(cx - 4, cy + 5); g.lineTo(cx - 6, cy + 9)
+  g.moveTo(cx + 4, cy + 5); g.lineTo(cx + 5, cy + 10)
+  g.stroke()
+}
+
+function bossHead(g, c, x, y, rot) {
+  g.save()
+  g.translate(x, y)
+  g.rotate(rot)
+  // Horns sweeping out and up, ridged
+  for (const s of [-1, 1]) {
+    g.fillStyle = lin(g, 0, 0, s * 20, -12, ['#7a6650', '#cbb894', '#f0e4c8'])
+    g.beginPath()
+    g.moveTo(s * 3.5, -3.5)
+    g.quadraticCurveTo(s * 17, -3, s * 21, -14.5)
+    g.quadraticCurveTo(s * 15, -7.5, s * 4.5, -6.5)
+    g.closePath(); g.fill()
+    g.strokeStyle = '#6a5642'
+    g.lineWidth = 0.5
+    g.beginPath()
+    for (const t of [0.35, 0.55, 0.75]) {
+      const hx = s * (4 + 15 * t)
+      const hy = -3.5 - 9 * t * t
+      g.moveTo(hx, hy); g.lineTo(hx - s * 1.2, hy - 2.2)
+    }
+    g.stroke()
+  }
+  // Skull
+  g.fillStyle = rad(g, -1, -2, 8, [c.a, c.m, c.b])
+  g.beginPath(); g.ellipse(0, 0, 5.6, 6.4, 0, 0, Math.PI * 2); g.fill()
+  // Heavy brow and glaring eyes
+  poly(g, c.d, -5, -2.6, 5, -2.6, 3.6, -0.6, 0, -1.4, -3.6, -0.6)
+  g.fillStyle = 'rgba(255,200,80,0.7)'
+  g.fillRect(-4.4, -1.6, 3.8, 2.4)
+  g.fillRect(0.6, -1.6, 3.8, 2.4)
+  poly(g, c.eye, -4, -1.2, -1, -0.6, -1.4, 0.4, -3.8, 0)
+  poly(g, c.eye, 4, -1.2, 1, -0.6, 1.4, 0.4, 3.8, 0)
+  // Jaw full of fangs
+  poly(g, c.d, -3.6, 2.6, 3.6, 2.6, 2.6, 4.8, -2.6, 4.8)
+  for (let i = 0; i < 4; i++) {
+    const tx = -3 + i * 2
+    poly(g, '#f4eedc', tx, 2.6, tx + 1, 2.6, tx + 0.5, 4)
+    poly(g, '#d8ccb0', tx + 0.5, 4.8, tx + 1.5, 4.8, tx + 1, 3.6)
+  }
+  g.restore()
+}
+
+// A hanging length of broken chain.
+function chain(g, x, y, n, col, sway = 0) {
+  g.lineWidth = 0.9
+  g.strokeStyle = col
+  for (let i = 0; i < n; i++) {
+    const cx = x + sway * i
+    const cy = y + i * 2.6
+    g.beginPath()
+    if (i & 1) g.ellipse(cx, cy, 0.6, 1.5, 0, 0, Math.PI * 2)
+    else g.ellipse(cx, cy, 1.2, 1.6, 0, 0, Math.PI * 2)
+    g.stroke()
+  }
+}
+
+// One arm from the shoulder (sx, sy) through the elbow to the fist; side -1 is the viewer's left.
+function bossArm(g, c, side, sx, sy, ex, ey, fx, fy, chainLen = 4, sway = 0) {
+  limb(g, c.m, 9, 8, sx, sy, ex, ey)
+  limb(g, c.a, 8, 7, ex, ey, fx, fy)
+  // Muscle highlight down the upper arm
+  strokeLine(g, c.a, 2.2, sx + side * -1.5, sy + 2, ex + side * -1.2, ey - 1)
+  // Manacle just above the fist
+  const mx = ex + (fx - ex) * 0.72
+  const my = ey + (fy - ey) * 0.72
+  const ang = Math.atan2(fy - ey, fx - ex) - Math.PI / 2
+  g.save()
+  g.translate(mx, my)
+  g.rotate(ang)
+  g.fillStyle = lin(g, -5, 0, 5, 0, [c.iron[2], c.iron[0], c.iron[1], c.iron[2]])
+  g.fillRect(-5, -1.8, 10, 3.6)
+  g.fillStyle = c.iron[2]
+  g.fillRect(-5, -0.3, 10, 0.6)
+  g.restore()
+  if (chainLen > 0) chain(g, mx + side * 4, my + 2.5, chainLen, c.iron[0], sway)
+  // Fist
+  g.fillStyle = rad(g, fx - 1, fy - 2, 7, [c.a, c.m, c.b])
+  g.beginPath(); g.ellipse(fx, fy, 5.2, 5, 0, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = c.d
+  g.lineWidth = 0.6
+  g.beginPath()
+  for (const k of [-2, 0, 2]) { g.moveTo(fx + k, fy - 2); g.lineTo(fx + k, fy + 3) }
+  g.stroke()
+}
+
+// Shrinks the Warden a little so its halo and horns fit the canvas, feet still on the floor.
+function bossFit(g) {
+  g.translate(32, 64)
+  g.scale(0.88, 0.88)
+  g.translate(-32, -64)
+}
+
+// frame: walk0 walk1 cast slam pain die0
+function bossDraw(g, frame, c) {
+  const step = frame === 'walk1' ? 2 : frame === 'walk0' ? -2 : 0
+  const slam = frame === 'slam'
+  const cast = frame === 'cast'
+  const up = slam ? 3 : -3 // the upper body's offset over the legs
+  // Legs: thick and backward-jointed, clawed feet
+  for (const s of [-1, 1]) {
+    const m = (x) => 32 + s * x
+    const st = s * step
+    const hip = 47 + up
+    limb(g, c.b, 9, 5, m(6), hip, m(10.5) + st, 53.5 + up * 0.3, m(7) + st, 60, m(9) + st, 62.5)
+    limb(g, c.m, 6.5, 4, m(7), hip + 1.5, m(10.5) + st, 53.5 + up * 0.3)
+    g.fillStyle = lin(g, 0, 59, 0, 64, [c.m, c.d])
+    g.beginPath(); g.ellipse(m(9) + st, 62, 4.2, 2.2, 0, Math.PI, Math.PI * 2); g.lineTo(m(9) + st + 4.2, 64); g.lineTo(m(9) + st - 4.2, 64); g.fill()
+    claws(g, m(9) + st, 61.8, 0, BONE, 1.15)
+  }
+  g.save()
+  g.translate(0, up)
+  // The burning halo behind the head
+  bossHalo(g, 32, 10, 8.5, frame === 'die0' ? 0.5 : 1)
+  if (cast) bossHalo(g, 32, 10, 12, 0.45)
+  // Torso
+  g.fillStyle = rad(g, 29, 25, 26, [c.a, c.m, c.b])
+  g.beginPath()
+  g.moveTo(11, 20)
+  g.quadraticCurveTo(32, 13, 53, 20)
+  g.lineTo(48, 31)
+  g.quadraticCurveTo(44, 40, 43, 46)
+  g.lineTo(21, 46)
+  g.quadraticCurveTo(20, 40, 16, 31)
+  g.closePath(); g.fill()
+  g.strokeStyle = c.b
+  g.lineWidth = 0.8
+  g.beginPath()
+  g.moveTo(19, 24); g.quadraticCurveTo(26, 36, 32, 34); g.quadraticCurveTo(38, 36, 45, 24)
+  for (const y of [38, 41.5]) { g.moveTo(27, y); g.lineTo(37, y) }
+  g.moveTo(32, 35); g.lineTo(32, 44)
+  g.stroke()
+  bossRune(g, 32, 27, c.rune, c.rune === '#ffffff' ? 1 : 0)
+  // Belt, lock-plate and a short iron skirt
+  for (let i = 0; i < 5; i++) {
+    const x = 19 + i * 5.4
+    const fan = (i - 2) * 0.8
+    const bot = 52 - Math.abs(i - 2) * 0.6
+    g.fillStyle = lin(g, x, 0, x + 6, 0, [c.iron[1], c.iron[0], c.iron[2]])
+    poly(g, g.fillStyle, x, 46, x + 5.6, 46, x + 5.8 + fan, bot, x - 0.2 + fan, bot)
+    ell(g, x + 2.8 + fan * 0.3, 48, 0.6, 0.6, c.iron[0])
+  }
+  g.fillStyle = lin(g, 0, 43, 0, 47, [c.iron[0], c.iron[2]])
+  g.fillRect(19, 43.5, 26, 3)
+  g.fillStyle = lin(g, 29, 0, 35, 0, [c.iron[0], c.iron[1]])
+  g.fillRect(28.5, 42, 7, 7)
+  ell(g, 32, 44.6, 1, 1, c.rune)
+  g.fillStyle = c.rune
+  g.fillRect(31.6, 45, 0.8, 2)
+  // Shoulders: iron pauldrons with spikes
+  for (const s of [-1, 1]) {
+    const m = (x) => 32 + s * x
+    poly(g, c.iron[1], m(17), 15, m(14), 14, m(22), 5)
+    poly(g, c.iron[0], m(21), 17, m(19), 15, m(27), 10)
+    g.fillStyle = lin(g, 0, 13, 0, 27, c.iron)
+    g.beginPath(); g.ellipse(m(19), 20, 8.5, 6.5, s * 0.25, 0, Math.PI * 2); g.fill()
+    g.strokeStyle = c.iron[2]
+    g.lineWidth = 0.6
+    g.beginPath(); g.ellipse(m(19), 22, 7, 3.5, s * 0.25, 0, Math.PI); g.stroke()
+    ell(g, m(19), 18, 0.8, 0.8, c.iron[0])
+  }
+  // Arms
+  if (cast) {
+    bossArm(g, c, -1, 13, 22, 5, 30, 9, 18, 3, -0.4)
+    bossArm(g, c, 1, 51, 22, 59, 30, 55, 18, 3, 0.4)
+  } else if (slam) {
+    bossArm(g, c, -1, 13, 24, 16, 40, 22, 58.5 - up, 0)
+    bossArm(g, c, 1, 51, 24, 48, 40, 42, 58.5 - up, 0)
+  } else {
+    const sw = frame === 'walk1' ? -2 : frame === 'walk0' ? 2 : frame === 'die0' ? -3 : 0
+    bossArm(g, c, -1, 13, 22, 8, 35, 10 + sw, 47, 4, frame === 'pain' ? -0.5 : 0)
+    bossArm(g, c, 1, 51, 22, 56, 35, 54 + sw, 47, 4, frame === 'pain' ? 0.5 : 0)
+  }
+  // Neck and head
+  poly(g, c.m, 26, 13, 38, 13, 41, 20, 23, 20)
+  const headRot = frame === 'pain' ? -0.25 : frame === 'die0' ? 0.35 : 0
+  bossHead(g, c, 32, 12 + (slam ? 1.5 : 0), headRot)
+  if (cast) {
+    // Fire gathered in both hands
+    fireGlow(g, 9, 11, 8.5)
+    fireGlow(g, 55, 11, 8.5)
+    ell(g, 9, 11.5, 3, 3.4, '#fffbe0')
+    ell(g, 55, 11.5, 3, 3.4, '#fffbe0')
+  }
+  g.restore()
+  if (slam) {
+    // The ground breaks under the fists
+    for (const fx of [22, 42]) {
+      strokeLine(g, '#ffb030', 0.9, fx - 9, 63.5, fx - 5, 62.5, fx - 2, 63.5)
+      strokeLine(g, '#ffb030', 0.9, fx + 3, 63.5, fx + 6, 62.5, fx + 10, 63.5)
+      ell(g, fx - 6, 61.5, 3, 1.8, 'rgba(120,100,90,0.85)')
+      ell(g, fx + 6, 61, 3.4, 2, 'rgba(120,100,90,0.85)')
+    }
+  }
+}
+
+function boss(frame) {
+  return makeSprite(128, (g) => {
+    bossFit(g)
+    bossDraw(g, frame, bossCols(frame === 'pain'))
+  })
+}
+
+function bossDeath(n) {
+  return makeSprite(128, (g) => {
+    bossFit(g)
+    const c = bossCols(false, true)
+    if (n === 0) {
+      g.save()
+      g.translate(32, 64)
+      g.rotate(-0.06)
+      g.translate(-32, -64)
+      bossDraw(g, 'die0', c)
+      g.restore()
+      fireGlow(g, 24, 32, 5)
+      fireGlow(g, 41, 22, 4)
+      return
+    }
+    if (n === 1) {
+      // On its knees, the halo shattering
+      bossHalo(g, 32, 22, 9.5, 0.3)
+      for (let i = 0; i < 5; i++) {
+        const x = 12 + i * 10
+        poly(g, '#ff7a10', x, 6 + (i & 1) * 5, x + 2.5, 7 + (i & 1) * 5, x + 1, 9.5 + (i & 1) * 5)
+      }
+      ell(g, 32, 62, 26, 2.5, '#2a0608')
+      for (const s of [-1, 1]) {
+        const m = (x) => 32 + s * x
+        limb(g, c.b, 9, 7, m(7), 55, m(12), 60.5)
+        limb(g, c.m, 7, 5, m(12), 60.5, m(4), 62)
+      }
+      g.save()
+      g.translate(0, 12)
+      g.fillStyle = rad(g, 29, 25, 24, [c.a, c.m, c.b])
+      g.beginPath()
+      g.moveTo(12, 21); g.quadraticCurveTo(32, 15, 52, 21); g.lineTo(47, 32)
+      g.quadraticCurveTo(44, 40, 43, 46); g.lineTo(21, 46); g.quadraticCurveTo(20, 40, 17, 32)
+      g.closePath(); g.fill()
+      bossRune(g, 32, 28, '#ffe0a0', 1)
+      g.fillStyle = lin(g, 0, 43, 0, 47, [c.iron[0], c.iron[2]])
+      g.fillRect(19, 43, 26, 3.5)
+      for (const s of [-1, 1]) {
+        const m = (x) => 32 + s * x
+        g.fillStyle = lin(g, 0, 14, 0, 27, c.iron)
+        g.beginPath(); g.ellipse(m(19), 21, 8.5, 6.5, s * 0.25, 0, Math.PI * 2); g.fill()
+      }
+      g.restore()
+      bossArm(g, c, -1, 13, 34, 8, 44, 9, 56, 2, 0)
+      bossArm(g, c, 1, 51, 34, 57, 44, 55, 56, 2, 0)
+      poly(g, c.m, 26, 27, 38, 27, 41, 33, 23, 33)
+      bossHead(g, c, 32, 28, 0.3)
+      return
+    }
+    if (n === 2) {
+      // Fallen forward in a burning heap
+      ell(g, 32, 61.5, 30, 2.8, '#2a0608')
+      g.fillStyle = rad(g, 34, 52, 22, [c.a, c.m, c.b])
+      g.beginPath(); g.ellipse(35, 56, 21, 7.5, 0, 0, Math.PI * 2); g.fill()
+      g.fillStyle = lin(g, 0, 46, 0, 58, c.iron)
+      g.beginPath(); g.ellipse(46, 52, 8, 5, 0.4, 0, Math.PI * 2); g.fill()
+      g.beginPath(); g.ellipse(24, 52, 7.5, 4.5, -0.3, 0, Math.PI * 2); g.fill()
+      bossArm(g, c, 1, 50, 56, 56, 59, 60, 60, 0)
+      ell(g, 34, 57, 3, 2, '#ffb030')
+      ell(g, 34, 57, 1.4, 1, '#fff4c0')
+      g.save()
+      g.translate(14, 56)
+      g.rotate(-1.2)
+      bossHead(g, c, 0, 0, 0)
+      g.restore()
+      fireGlow(g, 28, 50, 5)
+      fireGlow(g, 42, 49, 4)
+      fireGlow(g, 50, 54, 3.5)
+      return
+    }
+    // What's left: a charred heap, a horned skull and the fallen crown, still smouldering
+    ell(g, 32, 62, 30, 2.6, '#22050a')
+    g.fillStyle = lin(g, 0, 52, 0, 63, ['#3a2a30', '#141012'])
+    g.beginPath(); g.ellipse(36, 59, 19, 5, 0, 0, Math.PI * 2); g.fill()
+    for (let i = 0; i < 5; i++) {
+      const x = 28 + i * 4.2
+      strokeLine(g, i & 1 ? BONE_D : '#cbb894', 1.2, x, 60, x - 1.5, 54, x + 1.5, 51 + (i % 3))
+    }
+    g.fillStyle = lin(g, 0, 54, 0, 62, c.iron)
+    g.fillRect(44, 56, 9, 5)
+    ell(g, 48.5, 55.5, 1, 1, '#4a1a08')
+    // The crown, lying flat and cold
+    g.strokeStyle = '#5a3020'
+    g.lineWidth = 1.6
+    g.beginPath(); g.ellipse(50, 61, 8, 2, 0, 0, Math.PI * 2); g.stroke()
+    // Skull with its horns
+    for (const s of [-1, 1]) {
+      g.fillStyle = lin(g, 0, 58, 0, 44, ['#7a6650', '#cbb894'])
+      g.beginPath()
+      g.moveTo(16 + s * 3, 55)
+      g.quadraticCurveTo(16 + s * 13, 55, 16 + s * 15, 44)
+      g.quadraticCurveTo(16 + s * 10, 51, 16 + s * 4, 52)
+      g.closePath(); g.fill()
+    }
+    ell(g, 16, 57, 5, 4.6, '#d8ccb0')
+    ell(g, 14, 56.5, 1.4, 1.2, '#1a0a08')
+    ell(g, 18, 56.5, 1.4, 1.2, '#1a0a08')
+    poly(g, '#d8ccb0', 12.5, 59, 19.5, 59, 18.5, 62.5, 13.5, 62.5)
+    for (let i = 0; i < 4; i++) g.fillRect(13.6 + i * 1.6, 60.2, 0.6, 2)
+    // Embers
+    for (let i = 0; i < 9; i++) {
+      const x = 22 + hash(i, 1, 141) * 30
+      const y = 56 + hash(i, 2, 141) * 5
+      ell(g, x, y, 0.9, 0.7, i & 1 ? '#ff7a10' : '#ffc040')
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Items, props and effects (64px)
 
 function key(color, bright) {
@@ -808,6 +1849,102 @@ function buildItems() {
     }),
     torch0: torch(0),
     torch1: torch(1),
+    chaingun: makeSprite(64, (g) => {
+      // Lying on its side: stock, receiver, ammo drum and a cluster of barrels
+      poly(g, '#2a2d32', 3, 52, 11, 49, 12, 57, 5, 61)
+      g.fillStyle = lin(g, 0, 54, 0, 63, ['#7a6a40', '#3a3018'])
+      g.beginPath(); g.ellipse(22, 58, 6.5, 4.8, 0, 0, Math.PI * 2); g.fill()
+      g.fillStyle = '#d4a73a'
+      for (let i = 0; i < 4; i++) g.fillRect(14 + i * 2.2, 60 + i * 0.6, 1.4, 3)
+      g.fillStyle = lin(g, 0, 46, 0, 57, ['#7a8088', '#3a3e44', '#1e2024'])
+      g.fillRect(10, 47, 25, 10)
+      g.fillStyle = '#16181b'
+      g.fillRect(14, 50, 14, 1)
+      g.fillRect(14, 53, 14, 1)
+      for (let i = 0; i < 3; i++) {
+        g.fillStyle = lin(g, 0, 48 + i * 2.6, 0, 50.4 + i * 2.6, ['#9aa0a8', '#3a3e44'])
+        g.fillRect(34, 48.2 + i * 2.7, 27, 2.2)
+      }
+      g.fillStyle = '#b08040'
+      g.fillRect(40, 47.4, 2.4, 9.6)
+      g.fillRect(55, 47.4, 2.4, 9.6)
+      g.strokeStyle = '#2a2d32'
+      g.lineWidth = 1.6
+      g.beginPath(); g.moveTo(15, 47); g.quadraticCurveTo(22, 39, 30, 47); g.stroke()
+    }),
+    launcher: makeSprite(64, (g) => {
+      // A fat tube with a sight and a grip
+      poly(g, '#2a2d32', 30, 56, 36, 56, 35, 63, 30, 63)
+      g.fillStyle = lin(g, 0, 47, 0, 58, ['#8a9098', '#4a5058', '#1e2024'])
+      g.fillRect(5, 48, 52, 9)
+      g.fillStyle = '#a8301a'
+      g.fillRect(48, 48, 3, 9)
+      g.fillStyle = '#c89a3a'
+      g.fillRect(9, 48, 2, 9)
+      g.fillStyle = '#26292e'
+      for (let i = 0; i < 4; i++) g.fillRect(16 + i * 4, 48, 1, 9)
+      ell(g, 57, 52.5, 3, 5.2, '#6a7078')
+      ell(g, 57.4, 52.5, 1.9, 3.8, '#0a0a0a')
+      ell(g, 57.8, 52.5, 1, 2, '#b02a18')
+      poly(g, '#2a2d32', 20, 48, 28, 48, 27, 43, 21, 43)
+      ell(g, 26.5, 45.5, 1, 1, '#60ff80')
+    }),
+    rocket: makeSprite(64, (g) => {
+      // One rocket standing on its fins
+      poly(g, '#3a3e44', 28.5, 53, 23.5, 63, 28.5, 61)
+      poly(g, '#3a3e44', 35.5, 53, 40.5, 63, 35.5, 61)
+      g.fillStyle = lin(g, 28, 0, 36, 0, ['#5a6068', '#c8ccd4', '#6a7078'])
+      g.fillRect(28.5, 37, 7, 22)
+      g.fillStyle = '#e0b030'
+      g.fillRect(28.5, 41, 7, 2)
+      g.fillStyle = lin(g, 28, 0, 36, 0, ['#801808', '#e04a28', '#801808'])
+      poly(g, g.fillStyle, 28.5, 37.5, 35.5, 37.5, 32, 28)
+      g.fillStyle = '#1a1a1a'
+      g.fillRect(30, 59, 4, 4)
+    }),
+    rocketbox: makeSprite(64, (g) => {
+      // An open crate of rockets
+      for (let i = 0; i < 4; i++) {
+        const x = 14 + i * 9.5
+        g.fillStyle = lin(g, x, 0, x + 6, 0, ['#5a6068', '#c8ccd4', '#6a7078'])
+        g.fillRect(x, 36, 6, 12)
+        g.fillStyle = lin(g, x, 0, x + 6, 0, ['#801808', '#e04a28', '#801808'])
+        poly(g, g.fillStyle, x, 36.5, x + 6, 36.5, x + 3, 29)
+      }
+      g.fillStyle = lin(g, 0, 44, 0, 63, ['#6a4a30', '#3a2414'])
+      g.fillRect(9, 44, 46, 19)
+      g.fillStyle = '#26180c'
+      g.fillRect(9, 44, 46, 2)
+      g.fillRect(9, 61, 46, 2)
+      g.fillRect(9, 44, 2, 19)
+      g.fillRect(53, 44, 2, 19)
+      g.fillStyle = '#d06a20'
+      g.fillRect(16, 50, 32, 7)
+      g.fillStyle = '#26180c'
+      poly(g, '#26180c', 26, 51, 32, 51, 29, 56)
+      g.fillRect(34, 52, 10, 1)
+      g.fillRect(34, 54, 8, 1)
+    }),
+    orb: makeSprite(64, (g) => {
+      // A pulsing orb of blood floating in a ring of red light
+      g.strokeStyle = '#ff2a30'
+      g.lineWidth = 1.4
+      for (let k = 0; k < 8; k++) {
+        g.beginPath()
+        g.arc(32, 42, 14, (k / 8) * Math.PI * 2 + 0.1, ((k + 0.55) / 8) * Math.PI * 2 + 0.1)
+        g.stroke()
+      }
+      g.fillStyle = rad(g, 28, 38, 15, ['#ffc0b0', '#ff3020', '#a00010', '#3a0008'])
+      g.beginPath(); g.arc(32, 42, 10.5, 0, Math.PI * 2); g.fill()
+      g.strokeStyle = '#5a0008'
+      g.lineWidth = 0.9
+      g.beginPath()
+      g.arc(33, 44, 6.5, 0.3, 2.4)
+      g.moveTo(26, 41); g.quadraticCurveTo(31, 37, 37, 40)
+      g.stroke()
+      ell(g, 28, 37.5, 3.2, 2.2, 'rgba(255,240,230,0.9)')
+      ell(g, 36, 47, 1.6, 1.2, '#ff7060')
+    }),
   }
 }
 
@@ -851,6 +1988,103 @@ function buildEffects() {
   }
   fx.fireball0 = makeSprite(64, (g) => fireGlow(g, 32, 32, 30), false)
   fx.fireball1 = makeSprite(64, (g) => { fireGlow(g, 33, 31, 27); ell(g, 33, 31, 6, 6, '#fffbe0') }, false)
+  // The brute's slag bolt: a molten green glob with an orange skin and crusted flecks
+  for (let i = 0; i < 2; i++) {
+    fx['slag' + i] = makeSprite(64, (g) => {
+      const r = i ? 27 : 25
+      g.fillStyle = rad(g, 32, 32, r, ['#fbffd8', '#d8ff50', '#78d018', 'rgba(255,110,10,0.95)', 'rgba(120,30,0,0)'])
+      g.beginPath(); g.arc(32, 32, r, 0, Math.PI * 2); g.fill()
+      // Blobs of slag bubbling off its surface, and a few dark cinders
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + i * 0.45
+        const d = r * (0.62 + 0.12 * hash(k, i, 155))
+        ell(g, 32 + Math.cos(a) * d, 32 + Math.sin(a) * d, 3.4, 3.4, k & 1 ? '#ff8a18' : '#a8f030')
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = hash(k, i, 156) * Math.PI * 2
+        ell(g, 32 + Math.cos(a) * r * 0.4, 32 + Math.sin(a) * r * 0.4, 1.2, 0.9, '#5a4a10')
+      }
+      ell(g, 32 + i, 31, 6, 6, '#fbffe8')
+    }, false)
+  }
+  // A rocket flying away from the viewer: fins, nozzle and exhaust
+  for (let i = 0; i < 2; i++) {
+    fx['rocket' + i] = makeSprite(64, (g) => {
+      fireGlow(g, 32, 32, i ? 26 : 22)
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + (i ? Math.PI / 4 : 0) + 0.2
+        const nx = Math.cos(a)
+        const ny = Math.sin(a)
+        poly(g, '#2a2d32', 32 - ny * 2, 32 + nx * 2, 32 + nx * 16 - ny * 1.2, 32 + ny * 16 + nx * 1.2, 32 + nx * 16 + ny * 1.2, 32 + ny * 16 - nx * 1.2, 32 + ny * 2, 32 - nx * 2)
+      }
+      ell(g, 32, 32, 8, 8, '#5a6068')
+      ell(g, 32, 32, 6, 6, '#1a1a1c')
+      ell(g, 32, 32, 4.2, 4.2, '#ffc030')
+      ell(g, 32, 32, 2.6, 2.6, '#fffbe0')
+    }, false)
+  }
+  // The Warden's slam: a ring of fire racing out along the floor
+  for (let i = 0; i < 3; i++) {
+    fx['shock' + i] = makeSprite(64, (g) => {
+      const rx = [13, 22, 30][i]
+      const ry = rx * 0.22
+      const cy = 62 - ry
+      const outer = ['#ff6a10', '#ff5a08', '#b03a08'][i]
+      const inner = ['#fff0a0', '#ffd060', '#ff9a30'][i]
+      const flames = (front) => {
+        for (let k = 0; k < 28; k++) {
+          const a = (k / 28) * Math.PI * 2
+          const s = Math.sin(a)
+          if (front !== s > 0) continue
+          const x = 32 + Math.cos(a) * rx
+          const y = cy + s * ry
+          const h = (2.5 + 3.5 * (s * 0.5 + 0.5)) * [1.2, 1, 0.6][i] * (0.6 + 0.8 * hash(k, i, 150))
+          poly(g, outer, x - 1.8, y + 0.5, x + 1.8, y + 0.5, x + (hash(k, i, 151) - 0.5) * 2, y - h)
+          poly(g, inner, x - 0.8, y + 0.5, x + 0.8, y + 0.5, x, y - h * 0.5)
+        }
+      }
+      flames(false)
+      g.strokeStyle = outer
+      g.lineWidth = [3.2, 2.8, 2.2][i]
+      g.beginPath(); g.ellipse(32, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke()
+      g.strokeStyle = inner
+      g.lineWidth = 1
+      g.beginPath(); g.ellipse(32, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke()
+      flames(true)
+      if (i > 0) {
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + 0.3
+          ell(g, 32 + Math.cos(a) * rx * 1.08, cy + Math.sin(a) * ry * 1.1 - 2 - hash(k, i, 152) * 3, 1.2, 1, i === 2 ? 'rgba(110,90,80,0.9)' : '#5a3a28')
+        }
+      }
+    }, false)
+  }
+  // Teleport flash: a pillar of violet fire that flares and breaks apart
+  for (let i = 0; i < 3; i++) {
+    fx['tele' + i] = makeSprite(64, (g) => {
+      const w = [5, 13, 9][i]
+      const edge = ['#ff4aa0', '#e0307a', '#a02a80'][i]
+      ell(g, 32, 61, w + 8, 2.6, edge)
+      ell(g, 32, 61, w + 3, 1.6, '#ffd0ec')
+      if (i < 2) {
+        g.fillStyle = lin(g, 32 - w, 0, 32 + w, 0, ['rgba(255,60,150,0)', edge, '#ffc8f0', '#ffffff', '#ffc8f0', edge, 'rgba(255,60,150,0)'])
+        g.fillRect(32 - w, i ? 0 : 6, w * 2, 64)
+      } else {
+        for (let k = 0; k < 7; k++) {
+          const x = 32 + (hash(k, 0, 160) - 0.5) * w * 2
+          const y0 = hash(k, 1, 160) * 30
+          g.fillStyle = k & 1 ? edge : '#ffc8f0'
+          g.fillRect(x - 0.8, y0, 1.6, 10 + hash(k, 2, 160) * 20)
+        }
+      }
+      for (let k = 0; k < 14; k++) {
+        const a = hash(k, i, 161) * Math.PI * 2
+        const r = w + 2 + hash(k, i, 162) * (i === 0 ? 4 : 12)
+        const y = 8 + hash(k, i, 163) * 50
+        ell(g, 32 + Math.cos(a) * r, y, 0.9, 1.4, k & 1 ? '#ffffff' : '#ff80c8')
+      }
+    }, false)
+  }
   return fx
 }
 
@@ -873,6 +2107,12 @@ export function buildSprites() {
     fiend_die1: fiendDeath(1),
     fiend_die2: fiendDeath(2),
   }
+  for (const f of ['walk0', 'walk1', 'wind', 'lunge', 'pain']) s['hound_' + f] = hound(f)
+  for (let i = 0; i < 3; i++) s['hound_die' + i] = houndDeath(i)
+  for (const f of ['walk0', 'walk1', 'aim', 'fire', 'pain']) s['brute_' + f] = brute(f)
+  for (let i = 0; i < 3; i++) s['brute_die' + i] = bruteDeath(i)
+  for (const f of ['walk0', 'walk1', 'cast', 'slam', 'pain']) s['boss_' + f] = boss(f)
+  for (let i = 0; i < 4; i++) s['boss_die' + i] = bossDeath(i)
   return Object.assign(s, buildItems(), buildEffects())
 }
 
@@ -938,6 +2178,138 @@ export function drawShotgun(g, cx, by, u, pump) {
   for (let i = 0; i < 4; i++) g.fillRect(cx - 14 * u, by + (-42 + py + i * 4) * u, 28 * u, 1 * u)
   shapeAt(g, cx, by, u, '#c98e6b', [-24, -40 + py, -12, -44 + py, -10, -28 + py, -26, -24 + py])
   shapeAt(g, cx, by, u, '#c98e6b', [8, -4, 26, -12, 30, 2, 10, 2])
+}
+
+// spin: barrel rotation phase 0..1 (one full turn); firing: barrels glow hot.
+// The muzzles meet around by - 74u.
+export function drawChaingun(g, cx, by, u, spin = 0, firing = false) {
+  spin = Number.isFinite(spin) ? spin : 0
+  const S = (col, pts) => shapeAt(g, cx, by, u, col, pts)
+  // Ammo belt feeding in from the lower right; the rounds creep along as the barrels turn
+  const ph = (((spin * 6) % 1) + 1) % 1
+  for (let k = -1; k < 6; k++) {
+    const s = (k + ph) / 5.5
+    if (s < 0 || s > 1.05) continue
+    g.save()
+    g.translate(cx + (44 - s * 26) * u, by + (4 - s * 26) * u)
+    g.rotate(-0.85)
+    g.fillStyle = '#2a2a2c'
+    g.fillRect(-4 * u, -1.8 * u, 9 * u, 3.6 * u)
+    g.fillStyle = lin(g, 0, -1.4 * u, 0, 1.4 * u, ['#f0d070', '#c08a30', '#7a5418'])
+    g.fillRect(-3.4 * u, -1.4 * u, 6 * u, 2.8 * u)
+    g.fillStyle = '#b06a30'
+    g.fillRect(2.6 * u, -1.1 * u, 2 * u, 2.2 * u)
+    g.restore()
+  }
+  // Receiver
+  S('#222428', [-19, -40, 19, -40, 27, 2, -27, 2])
+  S('#4a4e56', [-19, -40, -13, -40, -19, 2, -27, 2])
+  S('#5c6068', [-15, -43, 15, -43, 18, -35, -18, -35])
+  for (let i = 0; i < 3; i++) S('#101113', [-10, -29 + i * 7, 10, -29 + i * 7, 11, -26.5 + i * 7, -11, -26.5 + i * 7])
+  S(firing ? '#ff5020' : '#5a1810', [12, -33, 15, -33, 15.5, -30, 12.3, -30])
+  // Barrel cluster seen from above and behind: six barrels around the axis
+  const N = 6
+  const Rb = 10
+  const Rt = 7
+  const yb = -39
+  const yt = -74
+  const wb = 3.3
+  const wt = 2.4
+  const sq = 0.42
+  const bars = []
+  for (let i = 0; i < N; i++) {
+    const a = (i / N + spin) * Math.PI * 2
+    bars.push({ s: Math.sin(a), c: Math.cos(a) })
+  }
+  bars.sort((p, q) => p.c - q.c)
+  const metal = (k) => `rgb(${(104 * k) | 0},${(110 * k) | 0},${(120 * k) | 0})`
+  const barrel = (p) => {
+    const xb = p.s * Rb
+    const y0 = yb - p.c * Rb * sq
+    const xt = p.s * Rt
+    const y1 = yt - p.c * Rt * sq
+    const k = 0.3 + 0.7 * (p.c * 0.5 + 0.5)
+    const stops = firing ? ['#fff0b0', '#ff7a20', '#a03010', metal(k), metal(k)] : ['#3a2a24', metal(k * 0.9), metal(k), metal(k * 0.85)]
+    g.fillStyle = lin(g, 0, by + y1 * u, 0, by + y0 * u, stops)
+    S(g.fillStyle, [xb - wb, y0, xb + wb, y0, xt + wt, y1, xt - wt, y1])
+    S(`rgba(255,255,255,${(0.08 + 0.25 * k).toFixed(2)})`, [xb - wb * 0.7, y0, xb - wb * 0.2, y0, xt - wt * 0.2, y1, xt - wt * 0.7, y1])
+    ell(g, cx + xt * u, by + y1 * u, wt * u, wt * 0.55 * u, firing ? '#3a0a04' : '#0a0a0b')
+  }
+  const clampDisc = (y, front) => {
+    const t = (y - yb) / (yt - yb)
+    const rx = Rb + (Rt - Rb) * t + wb + (wt - wb) * t + 1
+    g.fillStyle = front ? '#6a6e76' : '#2c2f34'
+    g.strokeStyle = front ? '#5c6068' : '#2c2f34'
+    g.lineWidth = 2.2 * u
+    g.beginPath()
+    if (front) {
+      g.ellipse(cx, by + y * u, rx * u, rx * sq * u, 0, Math.PI, Math.PI * 2)
+      g.stroke()
+    } else {
+      g.ellipse(cx, by + y * u, rx * u, rx * sq * u, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+  }
+  ell(g, cx, by + yb * u, (Rb + wb + 2) * u, (Rb + wb + 2) * sq * u, '#2a2d32')
+  for (const p of bars) if (p.c < 0) barrel(p)
+  clampDisc(-51, false)
+  clampDisc(-67, false)
+  for (const p of bars) if (p.c >= 0) barrel(p)
+  clampDisc(-51, true)
+  clampDisc(-67, true)
+  // Hands: one on the side of the receiver, one on the grip
+  S('#c98e6b', [-31, -30, -19, -35, -17, -18, -29, -12])
+  S('#a06a4a', [-31, -30, -27, -31.5, -26, -14, -29, -12])
+  S('#2a2d32', [12, -12, 20, -14, 22, 2, 13, 2])
+  S('#c98e6b', [10, -6, 27, -15, 32, 2, 11, 2])
+  S('#a06a4a', [14, -7, 27, -13.5, 28, -11, 15, -4])
+}
+
+// recoil: 0 at rest, 1 just fired. The muzzle is at by - 86u.
+export function drawLauncher(g, cx, by, u, recoil = 0) {
+  const r = clamp(Number.isFinite(recoil) ? recoil : 0, 0, 1)
+  by += r * 12 * u
+  const S = (col, pts) => shapeAt(g, cx, by, u, col, pts)
+  const hw = (y) => 11 + 12 * ((y + 86) / 80)
+  const band = (col, y0, y1) => S(col, [-hw(y0), y0, hw(y0), y0, hw(y1), y1, -hw(y1), y1])
+  // Foregrip under the left side
+  S('#1e2024', [-27, -52, -17, -54, -15, -36, -25, -33])
+  // The tube
+  g.fillStyle = lin(g, cx - 23 * u, 0, cx + 23 * u, 0, ['#141618', '#3a4046', '#68707a', '#3a4046', '#15171a'])
+  S(g.fillStyle, [-11, -86, 11, -86, 23, -6, -23, -6])
+  // Heat-shield ribs, warning bands
+  for (const y of [-34, -40, -46]) band('#1a1c1f', y, y + 2)
+  band('#9a2a18', -80, -75)
+  band('#c89a3a', -75, -73.5)
+  band('#5a1810', -73.5, -72.5)
+  band('#2a2d32', -60, -56)
+  S('rgba(255,255,255,0.14)', [-6, -86, -3, -86, -6, -6, -12, -6])
+  // Sight box with a green lens on the left
+  S('#26292e', [-22, -68, -14, -68, -14, -55, -22, -55])
+  S('#4a4e56', [-22, -68, -14, -68, -14, -66.5, -22, -66.5])
+  ell(g, cx - 18 * u, by - 61.5 * u, 2.2 * u, 2.2 * u, '#0a0a0a')
+  ell(g, cx - 18 * u, by - 61.5 * u, 1.3 * u, 1.3 * u, '#60ff80')
+  // Muzzle, with the next rocket's warhead inside once it has reloaded
+  ell(g, cx, by - 86 * u, 12.5 * u, 4.4 * u, '#7a8088')
+  ell(g, cx, by - 86 * u, 10.2 * u, 3.3 * u, '#0a0a0b')
+  if (r < 0.4) {
+    ell(g, cx, by - 85.4 * u, 5.4 * u, 2.2 * u, '#8a1a0c')
+    ell(g, cx - 1.2 * u, by - 86 * u, 2.2 * u, 0.9 * u, '#e05a38')
+  }
+  // Hands
+  S('#c98e6b', [-35, -48, -24, -52, -21, -34, -32, -30])
+  S('#a06a4a', [-35, -48, -31, -49.5, -29, -31, -32, -30])
+  S('#2a2d32', [11, -14, 20, -16, 22, 2, 12, 2])
+  S('#c98e6b', [9, -8, 27, -17, 32, 2, 10, 2])
+  S('#a06a4a', [13, -9, 27, -15.5, 28, -13, 14, -6])
+  // Smoke from the muzzle just after a shot
+  if (r > 0.15) {
+    const k = r
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7
+      ell(g, cx + Math.cos(a) * (6 + 8 * (1 - k)) * u, by - (92 + 6 * (1 - k) + i * 3) * u, (4 + 3 * (1 - k)) * u, (3 + 2 * (1 - k)) * u, `rgba(150,140,130,${(0.55 * k).toFixed(2)})`)
+    }
+  }
 }
 
 export function drawFlash(g, x, y, r) {
@@ -1044,7 +2416,7 @@ function steelPanel() {
   return c
 }
 
-const BOXES = { ammo: [2, 42], health: [46, 58], arms: [106, 38], face: [146, 30], armor: [178, 58], keys: [238, 16], table: [256, 62] }
+const BOXES = { ammo: [2, 42], health: [46, 52], arms: [100, 50], face: [152, 30], armor: [184, 52], keys: [238, 16], table: [256, 62] }
 
 function inset(g, x, w) {
   g.fillStyle = '#1a1b1e'
@@ -1059,11 +2431,17 @@ function inset(g, x, w) {
 
 /**
  * Draws the status bar into `g` at 0,0 (320x32).
- * st: { ammo, hp, armor, weapon, owned[3], keys[3], bullets, shells, maxBullets, maxShells,
- *       hurt (0..1), time (seconds), dead }
+ * st: { ammo (null for the fist), hp, armor, weapon (1-5), owned[5], keys[3], bullets, shells, rockets,
+ *       maxBullets, maxShells, maxRockets, hurt (0..1), hurtDir (radians from straight ahead,
+ *       positive to the right, or null), hurtDirT (0..1), time (seconds), dead }
+ * Missing fields fall back to harmless defaults.
  */
 export function drawStatusBar(g, st) {
   if (!barBase) barBase = steelPanel()
+  st = st || {}
+  const owned = st.owned || []
+  const keys = st.keys || []
+  const num = (v, d = 0) => (Number.isFinite(v) ? Math.round(v) : d)
   g.drawImage(barBase, 0, 0)
   for (const k in BOXES) inset(g, BOXES[k][0], BOXES[k][1])
   const label = (str, box) => {
@@ -1074,19 +2452,28 @@ export function drawStatusBar(g, st) {
     const [x, w] = BOXES[box]
     bigText(g, str, x + ((w - bigWidth(str, 2)) >> 1), 5, color, dark, 2)
   }
-  number(st.ammo === null ? '' : String(st.ammo), 'ammo')
+  const hp = num(st.hp)
+  const armor = num(st.armor)
+  number(st.ammo === null || st.ammo === undefined ? '' : String(num(st.ammo)), 'ammo')
   label('AMMO', 'ammo')
-  number(`${st.hp}%`, 'health')
+  number(`${hp}%`, 'health', hp > 100 ? '#ff5a8a' : '#e8302a', hp > 100 ? '#8a1040' : '#8a1010')
   label('HEALTH', 'health')
-  number(`${st.armor}%`, 'armor', st.armor > 100 ? '#40a0ff' : '#e8302a', st.armor > 100 ? '#104090' : '#8a1010')
+  number(`${armor}%`, 'armor', armor > 100 ? '#40a0ff' : '#e8302a', armor > 100 ? '#104090' : '#8a1010')
   label('ARMOR', 'armor')
 
-  // ARMS grid
+  // ARMS: one slot per weapon, 1 (fist) to 5
   {
-    const [x] = BOXES.arms
-    for (let i = 0; i < 3; i++) {
-      const col = st.weapon === i + 1 ? '#ffd040' : st.owned[i] ? '#c8bca8' : '#3d3834'
-      smallText(g, String(i + 1), x + 7 + i * 10, 8, col, 2, false)
+    const [x, w] = BOXES.arms
+    const x0 = x + ((w - 38) >> 1)
+    for (let i = 0; i < 5; i++) {
+      const on = st.weapon === i + 1
+      const has = i === 0 || owned[i]
+      const col = on ? '#ffd040' : has ? '#c8bca8' : '#3d3834'
+      smallText(g, String(i + 1), x0 + i * 8, 7, col, 2, false)
+      if (on) {
+        g.fillStyle = '#ffd040'
+        g.fillRect(x0 + i * 8, 18, 6, 1)
+      }
     }
     label('ARMS', 'arms')
   }
@@ -1098,7 +2485,7 @@ export function drawStatusBar(g, st) {
     for (let i = 0; i < 3; i++) {
       g.fillStyle = '#0c0c0e'
       g.fillRect(x + 3, 6 + i * 8, 10, 6)
-      if (st.keys[i]) {
+      if (keys[i]) {
         g.fillStyle = cols[i]
         g.fillRect(x + 4, 7 + i * 8, 8, 4)
         g.fillStyle = '#fff'
@@ -1114,17 +2501,19 @@ export function drawStatusBar(g, st) {
       smallText(g, name, x + 3, y, on ? '#ffd040' : '#a89c88', 1, false)
       smallText(g, `${have}/${max}`, x + 22, y, on ? '#ffd040' : '#c8bca8', 1, false)
     }
-    row('BUL', st.bullets, st.maxBullets, 7, st.weapon === 2)
-    row('SHL', st.shells, st.maxShells, 15, st.weapon === 3)
+    row('BUL', num(st.bullets), num(st.maxBullets, 200), 6, st.weapon === 2 || st.weapon === 4)
+    row('SHL', num(st.shells), num(st.maxShells, 50), 14, st.weapon === 3)
+    row('RKT', num(st.rockets), num(st.maxRockets, 50), 22, st.weapon === 5)
   }
 
   // Helmet
-  drawHelmet(g, BOXES.face[0] + 15, 17, st)
+  drawHelmet(g, BOXES.face[0] + 15, 17, { ...st, hp })
 }
 
 function drawHelmet(g, cx, cy, st) {
   const hp = st.hp
-  const pulse = hp < 25 && !st.dead ? 0.5 + 0.5 * Math.sin(st.time * (hp < 10 ? 14 : 8)) : 1
+  const time = Number.isFinite(st.time) ? st.time : 0
+  const pulse = hp < 25 && !st.dead ? 0.5 + 0.5 * Math.sin(time * (hp < 10 ? 14 : 8)) : 1
   g.fillStyle = lin(g, cx - 11, 0, cx + 11, 0, ['#4a5058', '#a8b0ba', '#5a6068'])
   g.beginPath()
   g.moveTo(cx - 11, cy + 9)
@@ -1138,10 +2527,27 @@ function drawHelmet(g, cx, cy, st) {
   g.fillRect(cx - 1, cy - 13, 2, 5)
   let visor = hp > 60 ? [40, 230, 90] : hp > 25 ? [240, 210, 40] : [240, 50, 30]
   if (st.dead) visor = [40, 10, 8]
-  const hit = st.hurt > 0.2 && !st.dead
+  const dirT = clamp(Number.isFinite(st.hurtDirT) ? st.hurtDirT : 0, 0, 1)
+  const dir = Number.isFinite(st.hurtDir) ? st.hurtDir : null
+  const aimed = dir !== null && dirT > 0 && !st.dead
+  const hit = st.hurt > 0.2 && !st.dead && !aimed
   const k = hit ? 1 : pulse
   g.fillStyle = hit ? '#ffffff' : `rgb(${(visor[0] * k) | 0},${(visor[1] * k) | 0},${(visor[2] * k) | 0})`
   g.fillRect(cx - 9, cy - 4, 18, 6)
+  if (aimed) {
+    // The glow slides along the visor toward the side the hit came from; from behind, both ends flare.
+    const s = Math.sin(dir)
+    const behind = Math.cos(dir) < -0.5
+    const spots = behind ? [-7, 7] : [clamp(s * 9, -7, 7)]
+    for (let px = 0; px < 18; px++) {
+      let a = 0
+      for (const sx of spots) a = Math.max(a, 1 - Math.abs(cx - 9 + px + 0.5 - (cx + sx)) / 5)
+      a *= dirT
+      if (a <= 0.02) continue
+      g.fillStyle = `rgba(255,${(250 - 150 * a) | 0},${(230 - 190 * a) | 0},${Math.min(1, a * 1.3).toFixed(2)})`
+      g.fillRect(cx - 9 + px, cy - 4, 1, 6)
+    }
+  }
   g.fillStyle = 'rgba(255,255,255,0.5)'
   g.fillRect(cx - 8, cy - 4, 5, 1)
   g.fillStyle = '#1a1c20'
@@ -1154,6 +2560,65 @@ function drawHelmet(g, cx, cy, st) {
     g.moveTo(cx - 2, cy - 12); g.lineTo(cx + 1, cy - 6); g.lineTo(cx - 3, cy - 1); g.lineTo(cx + 2, cy + 5); g.lineTo(cx, cy + 9)
     g.stroke()
   }
+}
+
+// ---------------------------------------------------------------------------
+// The boss health bar, for the top of the view.
+
+/**
+ * Draws a boss health bar: the name in the pixel font over a framed red bar, w wide, with its
+ * top-left at (x, y). It takes 20 pixels of height and reaches 6 pixels past each side.
+ * frac is the health left (0..1); t (seconds) makes it pulse.
+ */
+export function drawBossBar(g, x, y, w, frac, name, t = 0) {
+  x = Math.round(x)
+  y = Math.round(y)
+  w = Math.max(24, Math.round(w) || 0)
+  const f = clamp(Number.isFinite(frac) ? frac : 0, 0, 1)
+  t = Number.isFinite(t) ? t : 0
+  const label = String(name ?? '').toUpperCase()
+  const fast = f < 0.5
+  const pulse = 0.5 + 0.5 * Math.sin(t * (fast ? 7 : 3.5))
+  // Name plate with barbed ends
+  if (label) {
+    const nw = smallWidth(label)
+    const nx = Math.round(x + (w - nw) / 2)
+    g.fillStyle = '#120404'
+    g.fillRect(nx - 5, y, nw + 10, 8)
+    poly(g, '#120404', nx - 5, y, nx - 11, y + 4, nx - 5, y + 8)
+    poly(g, '#120404', nx + nw + 5, y, nx + nw + 11, y + 4, nx + nw + 5, y + 8)
+    g.fillStyle = '#5a1a12'
+    g.fillRect(nx - 5, y + 7, nw + 10, 1)
+    const tr = 255
+    const tg = (150 + 70 * pulse) | 0
+    const tb = (110 + 60 * pulse) | 0
+    smallText(g, label, nx, y + 2, `rgb(${tr},${tg},${tb})`, 1, true)
+  }
+  // Frame with horned end caps
+  const by = y + 9
+  const bh = 9
+  poly(g, '#2e2220', x - 1, by - 1, x - 6, by - 3, x - 3, by + bh / 2, x - 6, by + bh + 2, x - 1, by + bh)
+  poly(g, '#2e2220', x + w + 1, by - 1, x + w + 6, by - 3, x + w + 3, by + bh / 2, x + w + 6, by + bh + 2, x + w + 1, by + bh)
+  g.fillStyle = '#060202'
+  g.fillRect(x - 1, by - 1, w + 2, bh + 1)
+  g.fillStyle = '#5a4a46'
+  g.fillRect(x - 1, by + bh - 1, w + 2, 1)
+  g.fillStyle = '#1c0505'
+  g.fillRect(x + 1, by + 1, w - 2, bh - 3)
+  // The blood in it
+  const fw = Math.round((w - 2) * f)
+  if (fw > 0) {
+    const k = 0.82 + 0.18 * pulse
+    const c = (r, gg, b) => `rgb(${(r * k) | 0},${(gg * k) | 0},${(b * k) | 0})`
+    g.fillStyle = lin(g, 0, by + 1, 0, by + bh - 2, [c(255, 110, 90), c(220, 24, 20), c(110, 4, 6)])
+    g.fillRect(x + 1, by + 1, fw, bh - 3)
+    g.fillStyle = `rgba(255,210,190,${(0.35 + 0.25 * pulse).toFixed(2)})`
+    g.fillRect(x + 1, by + 2, fw, 1)
+    g.fillStyle = '#ffe6cc'
+    g.fillRect(x + fw, by + 1, 1, bh - 3)
+  }
+  g.fillStyle = 'rgba(0,0,0,0.5)'
+  for (let i = 1; i < 10; i++) g.fillRect(x + 1 + Math.round(((w - 2) * i) / 10), by + 1, 1, bh - 3)
 }
 
 // ---------------------------------------------------------------------------
