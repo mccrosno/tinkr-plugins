@@ -1,0 +1,19 @@
+{
+  "name": "weather",
+  "displayName": "Weather",
+  "version": "0.1.0",
+  "description": "Current conditions, the next 12 hours and a 7-day forecast for your area, from Open-Meteo (no API key). Finds your area from your IP address unless you set a location.",
+  "main": "index.js",
+  "permissions": ["run:curl"],
+  "settings": [
+    { "key": "location", "label": "Location", "description": "A city or town, e.g. \"Denver\" or \"Leeds, UK\". Leave empty to detect your area from your IP address.", "type": "text", "default": "", "placeholder": "Detect automatically" },
+    { "key": "units", "label": "Units", "type": "select", "default": "imperial",
+      "options": [{ "value": "imperial", "label": "°F, mph, inches" }, { "value": "metric", "label": "°C, km/h, mm" }] },
+    { "key": "refreshMinutes", "label": "Refresh every (minutes)", "type": "number", "default": 30, "min": 5, "max": 360 }
+  ],
+  "contributes": {
+    "panels": ["Weather"],
+    "commands": ["Weather: show", "Weather: refresh", "/weather"],
+    "actions": ["Weather (status bar)"]
+  }
+}
