@@ -1,8 +1,17 @@
 # Infernal: TODO
 
-This file holds everything left to do on Infernal's second version, so the work can be picked up again without redoing any planning.
+This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 
-## Where things stand
+## Status (2026-12-01)
+
+Steps 1 to 5 and 7 are done: `art.js`, `audio.js`, the new `index.js`, `plugin.json` 0.2.0 and the README. It passes the fake-browser test in Node (every run under "Testing", plus checks of shooting, auto-switching, armor and pathfinding) and loads in Tinkr with no errors. Still left:
+
+- **Try it in the real panel**: how it looks, the sound and music, and the Esc menu with real pointer lock. Then try it narrow and docked along the bottom (step 6).
+- **Sound**: the synthesized effects described below were replaced by 25 ZzFX designs picked by ear (`sfx.js`, `zzfx.js`). The music is as planned.
+
+The notes below describe the plan as it was before that work.
+
+## Where things stood
 
 **What works today.** `index.js` and `plugin.json` are the first version, and it loads in Tinkr with no errors. It is a raycasting shooter in the style of DOOM, with one level, two enemy types, a pistol and a shotgun, pickups, a HUD, and simple synthesized sounds. All of its art and sound is generated in code.
 

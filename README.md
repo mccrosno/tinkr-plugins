@@ -7,7 +7,7 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 | Plugin | What it does |
 |---|---|
 | [flight-deck](flight-deck/) | Session telemetry for Claude: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts. Needs Node.js. |
-| [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: a raycasting engine with original monsters, art and sound, all generated in code. A bigger second version is planned in its TODO.md. |
+| [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: three levels, original monsters, an Esc menu, an automap and metal music, with all art and sound generated in code (effects made with ZzFX). |
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
 
 ## Installing a plugin

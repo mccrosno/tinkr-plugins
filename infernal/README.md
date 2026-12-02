@@ -1,16 +1,16 @@
 # Infernal
 
-A first-person shooter in the style of DOOM, running in a [Tinkr](https://github.com/mccrosno/tinkr-plugins) panel. It's an homage built from scratch, not a port: every texture, monster, weapon and sound is generated in code, and nothing is taken from the original game.
+A first-person shooter in the style of DOOM, running in a [Tinkr](https://github.com/mccrosno/tinkr-plugins) panel. It's an homage built from scratch, not a port: every texture, monster, weapon, sound and song is generated in code, and nothing is taken from the original game. The sound effects are made with [ZzFX](https://github.com/KilledByAPixel/ZzFX) by Frank Force (MIT license).
 
 ## What's in it
 
-- A raycasting engine with textured walls, floor and ceiling. It darkens with distance, and its sliding doors open with E.
-- One level with five rooms, a shotgun in a side room, health and ammo pickups, and an exit switch.
-- Two original enemies. **Cultists** shoot from range and are less accurate far away. **Fiends** throw fireballs and claw you up close.
-- A pistol and a shotgun, a status bar (ammo, health, weapons, kills), and a level-complete screen with kill, item and time stats.
-- Sound effects synthesized with the Web Audio API.
-
-A bigger second version is in progress: three levels, music, an Esc menu, keycards, secrets, an automap, armor, barrels and new graphics. The full plan is in [TODO.md](TODO.md).
+- **Three levels**: Outpost, Foundry and Hell Gate. Between levels there's an intermission screen with your kills, items, secrets and time. Your health, armor, ammo and weapons carry forward, but keycards don't. Dying restarts the level with what you had when you entered it.
+- **A raycasting engine** with textured walls, floors and ceilings and an open red sky outdoors. Each room has its own light: ceiling lamps light the cells they can see, torches flicker, and muzzle flashes and explosions brighten everything for a moment.
+- **Two original enemies.** **Cultists** shoot from range and miss more often far away. **Fiends** throw fireballs and claw you up close. Enemies find their way around walls and through open doors. Gunfire wakes them through open space, but not through walls or closed doors.
+- **Fist, pistol and shotgun.** Firing an empty gun switches to the best weapon that still has ammo. Picking up ammo while you're on the fist switches you to that gun.
+- **Keycards and locked doors** in red, blue and yellow, **secret areas** behind walls, **explosive barrels** that set each other off, **armor**, and an **automap**.
+- **Retro sound effects** made with ZzFX, panned by where they come from, and **three original heavy-metal tracks** synthesized live.
+- **An Esc menu** for volume, mouse speed, difficulty, always run and view bob, plus restarting the level or starting a new game.
 
 ## Controls
 
@@ -20,10 +20,14 @@ A bigger second version is in progress: three levels, music, an Esc menu, keycar
 | W A S D | Move and strafe |
 | Mouse, or Left and Right arrows | Turn |
 | Click or Space | Fire |
-| E | Open doors and press the exit switch |
-| 1, 2 | Pistol, shotgun |
-| Shift | Run |
-| Esc | Release the mouse, then pause |
+| E | Open doors, open secret walls and press the exit switch |
+| 1, 2, 3 | Fist, pistol, shotgun |
+| Shift | Run (or walk, with Always run on) |
+| Tab or M | Automap |
+| Esc | Menu |
+| Enter, Space or click | Continue from the death, intermission and victory screens |
+
+In the menu, use Up and Down (or W and S) to pick an item, Left and Right (or A and D) to change it, and Enter to choose. You can also use the mouse: click a slider's bar to set it.
 
 The game only listens to keys while its panel has focus. It pauses when you click elsewhere, switch windows or hide the panel, so nothing attacks you while you're typing in the chat. Fire isn't on Ctrl, because Ctrl+W is a Tinkr shortcut.
 
@@ -35,19 +39,26 @@ Open it with **Ctrl+Alt+D**, with "Infernal: open" in the command palette, or fr
 
 ## Settings
 
-Under Settings > Plugin settings > Infernal:
+Under Settings > Plugin settings > Infernal, or from the Esc menu (the two stay in sync):
 
 | Setting | What it does |
 |---|---|
-| Sound effects | Turns sound on or off. |
-| Volume | 0 to 100. |
-| Mouse sensitivity | How fast the mouse turns you, 1 to 20. |
+| Music volume | 0 to 100. |
+| Sound volume | 0 to 100. |
+| Mouse speed | How fast the mouse turns you, 1 to 20. |
+| Difficulty | Easy halves enemy damage, doubles ammo pickups, and makes enemies slower and less eager to attack. Hard does more damage and makes enemies faster. |
+| Always run | Run without holding Shift. |
+| View bob | The view and weapon sway while you walk. It's always off when your system asks for reduced motion. |
 
 ## Files
 
 | File | What |
 |---|---|
-| `index.js` | The game: engine, enemies, weapons, HUD, sound and input. |
-| `levels.js` | The three maps and their parser for the next version. It isn't used by the game yet. |
+| `index.js` | The game: engine, lighting, enemies, weapons, menu, screens and input. |
+| `levels.js` | The three maps and the parser that turns them into grids. |
+| `art.js` | Textures, sky, sprites, weapons, the status bar, pixel fonts and the logo. |
+| `audio.js` | Plays the sound effects, and the music engine with its three tracks. |
+| `sfx.js` | The design of each of the 25 sound effects, and the code that renders them. |
+| `zzfx.js` | The sample builder from ZzFX 1.4.0 (MIT license, Frank Force). |
 | `plugin.json` | The manifest and settings. |
-| `TODO.md` | Everything left to do for the next version. |
+| `TODO.md` | The plan this version was built from. |

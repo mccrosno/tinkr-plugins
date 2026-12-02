@@ -1,5 +1,12 @@
 // Infernal: an original DOOM-style raycasting shooter in a Tinkr panel.
-// Every texture, sprite and sound is generated in code; no assets from any existing game.
+// Every texture, sprite, sound and song is generated in code; nothing comes from any existing game.
+
+import { LEVELS, parseLevel, T, FLOOR_TEX, CEIL_TEX } from './levels.js'
+import {
+  buildTextures, buildSprites, SKY_W, SKY_H, drawFist, drawPistol, drawShotgun, drawFlash,
+  drawStatusBar, BAR_W, BAR_H, smallText, smallWidth, drawLogo, rgb,
+} from './art.js'
+import { createAudio } from './audio.js'
 
 const ICON = 'M12 2v5M12 17v5M2 12h5M17 12h5M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z'
 
@@ -9,42 +16,22 @@ const CSS = `
   object-fit: contain; image-rendering: pixelated; outline: none; cursor: crosshair; }
 `
 
-// Map legend: # stone, B brick, M metal, D door, X exit switch, . floor, P start,
-// g cultist, f fiend, h health, a bullets, s shells, S shotgun.
-const MAP = [
-  '################################',
-  '#.a....#######B.....a..........B',
-  '#......#######B.........g......B',
-  '#......D......D...B...B...B..g.B',
-  '#.P....#######B.h..............B',
-  '#......#######B...........g....B',
-  '#......#######B...B...B...B.a..B',
-  '###D##########B....g...........B',
-  '#......#######B................B',
-  '#..S...###############D#########',
-  '#....g.#' + '......f................' + 'M',
-  '#......#' + '.s.....................' + 'M',
-  '#......D' + '.........f.............' + 'M',
-  '#...h..#' + '....M.....M.....M......' + 'M',
-  '#.s....#' + '...g...................' + 'M',
-  '########' + '............f..........' + 'M',
-  '########' + '.....h.......a.........' + 'M',
-  '########' + '.....g...........' + 'MMMMMM' + 'M',
-  '########' + '....M.....M......' + 'M' + '.....' + 'M',
-  '########' + '......f..........' + 'M' + '.....' + 'M',
-  '########' + '.................' + 'D' + '.....' + 'X',
-  '########' + '..h........g.....' + 'M' + '.....' + 'M',
-  '########' + '.................' + 'M' + '..h..' + 'M',
-  '################################',
-]
-const WALL_CHARS = '#BMDX'
-const DOOR = 4
-const EXIT = 5
-
 const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'ShiftLeft', 'ShiftRight', 'Space', 'Digit1', 'Digit2', 'Enter',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyM', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'ShiftLeft', 'ShiftRight', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Enter', 'Tab',
 ])
+
+const DIFFICULTY = {
+  easy: { dmg: 0.5, ammo: 2, cool: 1.4, speed: 0.8, fireball: 1 },
+  normal: { dmg: 1, ammo: 1, cool: 1, speed: 1, fireball: 1 },
+  hard: { dmg: 1.25, ammo: 1, cool: 0.7, speed: 1.15, fireball: 1.15 },
+}
+
+const ITEM_KIND = { h: 'vial', H: 'medkit', a: 'mag', A: 'ammobox', s: 'shells', S: 'shotgun', v: 'vest', w: 'bonus', r: 'key_r', b: 'key_b', y: 'key_y' }
+const KEY_NAMES = ['red', 'blue', 'yellow']
+const MAX_BULLETS = 200
+const MAX_SHELLS = 50
+const SCREEN_DELAY = 0.8
 
 /** @param {import('../tinkr-api').TinkrApi} api */
 export function activate(api) {
@@ -64,313 +51,10 @@ export function activate(api) {
   })
 }
 
-// ---------------------------------------------------------------------------
-// Pixel helpers
-
-const rgb = (r, g, b) => (0xff000000 | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const rand = (a, b) => a + Math.random() * (b - a)
 
-function shade(c, l) {
-  const r = ((c & 255) * l) >> 8
-  const g = (((c >> 8) & 255) * l) >> 8
-  const b = (((c >> 16) & 255) * l) >> 8
-  return 0xff000000 | (b << 16) | (g << 8) | r
-}
-
-function hash(x, y, s) {
-  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 982451653)) | 0
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
-  h ^= h >>> 16
-  return (h >>> 0) / 4294967295
-}
-
-function makeTex(fn) {
-  const t = new Uint32Array(64 * 64)
-  for (let y = 0; y < 64; y++) {
-    for (let x = 0; x < 64; x++) {
-      const [r, g, b] = fn(x, y)
-      t[y * 64 + x] = rgb(clamp(r | 0, 0, 255), clamp(g | 0, 0, 255), clamp(b | 0, 0, 255))
-    }
-  }
-  return t
-}
-
-function buildTextures() {
-  const stone = makeTex((x, y) => {
-    const row = y >> 4
-    const off = (row & 1) * 16
-    const bx = ((x + off) & 63) >> 5
-    const mortar = (y & 15) === 0 || ((x + off) & 31) === 0
-    if (mortar) return [38, 36, 34]
-    const v = 105 * (0.75 + 0.35 * hash(bx, row, 1)) * (0.82 + 0.3 * hash(x, y, 2))
-    return [v, v * 0.97, v * 0.9]
-  })
-  const brick = makeTex((x, y) => {
-    const row = y >> 3
-    const off = (row & 1) * 8
-    const bx = ((x + off) & 63) >> 4
-    const mortar = (y & 7) === 0 || ((x + off) & 15) === 0
-    if (mortar) return [72, 64, 58]
-    const k = (0.75 + 0.35 * hash(bx, row, 3)) * (0.85 + 0.25 * hash(x, y, 4))
-    return [140 * k, 50 * k, 34 * k]
-  })
-  const metal = makeTex((x, y) => {
-    const sx = x & 31
-    const sy = y & 31
-    if (sx === 0 || sy === 0) return [34, 37, 41]
-    if (sx === 1 || sy === 1) return [130, 136, 145]
-    if ((sx === 4 || sx === 27) && (sy === 4 || sy === 27)) return [170, 175, 185]
-    const n = 0.9 + 0.15 * hash(x, y, 5)
-    const scratch = hash(x - y, 0, 6) > 0.96 ? 18 : 0
-    return [88 * n + scratch, 94 * n + scratch, 103 * n + scratch]
-  })
-  const door = makeTex((x, y) => {
-    if (x < 3 || x > 60 || y < 3 || y > 60) return [45, 46, 50]
-    if (y >= 26 && y <= 37) return ((x + y) >> 3) & 1 ? [205, 170, 30] : [28, 28, 28]
-    const groove = (x & 7) === 0 ? 0.6 : 1
-    const n = (0.9 + 0.12 * hash(x, y, 7)) * groove
-    return [76 * n, 78 * n, 86 * n]
-  })
-  const exit = makeTex((x, y) => {
-    if (x >= 14 && x <= 49 && y >= 10 && y <= 28) {
-      if (x === 14 || x === 49 || y === 10 || y === 28) return [20, 20, 20]
-      const scan = y & 1 ? 0.75 : 1
-      return [20 * scan, 190 * scan, 70 * scan]
-    }
-    if (x >= 24 && x <= 39 && y >= 36 && y <= 54) {
-      const dx = x - 31.5
-      const dy = y - 45
-      if (dx * dx + dy * dy < 20) return [220, 30, 20]
-      return [60, 62, 66]
-    }
-    const n = 0.9 + 0.12 * hash(x, y, 8)
-    return [95 * n, 100 * n, 108 * n]
-  })
-  const floor = makeTex((x, y) => {
-    if ((x & 31) === 0 || (y & 31) === 0) return [34, 30, 26]
-    const n = 0.8 + 0.3 * hash(x, y, 9)
-    const stain = hash(x >> 3, y >> 3, 10) > 0.85 ? 0.75 : 1
-    return [74 * n * stain, 63 * n * stain, 50 * n * stain]
-  })
-  const ceiling = makeTex((x, y) => {
-    if (x >= 24 && x <= 39 && y >= 24 && y <= 39) {
-      if (x === 24 || x === 39 || y === 24 || y === 39) return [70, 70, 72]
-      return [215, 210, 175]
-    }
-    if ((x & 15) === 0 || (y & 15) === 0) return [30, 30, 34]
-    const n = 0.85 + 0.2 * hash(x, y, 11)
-    return [52 * n, 52 * n, 58 * n]
-  })
-  return { walls: [null, stone, brick, metal, door, exit], floor, ceiling }
-}
-
 // ---------------------------------------------------------------------------
-// Sprites, drawn with canvas shapes into 64x64 images
-
-function makeSprite(draw) {
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const g = c.getContext('2d')
-  draw(g)
-  return new Uint32Array(g.getImageData(0, 0, 64, 64).data.buffer)
-}
-
-function ell(g, x, y, rx, ry, col) {
-  g.fillStyle = col
-  g.beginPath()
-  g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-  g.fill()
-}
-
-function poly(g, col, ...pts) {
-  g.fillStyle = col
-  g.beginPath()
-  g.moveTo(pts[0], pts[1])
-  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1])
-  g.closePath()
-  g.fill()
-}
-
-function star(g, x, y, outer, inner, col) {
-  const pts = []
-  for (let i = 0; i < 16; i++) {
-    const r = i & 1 ? inner : outer
-    const a = (i / 16) * Math.PI * 2
-    pts.push(x + Math.cos(a) * r, y + Math.sin(a) * r)
-  }
-  poly(g, col, ...pts)
-}
-
-function fireGlow(g, x, y, r) {
-  const grad = g.createRadialGradient(x, y, 0, x, y, r)
-  grad.addColorStop(0, '#fff8c8')
-  grad.addColorStop(0.4, '#ffb020')
-  grad.addColorStop(0.8, 'rgba(255,70,0,0.95)')
-  grad.addColorStop(1, 'rgba(255,0,0,0)')
-  g.fillStyle = grad
-  g.beginPath()
-  g.arc(x, y, r, 0, Math.PI * 2)
-  g.fill()
-}
-
-// A hooded cultist with a rifle.
-function drawCultist(frame) {
-  return makeSprite((g) => {
-    const pain = frame === 'pain'
-    const robe = pain ? '#8a6450' : '#4d3b2c'
-    const robeDark = pain ? '#6d4c3c' : '#33271d'
-    const step = frame === 'walk1' ? 3 : 0
-    g.fillStyle = '#262626'
-    g.fillRect(25 - step, 50, 6, 14)
-    g.fillRect(33 + step, 50, 6, 14)
-    g.fillStyle = '#141414'
-    g.fillRect(24 - step, 61, 8, 3)
-    g.fillRect(32 + step, 61, 8, 3)
-    poly(g, robe, 21, 22, 43, 22, 46, 54, 18, 54)
-    poly(g, robeDark, 30, 24, 34, 24, 36, 54, 28, 54)
-    g.fillStyle = '#1a1a1a'
-    g.fillRect(19, 40, 26, 3)
-    poly(g, robe, 21, 24, 26, 24, 31, 36, 25, 38)
-    poly(g, robe, 43, 24, 38, 24, 35, 36, 41, 38)
-    g.fillStyle = '#2c2f33'
-    g.fillRect(28, 31, 10, 8)
-    g.fillStyle = '#5a5f66'
-    g.fillRect(28, 31, 10, 2)
-    ell(g, 33, 35, 2, 2, '#050505')
-    ell(g, 32, 15, 9, 10, robeDark)
-    ell(g, 32, 17, 6, 6.5, '#0d0908')
-    g.fillStyle = pain ? '#ffffff' : '#ff4020'
-    g.fillRect(28, 16, 3, 2)
-    g.fillRect(33, 16, 3, 2)
-    if (frame === 'fire') {
-      star(g, 33, 35, 11, 4, '#ffb020')
-      star(g, 33, 35, 6, 2.5, '#fff6c0')
-    }
-  })
-}
-
-function drawCultistDead() {
-  return makeSprite((g) => {
-    ell(g, 32, 60, 24, 4, '#5a0c08')
-    poly(g, '#4d3b2c', 12, 57, 48, 55, 51, 62, 13, 63)
-    ell(g, 50, 58, 6, 4, '#33271d')
-    ell(g, 51, 58, 3, 2, '#0d0908')
-    g.fillStyle = '#262626'
-    g.fillRect(6, 59, 8, 3)
-  })
-}
-
-// A horned fiend that throws fire.
-function drawFiend(frame) {
-  return makeSprite((g) => {
-    const pain = frame === 'pain'
-    const skin = pain ? '#e0907a' : '#a8462c'
-    const dark = pain ? '#b0604c' : '#5e2416'
-    const belly = pain ? '#f0b090' : '#c9774f'
-    const bone = '#e8dcc0'
-    const step = frame === 'walk1' ? 3 : 0
-    poly(g, dark, 22 - step, 44, 30 - step, 44, 29 - step, 62, 21 - step, 62)
-    poly(g, dark, 34 + step, 44, 42 + step, 44, 43 + step, 62, 35 + step, 62)
-    poly(g, bone, 19 - step, 64, 22 - step, 60, 24 - step, 64)
-    poly(g, bone, 40 + step, 64, 42 + step, 60, 45 + step, 64)
-    ell(g, 32, 36, 14, 12, skin)
-    ell(g, 32, 39, 8, 8, belly)
-    poly(g, bone, 18, 28, 13, 19, 23, 26)
-    poly(g, bone, 46, 28, 51, 19, 41, 26)
-    if (frame === 'attack') {
-      poly(g, skin, 19, 31, 25, 28, 23, 8, 17, 10)
-      poly(g, skin, 45, 31, 39, 28, 41, 8, 47, 10)
-    } else {
-      const sw = frame === 'walk1' ? -3 : 3
-      poly(g, skin, 19, 28, 25, 32, 18 + sw, 50, 12 + sw, 48)
-      poly(g, skin, 45, 28, 39, 32, 46 - sw, 50, 52 - sw, 48)
-      poly(g, bone, 11 + sw, 48, 13 + sw, 54, 16 + sw, 49)
-      poly(g, bone, 53 - sw, 48, 51 - sw, 54, 48 - sw, 49)
-    }
-    ell(g, 32, 19, 9, 8, skin)
-    poly(g, bone, 25, 14, 18, 1, 29, 11)
-    poly(g, bone, 39, 14, 46, 1, 35, 11)
-    g.fillStyle = pain ? '#ffffff' : '#ffe040'
-    g.fillRect(27, 17, 3, 2)
-    g.fillRect(34, 17, 3, 2)
-    g.fillStyle = '#200805'
-    g.fillRect(28, 22, 8, 3)
-    g.fillStyle = '#fff'
-    for (const tx of [29, 31, 33, 35]) g.fillRect(tx, 22, 1, 1)
-    if (frame === 'attack') fireGlow(g, 32, 7, 8)
-  })
-}
-
-function drawFiendDead() {
-  return makeSprite((g) => {
-    ell(g, 32, 60, 26, 4, '#4a0805')
-    ell(g, 30, 58, 16, 5, '#7a3220')
-    ell(g, 44, 57, 6, 4, '#a8462c')
-    poly(g, '#e8dcc0', 46, 55, 54, 48, 49, 57)
-  })
-}
-
-function buildSprites() {
-  return {
-    cultist: drawCultist('walk0'),
-    cultistWalk: drawCultist('walk1'),
-    cultistFire: drawCultist('fire'),
-    cultistPain: drawCultist('pain'),
-    cultistDead: drawCultistDead(),
-    fiend: drawFiend('walk0'),
-    fiendWalk: drawFiend('walk1'),
-    fiendAttack: drawFiend('attack'),
-    fiendPain: drawFiend('pain'),
-    fiendDead: drawFiendDead(),
-    fireball0: makeSprite((g) => fireGlow(g, 32, 32, 30)),
-    fireball1: makeSprite((g) => fireGlow(g, 33, 31, 26)),
-    health: makeSprite((g) => {
-      ell(g, 32, 48, 15, 15, '#2a5bd7')
-      ell(g, 27, 44, 4, 6, '#8fb4ff')
-      g.fillStyle = '#2a5bd7'
-      g.fillRect(28, 24, 8, 12)
-      g.fillStyle = '#8a5a2b'
-      g.fillRect(27, 19, 10, 6)
-    }),
-    bullets: makeSprite((g) => {
-      g.fillStyle = '#5d6b2e'
-      g.fillRect(14, 42, 36, 22)
-      g.fillStyle = '#7b8b40'
-      g.fillRect(14, 42, 36, 4)
-      for (let i = 0; i < 6; i++) {
-        g.fillStyle = '#d4a73a'
-        g.fillRect(17 + i * 5, 32, 3, 10)
-        g.fillStyle = '#b07a30'
-        g.fillRect(17 + i * 5, 30, 3, 3)
-      }
-    }),
-    shells: makeSprite((g) => {
-      g.fillStyle = '#7d1717'
-      g.fillRect(14, 46, 36, 18)
-      g.fillStyle = '#a02525'
-      g.fillRect(14, 46, 36, 3)
-      for (let i = 0; i < 4; i++) {
-        g.fillStyle = '#c42a2a'
-        g.fillRect(17 + i * 8, 30, 6, 14)
-        g.fillStyle = '#d4a73a'
-        g.fillRect(17 + i * 8, 41, 6, 4)
-      }
-    }),
-    shotgun: makeSprite((g) => {
-      poly(g, '#6b4325', 4, 52, 20, 50, 22, 58, 6, 62)
-      g.fillStyle = '#2a2c30'
-      g.fillRect(20, 50, 40, 4)
-      g.fillStyle = '#6b4325'
-      g.fillRect(34, 54, 14, 4)
-      g.fillStyle = '#4a4d52'
-      g.fillRect(20, 50, 40, 1)
-    }),
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The game
 
 function mountGame(api, el, panelCtx) {
   const root = document.createElement('div')
@@ -384,17 +68,55 @@ function mountGame(api, el, panelCtx) {
 
   const TEX = buildTextures()
   const SPR = buildSprites()
+  const audio = createAudio()
 
+  // Weapon layer and status bar canvases
+  const wCanvas = document.createElement('canvas')
+  const wg = wCanvas.getContext('2d')
+  const barCanvas = document.createElement('canvas')
+  barCanvas.width = BAR_W
+  barCanvas.height = BAR_H
+  const barG = barCanvas.getContext('2d')
+
+  // --- Settings -----------------------------------------------------------
+  const cfg = {}
+  const readSetting = (k) => api.settings.get(k)
+  function loadSettings() {
+    cfg.musicVolume = clamp(Number(readSetting('musicVolume') ?? 50), 0, 100)
+    cfg.sfxVolume = clamp(Number(readSetting('sfxVolume') ?? 70), 0, 100)
+    cfg.sensitivity = clamp(Number(readSetting('sensitivity') ?? 6), 1, 20)
+    const d = readSetting('difficulty')
+    cfg.difficulty = d in DIFFICULTY ? d : 'normal'
+    cfg.alwaysRun = !!readSetting('alwaysRun')
+    cfg.viewBob = readSetting('viewBob') !== false
+    audio.setMusicVolume(cfg.musicVolume)
+    audio.setSfxVolume(cfg.sfxVolume)
+  }
+  loadSettings()
+  const settingsSub = api.settings.onDidChange(() => loadSettings())
+  function setSetting(key, value) {
+    cfg[key] = value
+    if (key === 'musicVolume') audio.setMusicVolume(value)
+    if (key === 'sfxVolume') audio.setSfxVolume(value)
+    Promise.resolve(api.settings.set(key, value)).catch((err) => api.log.warn('Could not save setting', key, err))
+  }
+  const diff = () => DIFFICULTY[cfg.difficulty] || DIFFICULTY.normal
+
+  let reduced = api.app.reducedMotion()
+  const reducedSub = api.app.onDidChangeReducedMotion(() => (reduced = api.app.reducedMotion()))
+
+  // --- Screen size --------------------------------------------------------
   const H = 200
-  const HUD = 28
-  const VH = H - HUD
-  const HZ = VH >> 1
   let W = 0
+  let barH = BAR_H
+  let VH = H - BAR_H
+  let HZ = VH >> 1
   let S = 1
   let planeLen = 1
   let img = null
   let buf = null
   let zbuf = null
+  let skyU = null
 
   function resize(w, h) {
     if (!w || !h) return
@@ -403,172 +125,94 @@ function mountGame(api, el, panelCtx) {
     W = nw
     canvas.width = W
     canvas.height = H
+    wCanvas.width = W
+    wCanvas.height = H
+    barH = Math.round(BAR_H * Math.min(1, W / BAR_W))
+    VH = H - barH
+    HZ = VH >> 1
     img = g.createImageData(W, H)
     buf = new Uint32Array(img.data.buffer)
     zbuf = new Float32Array(W)
+    skyU = new Int32Array(W)
     S = Math.min(W / (2 * 0.62), VH * 1.05)
     planeLen = W / (2 * S)
     draw()
   }
 
-  let reduced = api.app.reducedMotion()
-  const reducedSub = api.app.onDidChangeReducedMotion(() => (reduced = api.app.reducedMotion()))
-
-  // --- Sound, synthesized with Web Audio ---------------------------------
-  let ac = null
-  let master = null
-  let noiseBuf = null
-  function audio() {
-    if (!api.settings.get('sound')) return null
-    if (!ac) {
-      try {
-        ac = new AudioContext()
-      } catch {
-        return null
-      }
-      master = ac.createGain()
-      master.connect(ac.destination)
-      noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
-      const d = noiseBuf.getChannelData(0)
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-    }
-    if (ac.state === 'suspended') ac.resume()
-    master.gain.value = clamp(api.settings.get('volume'), 0, 100) / 100
-    return ac
-  }
-  function noise(dur, freq, gain) {
-    const a = audio()
-    if (!a || gain <= 0) return
-    const t = a.currentTime
-    const src = a.createBufferSource()
-    src.buffer = noiseBuf
-    const f = a.createBiquadFilter()
-    f.type = 'lowpass'
-    f.frequency.value = freq
-    const v = a.createGain()
-    v.gain.setValueAtTime(gain, t)
-    v.gain.exponentialRampToValueAtTime(0.001, t + dur)
-    src.connect(f).connect(v).connect(master)
-    src.start(t, Math.random() * 0.5)
-    src.stop(t + dur)
-  }
-  function tone(type, f0, f1, dur, gain) {
-    const a = audio()
-    if (!a || gain <= 0) return
-    const t = a.currentTime
-    const o = a.createOscillator()
-    o.type = type
-    o.frequency.setValueAtTime(f0, t)
-    o.frequency.exponentialRampToValueAtTime(f1, t + dur)
-    const v = a.createGain()
-    v.gain.setValueAtTime(gain, t)
-    v.gain.exponentialRampToValueAtTime(0.001, t + dur)
-    o.connect(v).connect(master)
-    o.start(t)
-    o.stop(t + dur)
-  }
-  function sfx(name, dist = 0) {
-    const k = clamp(1 - dist / 22, 0, 1)
-    switch (name) {
-      case 'pistol': noise(0.18, 2600, 0.6); tone('square', 220, 60, 0.08, 0.15); break
-      case 'shotgun': noise(0.4, 1300, 0.9); tone('square', 130, 40, 0.18, 0.3); break
-      case 'empty': tone('square', 900, 880, 0.03, 0.1); break
-      case 'hurt': tone('sawtooth', 240, 70, 0.28, 0.28); break
-      case 'enemyShot': noise(0.16, 2000, 0.45 * k); break
-      case 'cultistPain': tone('sawtooth', 320, 140, 0.18, 0.25 * k); break
-      case 'cultistDeath': tone('sawtooth', 280, 50, 0.55, 0.3 * k); break
-      case 'fiendWake': tone('sawtooth', 110, 55, 0.6, 0.35 * k); noise(0.6, 400, 0.25 * k); break
-      case 'cultistWake': tone('square', 180, 120, 0.25, 0.2 * k); break
-      case 'fiendPain': tone('sawtooth', 160, 90, 0.2, 0.3 * k); break
-      case 'fiendDeath': tone('sawtooth', 140, 35, 0.8, 0.35 * k); noise(0.8, 500, 0.3 * k); break
-      case 'fireball': noise(0.45, 900, 0.35 * k); tone('sawtooth', 200, 600, 0.3, 0.12 * k); break
-      case 'boom': noise(0.5, 600, 0.5 * k); break
-      case 'claw': noise(0.12, 3000, 0.4); break
-      case 'pickup': tone('square', 600, 1200, 0.12, 0.15); break
-      case 'weapon': tone('square', 300, 900, 0.25, 0.18); break
-      case 'door': noise(0.7, 280, 0.45); tone('triangle', 70, 50, 0.7, 0.2); break
-      case 'win': tone('square', 400, 800, 0.5, 0.18); break
-    }
-  }
-
   // --- Game state ---------------------------------------------------------
-  function enemy(kind, x, y) {
-    return {
-      kind, x: x + 0.5, y: y + 0.5, enemy: true,
-      hp: kind === 'cultist' ? 20 : 60,
-      scale: kind === 'cultist' ? 0.8 : 0.95, z: 0,
-      state: 'idle', t: 0, cool: rand(0.6, 1.6), walk: 0,
-      awake: false, sees: false, losT: Math.random() * 0.3, fireAt: 0, fired: false,
+  const freshInventory = () => ({ hp: 100, armor: 0, bullets: 50, shells: 0, owned: [true, true, false], weapon: 2 })
+
+  let G = null // the current level and everything in it
+  let episode = { index: 0, entry: freshInventory(), totalTime: 0, totalKills: 0, totalKillsMax: 0 }
+
+  function makeThing(t) {
+    const base = { x: t.x, y: t.y, z: 0 }
+    if (t.ch === 'c' || t.ch === 'f') {
+      const cult = t.ch === 'c'
+      return {
+        ...base, type: 'enemy', kind: cult ? 'cultist' : 'fiend', hp: cult ? 20 : 60, scale: cult ? 0.82 : 0.98,
+        state: 'idle', t: 0, cool: rand(0.6, 1.6), walk: 0, awake: false, sees: false,
+        losT: Math.random() * 0.3, fired: false, dieT: 0,
+      }
     }
+    if (t.ch === 'o') return { ...base, type: 'barrel', hp: 20, fuse: -1, scale: 0.6 }
+    if (t.ch === 'l') return { ...base, type: 'torch', scale: 0.75, phase: Math.random() * 10 }
+    return { ...base, type: 'item', kind: ITEM_KIND[t.ch], scale: 0.5 }
+  }
+
+  function loadLevel(index, inv) {
+    const def = LEVELS[index]
+    const m = parseLevel(def)
+    const n = m.mw * m.mh
+    const ents = m.things.map(makeThing)
+    const p = {
+      x: m.start.x, y: m.start.y, a: ((def.angle || 0) * Math.PI) / 180,
+      hp: inv.hp, armor: inv.armor, bullets: inv.bullets, shells: inv.shells,
+      owned: inv.owned.slice(), weapon: inv.weapon, keys: [false, false, false],
+    }
+    const lampCell = new Uint8Array(n)
+    for (const l of m.lamps) lampCell[l.y * m.mw + l.x] = 1
+    const blockCell = new Uint8Array(n)
+    for (const e of ents) if (e.type === 'barrel' || e.type === 'torch') blockCell[(e.y | 0) * m.mw + (e.x | 0)] = 1
+
+    G = {
+      index, def, ...m, n, ents, p, lampCell, blockCell,
+      door: new Float32Array(n), opening: new Set(), seen: new Uint8Array(n),
+      floorTex: FLOOR_TEX[def.floor] ?? 0, outFloorTex: FLOOR_TEX[def.outdoorFloor] ?? 4, ceilTex: CEIL_TEX[def.ceil] ?? 0,
+      state: 'play', stateT: 0, time: 0,
+      kills: 0, killsTotal: ents.filter((e) => e.type === 'enemy').length,
+      items: 0, itemsTotal: ents.filter((e) => e.type === 'item').length,
+      secretsFound: new Set(),
+      msg: `${def.name}. Find the exit switch.`, msgT: 4,
+      hurt: 0, bonus: 0, fireCool: 0, flash: 0, boost: 0, atk: 9, bob: 0, moveAmt: 0, camZ: 0.5,
+      switchT: -1, pending: 0, automap: false,
+      flow: new Int16Array(n).fill(-1), flowT: 0, flowCell: -1,
+    }
+    buildLight()
+    episode.entry = { ...inv, owned: inv.owned.slice() }
+    audio.playMusic(def.music)
   }
 
   function newGame() {
-    const mh = MAP.length
-    const mw = Math.max(...MAP.map((r) => r.length))
-    const grid = new Uint8Array(mw * mh)
-    const ents = []
-    let start = { x: 1.5, y: 1.5 }
-    for (let y = 0; y < mh; y++) {
-      for (let x = 0; x < mw; x++) {
-        let ch = MAP[y][x] ?? '#'
-        const edge = x === 0 || y === 0 || x === mw - 1 || y === mh - 1
-        if (edge && !WALL_CHARS.includes(ch)) ch = '#'
-        const i = y * mw + x
-        const item = (kind) => ents.push({ kind, x: x + 0.5, y: y + 0.5, item: true, scale: 0.5, z: 0 })
-        switch (ch) {
-          case '#': grid[i] = 1; break
-          case 'B': grid[i] = 2; break
-          case 'M': grid[i] = 3; break
-          case 'D': grid[i] = DOOR; break
-          case 'X': grid[i] = EXIT; break
-          case 'P': start = { x: x + 0.5, y: y + 0.5 }; break
-          case 'g': ents.push(enemy('cultist', x, y)); break
-          case 'f': ents.push(enemy('fiend', x, y)); break
-          case 'h': item('health'); break
-          case 'a': item('bullets'); break
-          case 's': item('shells'); break
-          case 'S': item('shotgun'); break
-        }
-      }
-    }
-    return {
-      mw, mh, grid,
-      door: new Float32Array(mw * mh),
-      opening: [],
-      ents,
-      p: { x: start.x, y: start.y, a: 0, hp: 100, bullets: 50, shells: 0, shotgun: false, weapon: 1 },
-      state: 'play',
-      time: 0,
-      kills: 0,
-      killsTotal: ents.filter((e) => e.enemy).length,
-      items: 0,
-      itemsTotal: ents.filter((e) => e.item).length,
-      msg: 'Find the exit switch. Press E to open doors.',
-      msgT: 4,
-      hurt: 0,
-      bonus: 0,
-      fireCool: 0,
-      flash: 0,
-      recoil: 0,
-      bob: 0,
-      moveAmt: 0,
-    }
+    episode = { index: 0, entry: freshInventory(), totalTime: 0, totalKills: 0, totalKillsMax: 0 }
+    loadLevel(0, episode.entry)
   }
 
-  let G = newGame()
-  const keys = Object.create(null)
-  let mouseDX = 0
-  let mouseHeld = false
-  let focused = false
-
-  const tileAt = (x, y) => {
-    if (x < 0 || y < 0 || x >= G.mw || y >= G.mh) return 1
-    return G.grid[(y | 0) * G.mw + (x | 0)]
+  function inventoryOf(p) {
+    return { hp: p.hp, armor: p.armor, bullets: p.bullets, shells: p.shells, owned: p.owned.slice(), weapon: p.weapon }
   }
+
+  // --- Map queries ----------------------------------------------------------
+  const cellOf = (x, y) => (y | 0) * G.mw + (x | 0)
+  const inMap = (x, y) => x >= 0 && y >= 0 && x < G.mw && y < G.mh
+  const isDoorLike = (t) => t === T.DOOR || t === T.SECRET
+
   function solidAt(x, y) {
-    const t = tileAt(x, y)
-    if (t === 0) return false
-    if (t === DOOR) return G.door[(y | 0) * G.mw + (x | 0)] < 0.9
+    if (!inMap(x, y)) return true
+    const i = cellOf(x, y)
+    const t = G.tile[i]
+    if (t === T.FLOOR) return false
+    if (isDoorLike(t)) return G.door[i] < 0.9
     return true
   }
   function los(x0, y0, x1, y1) {
@@ -579,16 +223,19 @@ function mountGame(api, el, panelCtx) {
     }
     return true
   }
+  const isBody = (b) => (b.type === 'enemy' && b.state !== 'dead') || (b.type === 'barrel' && b.hp > 0) || b.type === 'torch'
+
   function blocked(self, x, y, r) {
     if (solidAt(x - r, y - r) || solidAt(x + r, y - r) || solidAt(x - r, y + r) || solidAt(x + r, y + r)) return true
     // Bodies only block movement that brings two of them closer, so nothing gets stuck.
-    const bodies = self === G.p ? G.ents : [G.p, ...G.ents]
-    for (const b of bodies) {
-      if (b === self || (b.enemy && b.state === 'dead') || (!b.enemy && b !== G.p)) continue
-      const near = r + 0.3
+    const check = (b) => {
+      if (b === self) return false
+      const near = r + (b === G.p ? 0.25 : 0.3)
       const dNew = Math.hypot(x - b.x, y - b.y)
-      if (dNew < near && dNew < Math.hypot(self.x - b.x, self.y - b.y)) return true
+      return dNew < near && dNew < Math.hypot(self.x - b.x, self.y - b.y)
     }
+    if (self !== G.p && check(G.p)) return true
+    for (const b of G.ents) if (isBody(b) && check(b)) return true
     return false
   }
   function move(o, nx, ny, r) {
@@ -596,34 +243,255 @@ function mountGame(api, el, panelCtx) {
     if (!blocked(o, o.x, ny, r)) o.y = ny
   }
 
-  function message(text) {
+  // --- Lighting -------------------------------------------------------------
+  let torchLights = [] // [{ cells: Int32Array, amt: Float32Array, e }]
+  let baseLight = null
+  let light = null
+
+  function lightLos(x0, y0, x1, y1) {
+    const d = Math.hypot(x1 - x0, y1 - y0)
+    const n = Math.ceil(d / 0.25)
+    for (let i = 1; i < n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n
+      const y = y0 + ((y1 - y0) * i) / n
+      if (G.tile[cellOf(x, y)] !== T.FLOOR) return false
+    }
+    return true
+  }
+
+  function spread(cx, cy, radius, strength) {
+    const cells = []
+    const amt = []
+    const r = Math.ceil(radius)
+    for (let y = Math.max(0, cy - r); y <= Math.min(G.mh - 1, cy + r); y++) {
+      for (let x = Math.max(0, cx - r); x <= Math.min(G.mw - 1, cx + r); x++) {
+        const i = y * G.mw + x
+        if (G.tile[i] !== T.FLOOR) continue
+        const d = Math.hypot(x - cx, y - cy)
+        if (d > radius) continue
+        if (!lightLos(cx + 0.5, cy + 0.5, x + 0.5, y + 0.5)) continue
+        cells.push(i)
+        amt.push(strength * (1 - d / (radius + 0.5)))
+      }
+    }
+    return { cells: Int32Array.from(cells), amt: Float32Array.from(amt) }
+  }
+
+  function buildLight() {
+    baseLight = new Float32Array(G.n)
+    for (let i = 0; i < G.n; i++) baseLight[i] = G.outdoor[i] ? 0.95 : G.def.ambient
+    for (const l of G.lamps) {
+      const s = spread(l.x, l.y, 5, 0.6)
+      for (let k = 0; k < s.cells.length; k++) baseLight[s.cells[k]] += s.amt[k]
+    }
+    for (let i = 0; i < G.n; i++) baseLight[i] = Math.min(1.2, baseLight[i])
+    torchLights = G.ents.filter((e) => e.type === 'torch').map((e) => ({ ...spread(e.x | 0, e.y | 0, 4, 0.5), e }))
+    light = new Float32Array(G.n)
+    updateLight()
+  }
+
+  function updateLight() {
+    light.set(baseLight)
+    for (const t of torchLights) {
+      const f = reduced ? 0.85 : 0.7 + Math.random() * 0.3
+      for (let k = 0; k < t.cells.length; k++) light[t.cells[k]] += t.amt[k] * f
+    }
+  }
+
+  // Light at a map position (safe outside the map).
+  function lightOf(x, y) {
+    if (!inMap(x, y)) return 0.3
+    return light[cellOf(x, y)]
+  }
+  const fog = (d) => clamp(1.25 - d * 0.065, 0.28, 1)
+  const lv = (l) => clamp((l * 256) | 0, 8, 360)
+
+  function shade(c, l) {
+    let r = ((c & 255) * l) >> 8
+    let gg = (((c >> 8) & 255) * l) >> 8
+    let b = (((c >> 16) & 255) * l) >> 8
+    if (r > 255) r = 255
+    if (gg > 255) gg = 255
+    if (b > 255) b = 255
+    return 0xff000000 | (b << 16) | (gg << 8) | r
+  }
+
+  // --- Pathfinding (flow field) ---------------------------------------------
+  function passable(i) {
+    const t = G.tile[i]
+    if (t === T.FLOOR) return !G.blockCell[i]
+    if (isDoorLike(t)) return G.door[i] >= 0.9
+    return false
+  }
+
+  function buildFlow() {
+    const f = G.flow
+    f.fill(-1)
+    const start = cellOf(G.p.x, G.p.y)
+    G.flowCell = start
+    const q = new Int32Array(G.n)
+    let h = 0
+    let tl = 0
+    f[start] = 0
+    q[tl++] = start
+    while (h < tl) {
+      const c = q[h++]
+      const x = c % G.mw
+      const y = (c / G.mw) | 0
+      const nb = [x > 0 ? c - 1 : -1, x < G.mw - 1 ? c + 1 : -1, y > 0 ? c - G.mw : -1, y < G.mh - 1 ? c + G.mw : -1]
+      for (const j of nb) {
+        if (j < 0 || f[j] >= 0 || !passable(j)) continue
+        f[j] = f[c] + 1
+        q[tl++] = j
+      }
+    }
+  }
+
+  // The next cell toward the player, or -1.
+  function nextCell(e) {
+    const c = cellOf(e.x, e.y)
+    const f = G.flow
+    if (f[c] < 0) return -1
+    const x = c % G.mw
+    const y = (c / G.mw) | 0
+    let best = -1
+    let bestD = f[c]
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue
+        const nx = x + dx
+        const ny = y + dy
+        if (!inMap(nx, ny)) continue
+        const j = ny * G.mw + nx
+        if (f[j] < 0 || f[j] >= bestD || !passable(j)) continue
+        if (dx && dy && (!passable(y * G.mw + nx) || !passable(ny * G.mw + x))) continue
+        best = j
+        bestD = f[j]
+      }
+    }
+    return best
+  }
+
+  // Gunfire travels through open space (not walls or closed doors), up to 30 cells.
+  function noiseAlert() {
+    const reach = new Int16Array(G.n).fill(-1)
+    const start = cellOf(G.p.x, G.p.y)
+    const q = [start]
+    reach[start] = 0
+    for (let h = 0; h < q.length; h++) {
+      const c = q[h]
+      if (reach[c] >= 30) continue
+      const x = c % G.mw
+      for (const j of [x > 0 ? c - 1 : -1, x < G.mw - 1 ? c + 1 : -1, c - G.mw, c + G.mw]) {
+        if (j < 0 || j >= G.n || reach[j] >= 0) continue
+        const t = G.tile[j]
+        if (t === T.FLOOR || (isDoorLike(t) && G.door[j] >= 0.5)) {
+          reach[j] = reach[c] + 1
+          q.push(j)
+        }
+      }
+    }
+    for (const e of G.ents) {
+      if (e.type === 'enemy' && !e.awake && e.state !== 'dead' && reach[cellOf(e.x, e.y)] >= 0) wake(e)
+    }
+  }
+
+  // --- Sounds with position -------------------------------------------------
+  function sfxAt(name, x, y) {
+    const p = G.p
+    const dx = x - p.x
+    const dy = y - p.y
+    const d = Math.hypot(dx, dy)
+    // Pan from where the source is relative to the view: positive to the right.
+    const side = d > 0.01 ? (-Math.sin(p.a) * dx + Math.cos(p.a) * dy) / d : 0
+    audio.play(name, d, side)
+  }
+  const sfx = (name) => audio.play(name, 0, 0)
+
+  // --- Player, enemies, combat ------------------------------------------------
+  function message(text, t = 2.5) {
     G.msg = text
-    G.msgT = 2.5
+    G.msgT = t
+  }
+
+  function releasePointer() {
+    if (document.pointerLockElement === canvas) {
+      expectUnlock = true
+      document.exitPointerLock()
+    }
   }
 
   function hurtPlayer(dmg) {
     if (G.state !== 'play') return
-    G.p.hp = Math.max(0, G.p.hp - Math.round(dmg))
+    const p = G.p
+    dmg = Math.round(dmg * diff().dmg)
+    const saved = Math.min(p.armor, Math.floor(dmg / 3))
+    p.armor -= saved
+    p.hp = Math.max(0, p.hp - (dmg - saved))
     G.hurt = Math.min(1, G.hurt + 0.5)
-    sfx('hurt')
-    if (G.p.hp <= 0) {
+    if (p.hp <= 0) {
       G.state = 'dead'
-      if (document.pointerLockElement === canvas) document.exitPointerLock()
-    }
+      G.stateT = 0
+      G.automap = false
+      sfx('playerDeath')
+      releasePointer()
+    } else sfx('playerPain')
+  }
+
+  function wake(e) {
+    if (e.state === 'dead') return
+    e.awake = true
+    if (e.state === 'idle') e.state = 'chase'
+    sfxAt(e.kind === 'cultist' ? 'cultistSight' : 'fiendSight', e.x, e.y)
   }
 
   function hurtEnemy(e, dmg) {
+    if (e.state === 'dead') return
     e.hp -= dmg
-    e.awake = true
-    const d = Math.hypot(e.x - G.p.x, e.y - G.p.y)
+    if (!e.awake) {
+      e.awake = true
+      e.state = 'chase'
+    }
     if (e.hp <= 0) {
       e.state = 'dead'
+      e.dieT = 0
       G.kills++
-      sfx(e.kind === 'cultist' ? 'cultistDeath' : 'fiendDeath', d)
+      sfxAt(e.kind === 'cultist' ? 'cultistDeath' : 'fiendDeath', e.x, e.y)
     } else if (Math.random() < (e.kind === 'cultist' ? 0.7 : 0.35)) {
       e.state = 'pain'
       e.t = 0.25
-      sfx(e.kind === 'cultist' ? 'cultistPain' : 'fiendPain', d)
+      sfxAt(e.kind === 'cultist' ? 'cultistPain' : 'fiendPain', e.x, e.y)
+    }
+  }
+
+  function hurtBarrel(b, dmg) {
+    if (b.hp <= 0) return
+    b.hp -= dmg
+    if (b.hp <= 0) b.fuse = 0.22
+  }
+
+  function explode(b) {
+    G.ents.push({ type: 'fx', kind: 'boom', x: b.x, y: b.y, z: 0.05, t: 0, dur: 0.5, scale: 1.1, bright: true })
+    G.blockCell[cellOf(b.x, b.y)] = 0
+    b.remove = true
+    sfxAt('barrel', b.x, b.y)
+    G.boost = Math.max(G.boost, 0.5)
+    const hit = (o, ox, oy) => {
+      const d = Math.hypot(ox - b.x, oy - b.y)
+      if (d >= 3 || !los(b.x, b.y, ox, oy)) return 0
+      return Math.round(110 * (1 - d / 3))
+    }
+    const pd = hit(G.p, G.p.x, G.p.y)
+    if (pd > 0) hurtPlayer(pd / diff().dmg) // barrels hurt the same on every difficulty
+    for (const e of G.ents) {
+      if (e === b) continue
+      if (e.type === 'enemy' && e.state !== 'dead') {
+        const d = hit(e, e.x, e.y)
+        if (d > 0) hurtEnemy(e, d)
+      } else if (e.type === 'barrel' && e.hp > 0) {
+        const d = hit(e, e.x, e.y)
+        if (d > 0) hurtBarrel(e, d)
+      }
     }
   }
 
@@ -633,14 +501,15 @@ function mountGame(api, el, panelCtx) {
     return { dirX, dirY, plX: -dirY * planeLen, plY: dirX * planeLen }
   }
 
-  // Finds the nearest living enemy under screen column `col`, in front of the wall there.
-  function hitscan(col, dmg) {
+  // The nearest shootable thing under screen column `col`, in front of the wall there.
+  function targetAt(col, maxDist = Infinity) {
     const c = clamp(col | 0, 0, W - 1)
     const { dirX, dirY } = camera()
     let best = null
-    let bestD = zbuf[c]
+    let bestD = Math.min(zbuf[c], maxDist)
     for (const e of G.ents) {
-      if (!e.enemy || e.state === 'dead') continue
+      const live = (e.type === 'enemy' && e.state !== 'dead') || (e.type === 'barrel' && e.hp > 0)
+      if (!live) continue
       const rx = e.x - G.p.x
       const ry = e.y - G.p.y
       const tY = dirX * rx + dirY * ry
@@ -648,47 +517,86 @@ function mountGame(api, el, panelCtx) {
       const tX = (dirX * ry - dirY * rx) / planeLen
       const sx = (W / 2) * (1 + tX / tY)
       const size = (e.scale * S) / tY
-      if (Math.abs(c - sx) < size * 0.24) {
+      if (Math.abs(c - sx) < size * (e.type === 'barrel' ? 0.2 : 0.24)) {
         best = e
         bestD = tY
       }
     }
-    if (best) hurtEnemy(best, dmg)
+    return { e: best, d: bestD, col: c }
+  }
+
+  function puffAt(col, dist, kind) {
+    const { dirX, dirY, plX, plY } = camera()
+    const cam = (2 * col) / W - 1
+    const rx = dirX + plX * cam
+    const ry = dirY + plY * cam
+    const d = Math.max(0.3, dist - 0.08)
+    G.ents.push({ type: 'fx', kind, x: G.p.x + rx * d, y: G.p.y + ry * d, z: G.camZ - 0.12, t: 0, dur: 0.3, scale: 0.35, bright: kind === 'puff' })
+  }
+
+  function applyHits(hits) {
+    for (const [e, dmg] of hits) {
+      if (e.type === 'barrel') hurtBarrel(e, dmg)
+      else hurtEnemy(e, dmg)
+    }
+  }
+
+  const bestWeapon = (p) => (p.owned[2] && p.shells > 0 ? 3 : p.bullets > 0 ? 2 : 1)
+
+  function switchTo(w) {
+    const p = G.p
+    if (!p.owned[w - 1]) return
+    if (G.switchT >= 0) {
+      G.pending = w
+      return
+    }
+    if (w === p.weapon) return
+    G.pending = w
+    G.switchT = 0
   }
 
   function fire() {
-    if (G.fireCool > 0 || G.state !== 'play') return
     const p = G.p
-    if (p.weapon === 2 && p.shells <= 0) p.weapon = 1
+    if (G.fireCool > 0 || G.state !== 'play' || G.switchT >= 0) return
+    if ((p.weapon === 2 && p.bullets <= 0) || (p.weapon === 3 && p.shells <= 0)) {
+      const b = bestWeapon(p)
+      if (b !== p.weapon) switchTo(b)
+      G.fireCool = 0.2
+      return
+    }
+    G.atk = 0
     if (p.weapon === 1) {
-      if (p.bullets <= 0) {
-        sfx('empty')
-        message('Out of ammo!')
-        G.fireCool = 0.35
-        return
-      }
+      G.fireCool = 0.55
+      const t = targetAt(W / 2, 1.4)
+      if (t.e) {
+        applyHits([[t.e, rand(5, 15)]])
+        sfx('punch')
+      } else sfx('fistSwing')
+      return // the fist doesn't wake anything
+    }
+    const hits = new Map()
+    const add = (col, dmg) => {
+      const t = targetAt(col)
+      if (t.e) {
+        hits.set(t.e, (hits.get(t.e) || 0) + dmg)
+        if (t.e.type === 'enemy') puffAt(t.col, t.d, 'blood')
+      } else if (zbuf[t.col] < 40) puffAt(t.col, zbuf[t.col], 'puff')
+    }
+    if (p.weapon === 2) {
       p.bullets--
       G.fireCool = 0.38
       sfx('pistol')
-      hitscan(W / 2 + rand(-1, 1) * W * 0.012, rand(8, 16))
+      add(W / 2 + rand(-1, 1) * W * 0.012, rand(8, 16))
     } else {
       p.shells--
       G.fireCool = 0.95
       sfx('shotgun')
-      for (let i = 0; i < 7; i++) hitscan(W / 2 + rand(-1, 1) * W * 0.07, rand(6, 11))
+      for (let i = 0; i < 7; i++) add(W / 2 + rand(-1, 1) * W * 0.07, rand(6, 11))
     }
-    G.flash = 0.08
-    G.recoil = 1
-    // Gunfire wakes anything nearby.
-    for (const e of G.ents) {
-      if (e.enemy && !e.awake && Math.hypot(e.x - p.x, e.y - p.y) < 9) wake(e)
-    }
-  }
-
-  function wake(e) {
-    e.awake = true
-    e.state = 'chase'
-    sfx(e.kind === 'cultist' ? 'cultistWake' : 'fiendWake', Math.hypot(e.x - G.p.x, e.y - G.p.y))
+    applyHits(hits) // one hit per target, so one pain sound per blast
+    G.flash = 0.07
+    G.boost = Math.max(G.boost, 0.25)
+    noiseAlert()
   }
 
   function use() {
@@ -699,36 +607,68 @@ function mountGame(api, el, panelCtx) {
     for (let d = 0.3; d <= 1.6; d += 0.1) {
       const cx = (p.x + dx * d) | 0
       const cy = (p.y + dy * d) | 0
+      if (!inMap(cx, cy)) return
       const i = cy * G.mw + cx
-      const t = G.grid[i]
-      if (t === 0) continue
-      if (t === DOOR) {
+      const t = G.tile[i]
+      if (t === T.FLOOR) continue
+      if (isDoorLike(t)) {
         if (G.door[i] >= 0.9) continue
-        if (!G.opening.includes(i)) {
-          G.opening.push(i)
-          sfx('door')
+        const lock = G.lock[i]
+        if (lock && !p.keys[lock - 1]) {
+          message(`You need the ${KEY_NAMES[lock - 1]} keycard`)
+          sfx('grunt')
+          return
+        }
+        if (!G.opening.has(i)) {
+          G.opening.add(i)
+          sfxAt('door', cx + 0.5, cy + 0.5)
         }
         return
       }
-      if (t === EXIT) {
-        G.state = 'won'
-        sfx('win')
-        if (document.pointerLockElement === canvas) document.exitPointerLock()
+      if (t === T.EXIT) {
+        sfx('switch')
+        finishLevel()
+        return
       }
+      sfx('grunt')
       return
     }
   }
 
+  function finishLevel() {
+    G.state = LEVELS[G.index + 1] ? 'intermission' : 'victory'
+    G.stateT = 0
+    G.automap = false
+    episode.totalTime += G.time
+    episode.totalKills += G.kills
+    episode.totalKillsMax += G.killsTotal
+    releasePointer()
+  }
+
+  function advance() {
+    if (G.stateT < SCREEN_DELAY) return
+    if (G.state === 'dead') loadLevel(G.index, episode.entry)
+    else if (G.state === 'intermission') loadLevel(G.index + 1, inventoryOf(G.p))
+    else if (G.state === 'victory') newGame()
+    else return
+    sfx('menuSelect')
+    lockPointer()
+  }
+
   function updateEnemy(e, dt) {
-    if (e.state === 'dead') return
+    if (e.state === 'dead') {
+      e.dieT += dt
+      return
+    }
     const p = G.p
     const dx = p.x - e.x
     const dy = p.y - e.y
-    const dist = Math.hypot(dx, dy)
+    const dist = Math.hypot(dx, dy) || 0.001
+    const D = diff()
     e.losT -= dt
     if (e.losT <= 0) {
       e.losT = 0.25
-      e.sees = dist < 20 && los(e.x, e.y, p.x, p.y)
+      e.sees = G.state === 'play' && dist < 20 && los(e.x, e.y, p.x, p.y)
     }
     if (!e.awake) {
       if (e.sees) wake(e)
@@ -741,19 +681,20 @@ function mountGame(api, el, panelCtx) {
     }
     if (e.state === 'attack') {
       e.t -= dt
-      if (!e.fired && e.t <= e.fireAt) {
+      if (!e.fired && e.t <= 0.25) {
         e.fired = true
         if (e.kind === 'cultist') {
-          sfx('enemyShot', dist)
+          sfxAt('cultistShot', e.x, e.y)
           if (los(e.x, e.y, p.x, p.y) && Math.random() < clamp(0.9 - dist * 0.06, 0.2, 0.85)) hurtPlayer(rand(4, 10))
         } else if (dist < 1.5) {
-          sfx('claw')
+          sfxAt('claw', e.x, e.y)
           hurtPlayer(rand(8, 16))
         } else {
           const nx = dx / dist
           const ny = dy / dist
-          G.ents.push({ kind: 'fireball', x: e.x + nx * 0.4, y: e.y + ny * 0.4, vx: nx * 6, vy: ny * 6, life: 6, scale: 0.35, z: 0.3 })
-          sfx('fireball', dist)
+          const sp = 6 * D.fireball
+          G.ents.push({ type: 'fireball', x: e.x + nx * 0.4, y: e.y + ny * 0.4, vx: nx * sp, vy: ny * sp, life: 6, scale: 0.35, z: 0.3 })
+          sfxAt('fireballThrow', e.x, e.y)
         }
       }
       if (e.t <= 0) e.state = 'chase'
@@ -761,143 +702,269 @@ function mountGame(api, el, panelCtx) {
     }
     e.state = 'chase'
     e.cool -= dt
+    if (G.state !== 'play') return
     const range = e.kind === 'cultist' ? 14 : 16
     if (e.sees && e.cool <= 0 && dist < range) {
       e.state = 'attack'
       e.t = 0.6
-      e.fireAt = 0.3
       e.fired = false
-      e.cool = rand(1.2, 2.6)
+      e.cool = rand(1.2, 2.6) * D.cool
       return
     }
     const keep = e.kind === 'cultist' ? 2.2 : 0.9
-    if (dist > keep) {
-      const sp = (e.kind === 'cultist' ? 1.8 : 1.5) * dt
-      const ox = e.x
-      const oy = e.y
-      move(e, e.x + (dx / dist) * sp, e.y + (dy / dist) * sp, 0.3)
-      if (e.x !== ox || e.y !== oy) e.walk += dt * 5
-    }
-  }
-
-  function update(dt) {
-    const p = G.p
-    G.time += dt
-    const sens = clamp(api.settings.get('sensitivity'), 1, 20)
-    const turn = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)
-    p.a += turn * 2.6 * dt + mouseDX * 0.0004 * sens
-    mouseDX = 0
-
-    const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)
-    const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0)
-    const run = keys.ShiftLeft || keys.ShiftRight
-    const dx = Math.cos(p.a)
-    const dy = Math.sin(p.a)
-    let mx = dx * fwd - dy * strafe
-    let my = dy * fwd + dx * strafe
-    const len = Math.hypot(mx, my)
-    if (len > 0) {
-      const sp = (run ? 5.2 : 3.0) * dt
-      move(p, p.x + (mx / len) * sp, p.y + (my / len) * sp, 0.25)
-      G.bob += dt * (run ? 11 : 8)
-    }
-    G.moveAmt += ((len > 0 ? 1 : 0) - G.moveAmt) * Math.min(1, dt * 8)
-
-    if (keys.Space || mouseHeld) fire()
-
-    G.fireCool = Math.max(0, G.fireCool - dt)
-    G.flash = Math.max(0, G.flash - dt)
-    G.recoil = Math.max(0, G.recoil - dt * 5)
-    G.hurt = Math.max(0, G.hurt - dt * 1.5)
-    G.bonus = Math.max(0, G.bonus - dt * 2)
-    G.msgT = Math.max(0, G.msgT - dt)
-
-    for (const i of G.opening) G.door[i] = Math.min(1, G.door[i] + dt * 1.6)
-
-    for (const e of G.ents) {
-      if (e.enemy) updateEnemy(e, dt)
-      else if (e.kind === 'fireball') {
-        e.life -= dt
-        e.x += e.vx * dt
-        e.y += e.vy * dt
-        const d = Math.hypot(e.x - p.x, e.y - p.y)
-        if (d < 0.45) {
-          hurtPlayer(rand(10, 20))
-          e.remove = true
-        } else if (solidAt(e.x, e.y) || e.life <= 0) {
-          sfx('boom', d)
-          e.remove = true
-        }
-      } else if (e.item && Math.hypot(e.x - p.x, e.y - p.y) < 0.55) {
-        pickup(e)
+    if (dist <= keep) return
+    const sp = (e.kind === 'cultist' ? 1.8 : 1.5) * D.speed * dt
+    let tx = p.x
+    let ty = p.y
+    if (!(e.sees && dist < 3)) {
+      const nc = nextCell(e)
+      if (nc >= 0) {
+        tx = (nc % G.mw) + 0.5
+        ty = ((nc / G.mw) | 0) + 0.5
       }
     }
-    if (G.ents.some((e) => e.remove)) G.ents = G.ents.filter((e) => !e.remove)
+    const mx = tx - e.x
+    const my = ty - e.y
+    const ml = Math.hypot(mx, my) || 1
+    const ox = e.x
+    const oy = e.y
+    move(e, e.x + (mx / ml) * sp, e.y + (my / ml) * sp, 0.3)
+    if (e.x !== ox || e.y !== oy) e.walk += dt * 5
   }
 
   function pickup(e) {
     const p = G.p
+    const D = diff()
+    let took = true
+    let gotAmmo = 0
     switch (e.kind) {
-      case 'health':
+      case 'vial':
+        if (p.hp >= 100) return
+        p.hp = Math.min(100, p.hp + 10)
+        message('Picked up a health vial.')
+        break
+      case 'medkit':
         if (p.hp >= 100) return
         p.hp = Math.min(100, p.hp + 25)
-        message('Picked up a healing flask.')
+        message('Picked up a medkit.')
         break
-      case 'bullets':
-        p.bullets = Math.min(200, p.bullets + 15)
-        message('Picked up a box of bullets.')
+      case 'mag':
+      case 'ammobox': {
+        if (p.bullets >= MAX_BULLETS) return
+        p.bullets = Math.min(MAX_BULLETS, p.bullets + (e.kind === 'mag' ? 10 : 50) * D.ammo)
+        message(e.kind === 'mag' ? 'Picked up a magazine.' : 'Picked up a box of ammo.')
+        gotAmmo = 2
         break
+      }
       case 'shells':
-        p.shells = Math.min(50, p.shells + 6)
+        if (p.shells >= MAX_SHELLS) return
+        p.shells = Math.min(MAX_SHELLS, p.shells + 4 * D.ammo)
         message('Picked up some shells.')
+        gotAmmo = 3
         break
       case 'shotgun':
-        p.shotgun = true
-        p.shells = Math.min(50, p.shells + 8)
-        p.weapon = 2
-        message('You got the shotgun! (2)')
-        sfx('weapon')
+        p.owned[2] = true
+        p.shells = Math.min(MAX_SHELLS, p.shells + 8 * D.ammo)
+        message('You got the shotgun!')
+        sfx('weaponPickup')
+        switchTo(3)
+        took = false
         break
+      case 'vest':
+        if (p.armor >= 100) return
+        p.armor = 100
+        message('Picked up an armor vest.')
+        break
+      case 'bonus':
+        p.armor = Math.min(200, p.armor + 10)
+        message('Picked up an armor bonus.')
+        break
+      case 'key_r':
+      case 'key_b':
+      case 'key_y': {
+        const k = { key_r: 0, key_b: 1, key_y: 2 }[e.kind]
+        p.keys[k] = true
+        message(`Picked up the ${KEY_NAMES[k]} keycard.`)
+        break
+      }
     }
-    if (e.kind !== 'shotgun') sfx('pickup')
+    if (took) sfx('pickup')
+    if (gotAmmo && p.weapon === 1 && p.owned[gotAmmo - 1]) switchTo(gotAmmo)
     e.remove = true
     G.items++
     G.bonus = 0.6
   }
 
-  // --- Rendering ----------------------------------------------------------
-  function lightAt(d) {
-    return (clamp(1.3 - d * 0.085, 0.13, 1) * 256) | 0
+  function update(dt) {
+    const p = G.p
+    const playing = G.state === 'play'
+    G.stateT += dt
+    if (playing) G.time += dt
+
+    if (playing) {
+      const turn = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)
+      p.a += turn * 2.6 * dt + mouseDX * 0.0004 * cfg.sensitivity
+      const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)
+      const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0)
+      const run = cfg.alwaysRun !== !!(keys.ShiftLeft || keys.ShiftRight)
+      const dx = Math.cos(p.a)
+      const dy = Math.sin(p.a)
+      const mx = dx * fwd - dy * strafe
+      const my = dy * fwd + dx * strafe
+      const len = Math.hypot(mx, my)
+      if (len > 0) {
+        const sp = (run ? 5.2 : 3.0) * dt
+        move(p, p.x + (mx / len) * sp, p.y + (my / len) * sp, 0.25)
+        G.bob += dt * (run ? 11 : 8)
+      }
+      G.moveAmt += ((len > 0 ? 1 : 0) - G.moveAmt) * Math.min(1, dt * 8)
+      if (keys.Space || mouseHeld) fire()
+
+      // Secret areas
+      const ci = cellOf(p.x, p.y)
+      const sid = G.secretId[ci]
+      if (sid >= 0 && !G.secretsFound.has(sid)) {
+        G.secretsFound.add(sid)
+        message('You found a secret area!')
+        sfx('secret')
+      }
+    } else {
+      G.moveAmt = Math.max(0, G.moveAmt - dt * 4)
+    }
+    mouseDX = 0
+
+    // Eye height: a gentle bob while walking, sinking to the floor on death.
+    const bobOn = cfg.viewBob && !reduced
+    const target = G.state === 'dead' ? 0.1 : 0.5 + (bobOn ? Math.sin(G.bob * 2) * 0.018 * G.moveAmt : 0)
+    G.camZ += (target - G.camZ) * Math.min(1, dt * (G.state === 'dead' ? 3 : 12))
+
+    // Weapon switching: lower, swap, raise.
+    if (G.switchT >= 0) {
+      const before = G.switchT
+      G.switchT += dt
+      if (before < 0.15 && G.switchT >= 0.15) p.weapon = G.pending
+      if (G.switchT >= 0.3) {
+        G.switchT = -1
+        if (G.pending !== p.weapon) switchTo(G.pending)
+      }
+    }
+
+    G.fireCool = Math.max(0, G.fireCool - dt)
+    G.atk += dt
+    G.flash = Math.max(0, G.flash - dt)
+    G.boost = Math.max(0, G.boost - dt * 2.5)
+    G.hurt = Math.max(0, G.hurt - dt * 1.5)
+    G.bonus = Math.max(0, G.bonus - dt * 2)
+    G.msgT = Math.max(0, G.msgT - dt)
+
+    for (const i of G.opening) {
+      G.door[i] = Math.min(1, G.door[i] + dt * 1.6)
+      if (G.door[i] >= 1) G.opening.delete(i)
+    }
+
+    G.flowT -= dt
+    if (G.flowT <= 0 || cellOf(p.x, p.y) !== G.flowCell) {
+      G.flowT = 0.5
+      buildFlow()
+    }
+
+    for (const e of G.ents) {
+      if (e.type === 'enemy') updateEnemy(e, dt)
+      else if (e.type === 'fireball') updateFireball(e, dt)
+      else if (e.type === 'barrel') {
+        if (e.fuse >= 0) {
+          e.fuse -= dt
+          if (e.fuse < 0 && !e.remove) explode(e)
+        }
+      } else if (e.type === 'fx') {
+        e.t += dt
+        if (e.t >= e.dur) e.remove = true
+      } else if (e.type === 'item' && playing && Math.hypot(e.x - p.x, e.y - p.y) < 0.6) pickup(e)
+    }
+    if (G.ents.some((e) => e.remove)) G.ents = G.ents.filter((e) => !e.remove)
+    updateLight()
   }
 
+  function updateFireball(e, dt) {
+    const p = G.p
+    e.life -= dt
+    e.x += e.vx * dt
+    e.y += e.vy * dt
+    const burst = () => {
+      e.remove = true
+      sfxAt('fireballHit', e.x, e.y)
+      G.ents.push({ type: 'fx', kind: 'boom', x: e.x - e.vx * 0.02, y: e.y - e.vy * 0.02, z: 0.15, t: 0, dur: 0.35, scale: 0.6, bright: true })
+    }
+    if (G.state === 'play' && Math.hypot(e.x - p.x, e.y - p.y) < 0.45) {
+      hurtPlayer(rand(10, 20))
+      burst()
+      return
+    }
+    for (const b of G.ents) {
+      if (b.type === 'barrel' && b.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < 0.4) {
+        hurtBarrel(b, 20)
+        burst()
+        return
+      }
+    }
+    if (solidAt(e.x, e.y) || e.life <= 0) burst()
+  }
+
+  // --- Rendering ------------------------------------------------------------
   function render3d() {
     const p = G.p
     const { dirX, dirY, plX, plY } = camera()
     buf.fill(0xff000000)
+    const camZ = G.camZ
+    const boost = G.boost
+    const mw = G.mw
+    const mh = G.mh
+    const floors = TEX.floors
+    const ceils = TEX.ceils
+    const sky = TEX.sky
 
-    // Floor and ceiling, one row at a time.
+    // Sky columns
+    for (let x = 0; x < W; x++) {
+      const cam = (2 * x) / W - 1
+      const ang = p.a + Math.atan(cam * planeLen)
+      let u = ((ang / (Math.PI * 2)) * SKY_W * 2) % SKY_W
+      if (u < 0) u += SKY_W
+      skyU[x] = u | 0
+    }
+
     const r0x = dirX - plX
     const r0y = dirY - plY
     const r1x = dirX + plX
     const r1y = dirY + plY
-    const fl = TEX.floor
-    const ce = TEX.ceiling
-    for (let y = HZ + 1; y < VH; y++) {
-      const rowDist = (0.5 * S) / (y - HZ)
+
+    // Floor rows (below the horizon) and ceiling rows (above it).
+    for (let y = 0; y < VH; y++) {
+      if (y === HZ) continue
+      const isFloor = y > HZ
+      const rowDist = isFloor ? (camZ * S) / (y - HZ) : ((1 - camZ) * S) / (HZ - y)
       const stepX = (rowDist * (r1x - r0x)) / W
       const stepY = (rowDist * (r1y - r0y)) / W
       let fx = p.x + rowDist * r0x
       let fy = p.y + rowDist * r0y
-      const light = lightAt(rowDist)
-      const cy = 2 * HZ - y
-      const fRow = y * W
-      const cRow = cy * W
-      for (let x = 0; x < W; x++) {
+      const f = fog(rowDist)
+      const row = y * W
+      const skyRow = Math.min(SKY_H - 1, ((y * SKY_H) / HZ) | 0) * SKY_W
+      for (let x = 0; x < W; x++, fx += stepX, fy += stepY) {
+        const cx = fx | 0
+        const cy = fy | 0
+        if (fx < 0 || fy < 0 || cx >= mw || cy >= mh) continue
+        const ci = cy * mw + cx
         const ti = (((fy * 64) & 63) << 6) | ((fx * 64) & 63)
-        buf[fRow + x] = shade(fl[ti], light)
-        if (cy >= 0) buf[cRow + x] = shade(ce[ti], light)
-        fx += stepX
-        fy += stepY
+        if (isFloor) {
+          const tex = floors[G.outdoor[ci] ? G.outFloorTex : G.floorTex]
+          buf[row + x] = shade(tex[ti], lv(light[ci] * f + boost))
+        } else if (G.outdoor[ci]) {
+          buf[row + x] = sky[skyRow + skyU[x]]
+        } else if (G.lampCell[ci]) {
+          buf[row + x] = ceils[CEIL_TEX.lamp][ti]
+        } else {
+          buf[row + x] = shade(ceils[G.ceilTex][ti], lv(light[ci] * f + boost))
+        }
       }
     }
 
@@ -914,41 +981,47 @@ function mountGame(api, el, panelCtx) {
       if (rdx < 0) { stx = -1; sdx = (p.x - mx) * ddx } else { stx = 1; sdx = (mx + 1 - p.x) * ddx }
       if (rdy < 0) { sty = -1; sdy = (p.y - my) * ddy } else { sty = 1; sdy = (my + 1 - p.y) * ddy }
       let side = 0
-      let tile = 0
+      let hit = -1
       let perp = 64
       let u = 0
-      for (let i = 0; i < 96; i++) {
+      for (let i = 0; i < 128; i++) {
         if (sdx < sdy) { sdx += ddx; mx += stx; side = 0 } else { sdy += ddy; my += sty; side = 1 }
-        if (mx < 0 || my < 0 || mx >= G.mw || my >= G.mh) break
-        const t = G.grid[my * G.mw + mx]
-        if (t === 0) continue
+        if (mx < 0 || my < 0 || mx >= mw || my >= mh) break
+        const ci = my * mw + mx
+        const t = G.tile[ci]
+        if (t === T.FLOOR) continue
         const d = side === 0 ? sdx - ddx : sdy - ddy
         let wx = side === 0 ? p.y + d * rdy : p.x + d * rdx
         wx -= Math.floor(wx)
-        if (t === DOOR) {
+        G.seen[ci] = 1
+        if (isDoorLike(t)) {
           // A sliding door: the open part lets the ray through.
-          const open = G.door[my * G.mw + mx]
+          const open = G.door[ci]
           if (wx < open) continue
           wx -= open
         }
-        tile = t
+        hit = ci
         perp = d
         u = wx
         break
       }
       zbuf[x] = perp
-      if (!tile) continue
+      if (hit < 0) continue
       const lineH = S / perp
-      const top = HZ - lineH / 2
+      const top = HZ - (1 - camZ) * lineH
       const y0 = Math.max(0, Math.ceil(top))
       const y1 = Math.min(VH, Math.ceil(top + lineH))
       const texX = Math.min(63, (u * 64) | 0)
-      const tex = TEX.walls[tile]
-      const light = (lightAt(perp) * (side ? 0.78 : 1)) | 0
+      const tex = TEX.walls[G.tex[hit]]
+      // Light of the cell in front of the face.
+      const fx = side === 0 ? mx - stx : mx
+      const fy = side === 1 ? my - sty : my
+      const cl = inMap(fx, fy) ? light[fy * mw + fx] : 0.5
+      const l = lv((cl * fog(perp) + boost) * (side ? 0.82 : 1))
       const step = 64 / lineH
       let ty = (y0 - top) * step
       for (let y = y0; y < y1; y++) {
-        buf[y * W + x] = shade(tex[((ty | 0) & 63) * 64 + texX], light)
+        buf[y * W + x] = shade(tex[((ty | 0) & 63) * 64 + texX], l)
         ty += step
       }
     }
@@ -964,204 +1037,441 @@ function mountGame(api, el, panelCtx) {
     }
     list.sort((a, b) => b.tY - a.tY)
     for (const { e, tX, tY } of list) {
-      const tex = spriteFor(e)
-      if (!tex) continue
+      const spr = spriteFor(e)
+      if (!spr) continue
+      const ss = spr.s
+      const tex = spr.d
       const sx = (W / 2) * (1 + tX / tY)
       const size = (e.scale * S) / tY
-      const bottom = HZ + ((0.5 - e.z) * S) / tY
+      const bottom = HZ + ((camZ - e.z) * S) / tY
       const top = bottom - size
       const left = sx - size / 2
       const x0 = Math.max(0, Math.ceil(left))
       const x1 = Math.min(W, Math.ceil(sx + size / 2))
       const y0 = Math.max(0, Math.ceil(top))
       const y1 = Math.min(VH, Math.ceil(bottom))
-      const bright = e.kind === 'fireball'
-      const light = lightAt(tY)
-      const k = 64 / size
+      const bright = e.bright || e.type === 'fireball' || e.type === 'torch'
+      const l = lv(lightOf(e.x, e.y) * fog(tY) + boost)
+      const k = ss / size
       for (let x = x0; x < x1; x++) {
         if (tY >= zbuf[x]) continue
         const tu = ((x - left) * k) | 0
-        if (tu < 0 || tu > 63) continue
+        if (tu < 0 || tu >= ss) continue
         for (let y = y0; y < y1; y++) {
           const tv = ((y - top) * k) | 0
-          if (tv < 0 || tv > 63) continue
-          const c = tex[tv * 64 + tu]
+          if (tv < 0 || tv >= ss) continue
+          const c = tex[tv * ss + tu]
           if (c >>> 24 < 128) continue
-          buf[y * W + x] = bright ? c : shade(c, light)
+          buf[y * W + x] = bright ? c : shade(c, l)
         }
       }
     }
   }
 
   function spriteFor(e) {
-    if (e.kind === 'fireball') return ((G.time * 12) | 0) & 1 ? SPR.fireball0 : SPR.fireball1
-    if (e.item) return SPR[e.kind]
-    const walk = ((e.walk | 0) & 1) === 1
-    if (e.kind === 'cultist') {
-      if (e.state === 'dead') return SPR.cultistDead
-      if (e.state === 'pain') return SPR.cultistPain
-      if (e.state === 'attack') return e.t <= e.fireAt && e.t > e.fireAt - 0.12 ? SPR.cultistFire : SPR.cultist
-      return walk ? SPR.cultistWalk : SPR.cultist
+    const t = G.time
+    switch (e.type) {
+      case 'fireball':
+        return ((t * 12) | 0) & 1 ? SPR.fireball0 : SPR.fireball1
+      case 'torch':
+        return ((t * 8 + e.phase) | 0) & 1 ? SPR.torch0 : SPR.torch1
+      case 'barrel':
+        return SPR.barrel
+      case 'item':
+        if (e.kind.startsWith('key_')) return ((t * 3) | 0) & 1 ? SPR[e.kind] : SPR[e.kind + '_dim']
+        return SPR[e.kind]
+      case 'fx': {
+        const f = e.t / e.dur
+        if (e.kind === 'boom') return SPR['boom' + Math.min(3, (f * 4) | 0)]
+        if (e.kind === 'blood') return SPR['blood' + Math.min(1, (f * 2) | 0)]
+        return SPR['puff' + Math.min(2, (f * 3) | 0)]
+      }
+      case 'enemy': {
+        const k = e.kind
+        if (e.state === 'dead') return SPR[`${k}_die${Math.min(2, (e.dieT / 0.14) | 0)}`]
+        if (e.state === 'pain') return SPR[`${k}_pain`]
+        if (e.state === 'attack') {
+          if (k === 'cultist') return e.t <= 0.25 && e.t > 0.13 ? SPR.cultist_fire : SPR.cultist_aim
+          return e.t > 0.25 ? SPR.fiend_wind : SPR.fiend_throw
+        }
+        return SPR[`${k}_walk${(e.walk | 0) & 1}`]
+      }
     }
-    if (e.state === 'dead') return SPR.fiendDead
-    if (e.state === 'pain') return SPR.fiendPain
-    if (e.state === 'attack') return e.t > e.fireAt ? SPR.fiendAttack : SPR.fiend
-    return walk ? SPR.fiendWalk : SPR.fiend
+    return null
   }
 
   function drawWeapon() {
     const p = G.p
     const u = VH / 160
-    const amt = reduced ? 0 : G.moveAmt
+    const amt = cfg.viewBob && !reduced ? G.moveAmt : 0
     const cx = W / 2 + Math.cos(G.bob) * 6 * u * amt
-    const by = VH + Math.abs(Math.sin(G.bob)) * 5 * u * amt + G.recoil * 8 * u
-    if (p.weapon === 1) {
-      if (G.flash > 0) {
-        const grad = g.createRadialGradient(cx, by - 64 * u, 0, cx, by - 64 * u, 14 * u)
-        grad.addColorStop(0, '#fff6c0')
-        grad.addColorStop(0.5, '#ffb020')
-        grad.addColorStop(1, 'rgba(255,80,0,0)')
-        g.fillStyle = grad
-        g.fillRect(cx - 14 * u, by - 78 * u, 28 * u, 28 * u)
-      }
-      g.fillStyle = '#c98e6b'
-      g.fillRect(cx - 14 * u, by - 28 * u, 28 * u, 30 * u)
-      g.fillStyle = '#3b3f45'
-      g.fillRect(cx - 7 * u, by - 58 * u, 14 * u, 34 * u)
-      g.fillStyle = '#565c64'
-      g.fillRect(cx - 7 * u, by - 58 * u, 14 * u, 4 * u)
-      g.fillStyle = '#16181b'
-      g.fillRect(cx - 3 * u, by - 60 * u, 6 * u, 4 * u)
-      g.fillStyle = '#b77c5a'
-      g.fillRect(cx - 14 * u, by - 30 * u, 8 * u, 10 * u)
-    } else {
-      if (G.flash > 0) {
-        const grad = g.createRadialGradient(cx, by - 76 * u, 0, cx, by - 76 * u, 22 * u)
-        grad.addColorStop(0, '#fff6c0')
-        grad.addColorStop(0.5, '#ffb020')
-        grad.addColorStop(1, 'rgba(255,80,0,0)')
-        g.fillStyle = grad
-        g.fillRect(cx - 22 * u, by - 98 * u, 44 * u, 44 * u)
-      }
-      const shape = (col, pts) => {
-        g.fillStyle = col
-        g.beginPath()
-        g.moveTo(cx + pts[0] * u, by + pts[1] * u)
-        for (let i = 2; i < pts.length; i += 2) g.lineTo(cx + pts[i] * u, by + pts[i + 1] * u)
-        g.closePath()
-        g.fill()
-      }
-      shape('#26282c', [-6, -72, 6, -72, 14, -10, -14, -10])
-      shape('#4a4d52', [-6, -72, -2, -72, -4, -10, -14, -10])
-      shape('#6b4325', [-16, -46, 16, -46, 21, -26, -21, -26])
-      shape('#4e301a', [-16, -46, 16, -46, 17, -42, -17, -42])
-      shape('#c98e6b', [-24, -40, -12, -44, -10, -28, -26, -24])
-      shape('#c98e6b', [8, -4, 26, -12, 30, 2, 10, 2])
+    let by = VH + Math.abs(Math.sin(G.bob)) * 5 * u * amt
+    if (G.switchT >= 0) {
+      const s = G.switchT < 0.15 ? G.switchT / 0.15 : 1 - (G.switchT - 0.15) / 0.15
+      by += clamp(s, 0, 1) * 80 * u
+    }
+    const atk = G.atk
+    wg.clearRect(0, 0, W, H)
+    if (p.weapon === 1) drawFist(wg, cx, by, u, atk < 0.3 ? atk / 0.3 : 0)
+    else if (p.weapon === 2) drawPistol(wg, cx, by + (atk < 0.1 ? (1 - atk / 0.1) * 4 * u : 0), u, atk < 0.12 ? 1 - atk / 0.12 : 0)
+    else {
+      const pump = atk > 0.3 && atk < 0.75 ? Math.sin(((atk - 0.3) / 0.45) * Math.PI) : 0
+      drawShotgun(wg, cx, by + (atk < 0.12 ? (1 - atk / 0.12) * 8 * u : 0), u, pump)
+    }
+    // Darken the weapon to match the light where you stand.
+    const l = clamp(lightOf(p.x, p.y) + G.boost, 0.2, 1)
+    if (l < 1) {
+      wg.globalCompositeOperation = 'source-atop'
+      wg.fillStyle = `rgba(0,0,0,${(1 - l).toFixed(3)})`
+      wg.fillRect(0, 0, W, H)
+      wg.globalCompositeOperation = 'source-over'
+    }
+    g.drawImage(wCanvas, 0, 0)
+    if (G.flash > 0 && p.weapon !== 1) {
+      if (p.weapon === 2) drawFlash(g, cx, by - 66 * u, 14 * u)
+      else drawFlash(g, cx, by - 82 * u, 22 * u)
     }
   }
 
-  function text(str, x, y, size, color, align = 'center', bold = true) {
-    g.font = `${bold ? 'bold ' : ''}${size}px monospace`
-    g.textAlign = align
-    g.textBaseline = 'alphabetic'
-    g.fillStyle = '#000'
-    g.fillText(str, x + 1, y + 1)
-    g.fillStyle = color
-    g.fillText(str, x, y)
-  }
-
-  function drawHud() {
+  function drawBar() {
     const p = G.p
-    g.fillStyle = '#262321'
-    g.fillRect(0, VH, W, HUD)
-    g.fillStyle = '#4a4440'
-    g.fillRect(0, VH, W, 1)
-    const cols = [
-      ['AMMO', String(p.weapon === 1 ? p.bullets : p.shells)],
-      ['HEALTH', `${p.hp}%`],
-      ['ARMS', null],
-      ['KILLS', `${G.kills}/${G.killsTotal}`],
-    ]
-    const cw = W / cols.length
-    cols.forEach(([label, value], i) => {
-      const cx = cw * i + cw / 2
-      if (i > 0) {
-        g.fillStyle = '#3a3532'
-        g.fillRect(cw * i, VH + 3, 1, HUD - 6)
-      }
-      text(label, cx, VH + 9, 7, '#b0a090', 'center', false)
-      if (value !== null) {
-        text(value, cx, VH + 24, 13, '#e03a2a')
-      } else {
-        text('1', cx - 7, VH + 24, 13, p.weapon === 1 ? '#ffd040' : '#8a8070')
-        text('2', cx + 7, VH + 24, 13, p.weapon === 2 ? '#ffd040' : p.shotgun ? '#8a8070' : '#3d3834')
-      }
+    drawStatusBar(barG, {
+      ammo: p.weapon === 1 ? null : p.weapon === 2 ? p.bullets : p.shells,
+      hp: p.hp, armor: p.armor, weapon: p.weapon, owned: p.owned, keys: p.keys,
+      bullets: p.bullets, shells: p.shells, maxBullets: MAX_BULLETS, maxShells: MAX_SHELLS,
+      hurt: G.hurt, time: G.time + G.stateT, dead: G.state === 'dead',
     })
+    g.fillStyle = '#2a2b2f'
+    g.fillRect(0, VH, W, barH)
+    g.fillStyle = '#6a6e76'
+    g.fillRect(0, VH, W, 1)
+    const bw = Math.min(BAR_W, W)
+    g.imageSmoothingEnabled = W < BAR_W
+    g.drawImage(barCanvas, ((W - bw) / 2) | 0, VH, bw, barH)
+    g.imageSmoothingEnabled = false
   }
 
-  function overlay(title, color, lines) {
-    g.fillStyle = 'rgba(0,0,0,0.68)'
+  // Text helpers (3x5 pixel font)
+  const textScale = () => (W >= 320 ? 2 : 1)
+  function centerText(str, y, color, scale = 1) {
+    smallText(g, str, Math.round((W - smallWidth(str, scale)) / 2), y, color, scale)
+  }
+
+  function drawAutomap() {
+    g.fillStyle = 'rgba(0,0,0,0.85)'
+    g.fillRect(0, 0, W, VH)
+    const cs = clamp(Math.floor(Math.min(W, VH) / 16), 3, 9)
+    const p = G.p
+    const ox = W / 2 - p.x * cs
+    const oy = VH / 2 - p.y * cs
+    const mw = G.mw
+    const doorCol = ['#d8b040', '#ff3a2a', '#3a7aff', '#ffe040']
+    for (let y = 0; y < G.mh; y++) {
+      for (let x = 0; x < mw; x++) {
+        const i = y * mw + x
+        if (!G.seen[i]) continue
+        const t = G.tile[i]
+        const sx = ox + x * cs
+        const sy = oy + y * cs
+        if (sx < -cs || sy < -cs || sx > W || sy > VH) continue
+        let col = '#a8443a'
+        if (t === T.DOOR) col = G.door[i] >= 0.9 ? '#5a4a20' : doorCol[G.lock[i]]
+        else if (t === T.EXIT) col = '#40e070'
+        else if (t === T.SECRET && G.door[i] >= 0.9) col = '#7a3a5a'
+        g.fillStyle = col
+        // Draw the edges that face open floor.
+        const open = (j, ok) => ok && G.tile[j] === T.FLOOR
+        if (open(i - mw, y > 0)) g.fillRect(sx, sy, cs, 1)
+        if (open(i + mw, y < G.mh - 1)) g.fillRect(sx, sy + cs - 1, cs, 1)
+        if (open(i - 1, x > 0)) g.fillRect(sx, sy, 1, cs)
+        if (open(i + 1, x < mw - 1)) g.fillRect(sx + cs - 1, sy, 1, cs)
+        if (t === T.DOOR || t === T.EXIT) g.fillRect(sx + 1, sy + 1, cs - 2, cs - 2)
+      }
+    }
+    // The player's arrow
+    const px = W / 2
+    const py = VH / 2
+    const a = p.a
+    const r = Math.max(3, cs * 0.8)
+    g.fillStyle = '#ffffff'
+    g.beginPath()
+    g.moveTo(px + Math.cos(a) * r, py + Math.sin(a) * r)
+    g.lineTo(px + Math.cos(a + 2.5) * r * 0.7, py + Math.sin(a + 2.5) * r * 0.7)
+    g.lineTo(px + Math.cos(a - 2.5) * r * 0.7, py + Math.sin(a - 2.5) * r * 0.7)
+    g.closePath()
+    g.fill()
+    smallText(g, G.def.name, 4, 4, '#ffd040')
+  }
+
+  function dim(alpha, color = '0,0,0') {
+    g.fillStyle = `rgba(${color},${alpha})`
     g.fillRect(0, 0, W, H)
-    const size = Math.min(30, Math.floor(W / 7))
-    let y = H / 2 - (lines.length * 11) / 2 - 6
-    text(title, W / 2, y, size, color)
-    y += 18
+  }
+
+  function fmtTime(t) {
+    const m = Math.floor(t / 60)
+    const s = String(Math.floor(t % 60)).padStart(2, '0')
+    return `${m}:${s}`
+  }
+  const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : '--')
+
+  function drawScreen(title, color, lines) {
+    dim(0.72)
+    const ts = textScale()
+    const lh = 9 * ts
+    const total = 14 * ts + lines.length * lh
+    let y = Math.max(4, Math.round((H - total) / 2))
+    centerText(title, y, color, ts === 2 ? 3 : 2)
+    y += 14 * ts
     for (const line of lines) {
-      text(line, W / 2, y, 8, '#e8e0d0', 'center', false)
-      y += 11
+      if (line) centerText(line, y, '#e8e0d0', ts)
+      y += lh
+    }
+  }
+
+  function drawTitle() {
+    dim(0.7)
+    const lw = Math.min(W - 16, 300)
+    const lh = drawLogo(g, W / 2, 8, lw, performance.now() / 1000, reduced)
+    const lines = ['Click to play', '', 'WASD move  Mouse turn', 'Click/Space fire  E use', '1 2 3 weapons  Shift run', 'Tab map  Esc menu']
+    const ts = W >= 360 ? 2 : 1
+    let y = 14 + lh
+    for (const line of lines) {
+      if (line) centerText(line, y, line === 'Click to play' ? '#ffd040' : '#e8e0d0', ts)
+      y += 8 * ts
     }
   }
 
   function draw() {
-    if (!buf) return
+    if (!buf || !G) return
     render3d()
     g.putImageData(img, 0, 0)
+    g.imageSmoothingEnabled = false
     if (G.state !== 'dead') drawWeapon()
-    if (G.state === 'play') {
+    if (G.state === 'play' && !G.automap) {
       g.fillStyle = 'rgba(255,255,255,0.55)'
       g.fillRect(W / 2 - 2, HZ, 5, 1)
       g.fillRect(W / 2, HZ - 2, 1, 5)
     }
     if (G.hurt > 0) {
-      g.fillStyle = `rgba(200,0,0,${G.hurt * (reduced ? 0.25 : 0.45)})`
+      g.fillStyle = `rgba(200,0,0,${(G.hurt * (reduced ? 0.25 : 0.45)).toFixed(3)})`
       g.fillRect(0, 0, W, VH)
     }
     if (G.bonus > 0) {
-      g.fillStyle = `rgba(255,220,80,${G.bonus * 0.25})`
+      g.fillStyle = `rgba(255,220,80,${(G.bonus * 0.25).toFixed(3)})`
       g.fillRect(0, 0, W, VH)
     }
-    if (G.msgT > 0) text(G.msg, 4, 11, 8, '#ffd040', 'left', false)
-    drawHud()
+    if (G.automap) drawAutomap()
+    if (G.msgT > 0 && G.state === 'play') smallText(g, G.msg, 4, G.automap ? 12 : 4, '#ffd040')
+    drawBar()
 
     if (G.state === 'dead') {
-      g.fillStyle = 'rgba(120,0,0,0.35)'
-      g.fillRect(0, 0, W, H)
-      overlay('YOU DIED', '#ff3a2a', ['Press Enter to try again'])
-    } else if (G.state === 'won') {
-      const m = Math.floor(G.time / 60)
-      const s = String(Math.floor(G.time % 60)).padStart(2, '0')
-      overlay('LEVEL CLEAR', '#40e070', [
-        `Kills  ${Math.round((100 * G.kills) / Math.max(1, G.killsTotal))}%`,
-        `Items  ${Math.round((100 * G.items) / Math.max(1, G.itemsTotal))}%`,
-        `Time   ${m}:${s}`,
+      dim(0.3, '120,0,0')
+      drawScreen('YOU DIED', '#ff3a2a', [G.stateT >= SCREEN_DELAY ? 'Press Enter to restart the level' : ''])
+    } else if (G.state === 'intermission') {
+      drawScreen(`${G.def.name} cleared`, '#40e070', [
+        `Kills    ${pct(G.kills, G.killsTotal)}`,
+        `Items    ${pct(G.items, G.itemsTotal)}`,
+        `Secrets  ${pct(G.secretsFound.size, G.secretsTotal)}`,
+        `Time     ${fmtTime(G.time)}`,
         '',
-        'Press Enter to play again',
+        `Next: ${LEVELS[G.index + 1].name}`,
+        G.stateT >= SCREEN_DELAY ? 'Press Enter' : '',
       ])
-    } else if (!focused) {
-      overlay('INFERNAL', '#ff4a20', [
-        'Click to play',
+    } else if (G.state === 'victory') {
+      drawScreen('VICTORY', '#ffd040', [
+        'The Hell Gate is shut.',
         '',
-        'WASD move   Mouse/arrows turn',
-        'Click/Space fire   E open/use',
-        '1 2 weapons   Shift run',
-        'Esc pause',
+        `Kills    ${pct(episode.totalKills, episode.totalKillsMax)}`,
+        `Time     ${fmtTime(episode.totalTime)}`,
+        '',
+        G.stateT >= SCREEN_DELAY ? 'Press Enter for a new game' : '',
       ])
+    }
+    if (menu.open) drawMenu()
+    else if (!focused) drawTitle()
+  }
+
+  // --- Esc menu -------------------------------------------------------------
+  const MENU = [
+    { id: 'resume', label: 'Resume', type: 'action' },
+    { id: 'musicVolume', label: 'Music volume', type: 'slider', min: 0, max: 100, step: 10 },
+    { id: 'sfxVolume', label: 'Sound volume', type: 'slider', min: 0, max: 100, step: 10 },
+    { id: 'sensitivity', label: 'Mouse speed', type: 'slider', min: 1, max: 20, step: 1 },
+    { id: 'difficulty', label: 'Difficulty', type: 'choice', options: ['easy', 'normal', 'hard'] },
+    { id: 'alwaysRun', label: 'Always run', type: 'toggle' },
+    { id: 'viewBob', label: 'View bob', type: 'toggle' },
+    { id: 'restart', label: 'Restart level', type: 'action' },
+    { id: 'newgame', label: 'New game', type: 'action' },
+  ]
+  const menu = { open: false, sel: 0, openedAt: 0 }
+
+  function menuLayout() {
+    const sc = W >= 360 ? 2 : 1
+    const rowH = 9 * sc
+    const titleH = 12 * sc
+    const top = Math.max(2, Math.round((H - titleH - MENU.length * rowH) / 2))
+    const pad = 8 * sc
+    const barW = 40 * sc
+    const right = Math.min(W - pad, Math.round(W / 2 + 90 * sc))
+    const left = Math.max(pad, Math.round(W / 2 - 90 * sc))
+    return {
+      sc, rowH, top, left, right, barW,
+      rows: MENU.map((item, i) => ({ item, y: top + titleH + i * rowH })),
+      barX: right - barW,
     }
   }
 
-  // --- Loop and input -----------------------------------------------------
+  function drawMenu() {
+    dim(0.78)
+    const L = menuLayout()
+    centerText('PAUSED', L.top, '#ff4a20', L.sc)
+    L.rows.forEach(({ item, y }, i) => {
+      const on = i === menu.sel
+      if (on) {
+        g.fillStyle = 'rgba(255,80,30,0.22)'
+        g.fillRect(L.left - 3 * L.sc, y - 2 * L.sc, L.right - L.left + 6 * L.sc, L.rowH - L.sc)
+      }
+      const col = on ? '#ffd040' : '#e8e0d0'
+      smallText(g, item.label, L.left, y, col, L.sc)
+      if (item.type === 'slider') {
+        const v = cfg[item.id]
+        const f = (v - item.min) / (item.max - item.min)
+        const bh = 5 * L.sc
+        g.fillStyle = '#2a2a2e'
+        g.fillRect(L.barX, y, L.barW, bh)
+        g.fillStyle = on ? '#ff8a30' : '#a85a30'
+        g.fillRect(L.barX, y, Math.round(L.barW * f), bh)
+        g.fillStyle = '#ffffff'
+        g.fillRect(L.barX + Math.round((L.barW - L.sc) * f), y - L.sc, L.sc, bh + 2 * L.sc)
+        const vs = String(v)
+        smallText(g, vs, L.barX - smallWidth(vs, L.sc) - 4 * L.sc, y, col, L.sc)
+      } else if (item.type === 'choice' || item.type === 'toggle') {
+        const vs = item.type === 'toggle' ? (cfg[item.id] ? 'On' : 'Off') : cfg[item.id]
+        smallText(g, vs, L.right - smallWidth(vs, L.sc), y, col, L.sc)
+      }
+    })
+  }
+
+  function openMenu() {
+    if (menu.open) return
+    menu.open = true
+    menu.sel = 0
+    menu.openedAt = performance.now()
+    clearInput()
+    sfx('menuSelect')
+    draw()
+  }
+  function closeMenu() {
+    if (!menu.open) return
+    menu.open = false
+    sfx('menuSelect')
+    last = performance.now()
+    if (G.state === 'play' && focused) lockPointer()
+    draw()
+  }
+
+  function changeItem(item, dir) {
+    if (item.type === 'slider') {
+      const v = clamp(cfg[item.id] + dir * item.step, item.min, item.max)
+      if (v !== cfg[item.id]) {
+        setSetting(item.id, v)
+        sfx('menuMove')
+      }
+    } else if (item.type === 'choice') {
+      const k = item.options.indexOf(cfg[item.id])
+      const n = item.options.length
+      setSetting(item.id, item.options[(k + dir + n) % n])
+      sfx('menuMove')
+    } else if (item.type === 'toggle') {
+      setSetting(item.id, !cfg[item.id])
+      sfx('menuMove')
+    }
+  }
+
+  function activateItem(item) {
+    if (item.id === 'resume') closeMenu()
+    else if (item.id === 'restart') {
+      loadLevel(G.index, episode.entry)
+      closeMenu()
+    } else if (item.id === 'newgame') {
+      newGame()
+      closeMenu()
+    } else if (item.type === 'slider') return
+    else changeItem(item, 1)
+  }
+
+  function menuKey(code) {
+    const item = MENU[menu.sel]
+    if (code === 'ArrowUp' || code === 'KeyW') {
+      menu.sel = (menu.sel + MENU.length - 1) % MENU.length
+      sfx('menuMove')
+    } else if (code === 'ArrowDown' || code === 'KeyS') {
+      menu.sel = (menu.sel + 1) % MENU.length
+      sfx('menuMove')
+    } else if (code === 'ArrowLeft' || code === 'KeyA') changeItem(item, -1)
+    else if (code === 'ArrowRight' || code === 'KeyD') changeItem(item, 1)
+    else if (code === 'Enter' || code === 'Space') activateItem(item)
+    else return false
+    draw()
+    return true
+  }
+
+  // Converts a mouse event to canvas pixels, with the same object-fit: contain math.
+  function toCanvas(e) {
+    const r = canvas.getBoundingClientRect()
+    const k = Math.min(r.width / W, r.height / H) || 1
+    const ox = (r.width - W * k) / 2
+    const oy = (r.height - H * k) / 2
+    return { x: (e.clientX - r.left - ox) / k, y: (e.clientY - r.top - oy) / k }
+  }
+
+  function menuRowAt(pt) {
+    const L = menuLayout()
+    for (let i = 0; i < L.rows.length; i++) {
+      const y = L.rows[i].y
+      if (pt.y >= y - 2 * L.sc && pt.y < y - 2 * L.sc + L.rowH && pt.x >= L.left - 4 * L.sc && pt.x <= L.right + 4 * L.sc) return { i, L }
+    }
+    return null
+  }
+
+  function menuMouseDown(e) {
+    const pt = toCanvas(e)
+    const hit = menuRowAt(pt)
+    if (!hit) return
+    menu.sel = hit.i
+    const item = MENU[hit.i]
+    const L = hit.L
+    if (item.type === 'slider') {
+      if (pt.x >= L.barX - 2 && pt.x <= L.barX + L.barW + 2) {
+        const f = clamp((pt.x - L.barX) / L.barW, 0, 1)
+        const raw = item.min + f * (item.max - item.min)
+        const v = clamp(Math.round(raw / item.step) * item.step, item.min, item.max)
+        if (v !== cfg[item.id]) setSetting(item.id, v)
+        sfx('menuMove')
+      }
+    } else activateItem(item)
+    draw()
+  }
+
+  function menuMouseMove(e) {
+    const hit = menuRowAt(toCanvas(e))
+    if (hit && hit.i !== menu.sel) {
+      menu.sel = hit.i
+      draw()
+    }
+  }
+
+  // --- Loop and input ---------------------------------------------------------
+  const keys = Object.create(null)
+  let mouseDX = 0
+  let mouseHeld = false
+  let focused = false
+  let expectUnlock = false
+  let wasLocked = false
   let raf = 0
   let last = 0
+
   function frame(now) {
     raf = 0
     if (!panelCtx.visible || !focused) {
@@ -1170,7 +1480,7 @@ function mountGame(api, el, panelCtx) {
     }
     const dt = Math.min(0.05, (now - last) / 1000 || 0)
     last = now
-    if (G.state === 'play') update(dt)
+    if (!menu.open) update(dt)
     draw()
     raf = requestAnimationFrame(frame)
   }
@@ -1190,10 +1500,11 @@ function mountGame(api, el, panelCtx) {
     mouseDX = 0
   }
 
-  const lockPointer = () => {
+  function lockPointer() {
+    if (menu.open || !G || G.state !== 'play') return
     try {
       const r = canvas.requestPointerLock()
-      if (r && r.catch) r.catch(() => {})
+      if (r && r.catch) r.catch(() => {}) // Chrome refuses for about a second after Esc; the next click works.
     } catch {
       // Pointer lock isn't available: keyboard turning still works.
     }
@@ -1201,53 +1512,91 @@ function mountGame(api, el, panelCtx) {
 
   const onKeyDown = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
+    audio.unlock()
     if (e.code === 'Escape') {
-      canvas.blur()
+      e.preventDefault()
+      e.stopPropagation()
+      if (menu.open) {
+        if (performance.now() - menu.openedAt > 250) closeMenu()
+      } else openMenu()
+      return
+    }
+    if (menu.open) {
+      if (menuKey(e.code)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
       return
     }
     if (!GAME_KEYS.has(e.code)) return
+    // Tab only belongs to the game during play, so it can still move focus otherwise.
+    if (e.code === 'Tab' && G.state !== 'play') return
     e.preventDefault()
     e.stopPropagation()
-    audio()
     keys[e.code] = true
     if (e.repeat) return
+    if (G.state !== 'play') {
+      if (e.code === 'Enter' || e.code === 'Space') advance()
+      return
+    }
     if (e.code === 'KeyE') use()
-    else if (e.code === 'Digit1') G.p.weapon = 1
-    else if (e.code === 'Digit2' && G.p.shotgun) G.p.weapon = 2
-    else if (e.code === 'Enter' && G.state !== 'play') G = newGame()
+    else if (e.code === 'Digit1') switchTo(1)
+    else if (e.code === 'Digit2') switchTo(2)
+    else if (e.code === 'Digit3') switchTo(3)
+    else if (e.code === 'Tab' || e.code === 'KeyM') G.automap = !G.automap
   }
   const onKeyUp = (e) => {
     if (GAME_KEYS.has(e.code)) {
       keys[e.code] = false
-      e.preventDefault()
+      if (!(e.code === 'Tab' && G.state !== 'play')) e.preventDefault()
     }
   }
   const onMouseDown = (e) => {
     if (e.button !== 0) return
-    audio()
+    audio.unlock()
     if (!focused) {
       canvas.focus()
       lockPointer()
       return
     }
-    if (document.pointerLockElement !== canvas && G.state === 'play') lockPointer()
+    if (menu.open) {
+      menuMouseDown(e)
+      return
+    }
+    if (G.state !== 'play') {
+      advance()
+      return
+    }
+    if (document.pointerLockElement !== canvas) lockPointer()
     mouseHeld = true
   }
   const onMouseUp = () => (mouseHeld = false)
   const onMouseMove = (e) => {
     if (document.pointerLockElement === canvas) mouseDX += e.movementX
+    else if (menu.open) menuMouseMove(e)
+  }
+  const onLockChange = () => {
+    const locked = document.pointerLockElement === canvas
+    if (!locked && wasLocked) {
+      if (expectUnlock) expectUnlock = false
+      else if (focused && !menu.open) openMenu() // the browser took Esc to release the mouse
+    }
+    wasLocked = locked
   }
   const onFocus = () => {
     focused = true
+    audio.resume()
     start()
   }
   const onBlur = () => {
     focused = false
     clearInput()
-    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    releasePointer()
+    audio.suspend()
     stop()
   }
   const onWindowBlur = () => canvas.blur()
+  const onContext = (e) => e.preventDefault()
 
   canvas.addEventListener('keydown', onKeyDown)
   canvas.addEventListener('keyup', onKeyUp)
@@ -1255,10 +1604,12 @@ function mountGame(api, el, panelCtx) {
   canvas.addEventListener('mousemove', onMouseMove)
   canvas.addEventListener('focus', onFocus)
   canvas.addEventListener('blur', onBlur)
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+  canvas.addEventListener('contextmenu', onContext)
   window.addEventListener('mouseup', onMouseUp)
   window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('pointerlockchange', onLockChange)
 
+  newGame()
   const ro = new ResizeObserver(() => resize(root.clientWidth, root.clientHeight))
   ro.observe(root)
   resize(root.clientWidth || 320, root.clientHeight || 200)
@@ -1270,16 +1621,38 @@ function mountGame(api, el, panelCtx) {
     } else canvas.blur()
   })
 
+  // A hook for tests only.
+  if (globalThis.__INFERNAL_TEST__) {
+    root.__infernal = {
+      get G() { return G },
+      get episode() { return episode },
+      get menu() { return menu },
+      get cfg() { return cfg },
+      get W() { return W },
+      audio, keys, loadLevel, newGame, update, draw, openMenu, closeMenu, menuKey, fire, use,
+      finishLevel, advance, hurtPlayer, explode, setFocused: (f) => (f ? onFocus() : onBlur()),
+      input: { onKeyDown, onKeyUp, onMouseDown, onMouseMove, onLockChange },
+    }
+  }
+
   return () => {
     if (raf) cancelAnimationFrame(raf)
     raf = 0
     ro.disconnect()
     visSub.dispose()
     reducedSub.dispose()
+    settingsSub.dispose()
     window.removeEventListener('mouseup', onMouseUp)
     window.removeEventListener('blur', onWindowBlur)
-    if (document.pointerLockElement === canvas) document.exitPointerLock()
-    if (ac) ac.close().catch(() => {})
+    document.removeEventListener('pointerlockchange', onLockChange)
+    if (document.pointerLockElement === canvas) {
+      expectUnlock = true
+      document.exitPointerLock()
+    }
+    audio.dispose()
     root.remove()
   }
 }
+
+// Exported for tests.
+export { rgb as _rgb }
