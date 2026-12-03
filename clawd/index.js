@@ -574,6 +574,10 @@ export function activate(api) {
   }
 
   function lookForEgg() {
+    if (isForced()) {
+      egg = forced.egg
+      return
+    }
     if (now - eggChecked < 1) return
     eggChecked = now
     egg = null
@@ -603,6 +607,42 @@ export function activate(api) {
     }
   }
 
+  /** An egg asked for by name (the force_egg tool): { egg, until }, or null. */
+  let forced = null
+  const isForced = () => forced !== null && now < forced.until
+
+  /** The egg with this name or id, wherever it's from, or null. */
+  async function findEgg(name) {
+    const wanted = name.trim().toLowerCase()
+    const matches = (egg) => egg.name.toLowerCase() === wanted || egg.id?.toLowerCase() === wanted
+    for (const group of EGG_GROUPS) {
+      const found = group.eggs.find(matches)
+      if (found) return { egg: found.id, name: found.name }
+    }
+    await hand.load()
+    for (const { eggs } of hand.packs()) {
+      const found = eggs.find(matches)
+      if (found) return { egg: found, name: found.name }
+    }
+    for (const id of [...api.settings.get('outfitPanels', []), ...api.settings.get('outfitThemes', [])]) {
+      const found = (await designed.saved(id)).find(matches)
+      if (found) {
+        outfitPanel.set(found, id)
+        return { egg: found, name: found.name }
+      }
+    }
+    return null
+  }
+
+  /** Put an egg on every Claw'd now, over whatever else is going on, for `seconds`. */
+  async function forceEgg(name, seconds = 15) {
+    const found = await findEgg(name)
+    if (!found) return { ok: false, message: `No saved easter egg is called "${name}".` }
+    const time = Math.max(1, Math.min(600, seconds))
+    forced = { egg: found.egg, until: now + time }
+    return { ok: true, message: `Claw'd is wearing "${found.name}" for ${time} seconds.` }
+  }
+
   /** Does the "Come when you type" setting call this Claw'd to the message box? */
   function comesWhenCalled() {
     const who = api.settings.get('comeWhenTyping')
@@ -618,6 +658,7 @@ export function activate(api) {
     const { kind, tool } = api.app.activity()
     if (drag?.moved) return 'held'
     if (hurtSince !== null) return 'hurt'
+    if (isForced() && body?.on !== null) return 'egg'
     if (now < dazedUntil) return 'stopped'
     // What Claude is doing: only for those the "Match what Claude is doing" setting picks.
     // The rest carry on exploring and amusing themselves.
@@ -785,6 +826,15 @@ export function activate(api) {
           showWardrobe(section)
           return { ok: true, message: "Opened Claw'd's wardrobe." }
         },
+      })
+      api.agent.registerTool({
+        name: 'force_egg',
+        description: "Put one of Claw'd's easter egg outfits on the user's pet right now, by its name, for a number of seconds. Use it when the user asks to see or force a particular easter egg or outfit.",
+        input: {
+          name: { type: 'string', description: "The outfit's name, as the wardrobe shows it", maxLength: 100 },
+          seconds: { type: 'number', description: 'How long to wear it: 1 to 600, 15 if left out', optional: true },
+        },
+        run: ({ name, seconds }) => forceEgg(name, seconds),
       })
     } catch (e) {
       api.log.warn(`Claude can't send Claw'd places: ${e.message}`)
