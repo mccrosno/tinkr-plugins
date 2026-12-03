@@ -12,7 +12,7 @@ has to change, say so in your report instead of quietly changing it.
 - Don't edit `../index.js`, `../levels.js`, `../art.js`, `../audio.js`, `../sfx.js`, `../zzfx.js`,
   `../plugin.json` or `./world.js` unless your task says so. Tinkr reloads the plugin whenever a file it
   loads changes, and the v0.2 game must keep working.
-- Tests and scratch files go in `C:\Users\mcrosno\AppData\Local\Temp\infernal-v3-test\` (Git Bash:
+- Tests and scratch files go in `%TEMP%\infernal-v3-test\` (Git Bash:
   `/tmp/infernal-v3-test/`), never in the plugin folder. Node 24 is installed. Headless Edge is at
   `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`.
 - Respect reduced motion: no landing dip or view bob when it's on.
