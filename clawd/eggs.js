@@ -25,6 +25,21 @@ const PURPLE = '#c46bff'
 /** Tinkr's own panels that have an egg of their own. */
 const BUILT_IN = ['console', 'terminal', 'files', 'editor', 'chats', 'tasks', 'plugins', 'settings', 'appearance']
 
+/**
+ * The eggs here that take two Claw'ds, with how far apart they stand (units, middle to
+ * middle). The two face each other and each draws its own half, so +x is towards the
+ * partner; the kit's `role` says which one this is (0 on the left, 1 on the right), and
+ * `t` is the same for both. A panel must keep at least one egg that is not listed here,
+ * for when there's only one Claw'd around.
+ */
+export const DUOS = { 'chats-2': { gap: 36 } }
+
+/** A built-in panel's three egg ids. */
+const variants = (panel) => [panel, `${panel}-2`, `${panel}-3`]
+
+/** The egg two Claw'ds can do together in this panel, or null. */
+export const paneDuo = (panel) => (BUILT_IN.includes(panel) ? (variants(panel).find((id) => DUOS[id]) ?? null) : null)
+
 /** Every egg drawn here, grouped by the panel it turns up in,
  * for the wardrobe's Easter eggs tab. `when` says what else it takes, if anything. */
 export const EGG_GROUPS = [
@@ -32,7 +47,7 @@ export const EGG_GROUPS = [
   { panel: 'Terminal', eggs: [{ id: 'terminal', name: 'Operator' }, { id: 'terminal-2', name: 'Wizard' }, { id: 'terminal-3', name: 'Speed typist' }] },
   { panel: 'Files', eggs: [{ id: 'files', name: 'Rummager' }, { id: 'files-2', name: 'Librarian' }, { id: 'files-3', name: 'Treasure hunter' }] },
   { panel: 'Editor', eggs: [{ id: 'editor', name: 'Bricklayer' }, { id: 'editor-2', name: 'Spaghetti chef' }, { id: 'editor-3', name: 'Proofreader' }] },
-  { panel: 'Chats', eggs: [{ id: 'chats', name: 'Mail carrier' }, { id: 'chats-2', name: 'Tin can phone' }, { id: 'chats-3', name: 'Pigeon keeper' }] },
+  { panel: 'Chats', eggs: [{ id: 'chats', name: 'Mail carrier' }, { id: 'chats-2', name: 'Tin can phone', duo: true }, { id: 'chats-3', name: 'Pigeon keeper' }] },
   { panel: 'Tasks', eggs: [{ id: 'tasks', name: 'Supervisor' }, { id: 'tasks-2', name: 'Referee' }, { id: 'tasks-3', name: 'Finish line' }] },
   { panel: 'Plugins', eggs: [{ id: 'plugins', name: 'Electrician' }, { id: 'plugins-2', name: 'Block builder' }, { id: 'plugins-3', name: 'Unboxing' }] },
   { panel: 'Settings', eggs: [{ id: 'settings', name: 'Mechanic' }, { id: 'settings-2', name: 'Big dial' }, { id: 'settings-3', name: 'Switchboard' }] },
@@ -40,12 +55,12 @@ export const EGG_GROUPS = [
   { panel: "Other plugins' panels", eggs: [{ id: 'tourist', name: 'Tourist' }] },
 ]
 
-/** Which of a built-in panel's three eggs to wear (`seed` picks, so it stays the same for
+/** Which of a built-in panel's solo eggs to wear (`seed` picks, so it stays the same for
  * a visit). Any other egg comes back as it is. */
 export function eggVariant(id, seed) {
   if (!BUILT_IN.includes(id)) return id
-  const which = Math.abs(Math.floor(seed)) % 3
-  return which ? `${id}-${which + 1}` : id
+  const solo = variants(id).filter((variant) => !DUOS[variant])
+  return solo[Math.abs(Math.floor(seed)) % solo.length]
 }
 
 /**
@@ -284,15 +299,25 @@ const EGGS = {
     for (let i = 0; i < 5; i++) r(19 + (i > 2 ? 1 : 0), y - 2 - i, 2, 1, RED)
   },
 
-  'chats-2'({ r, glyph, t, top, still }) {
-    // A very secure line: two cans and a string.
+  'chats-2'({ r, glyph, t, top, still, role = 0 }) {
+    // A very secure line: a can each, and a string between them. For two (see DUOS).
     r(7, top + 1, 4, 5, GREY)
-    r(7, top + 2, 4, 1, RED)
-    for (let i = 0; i < 9; i++) r(11 + i, Math.round(top + 3 + Math.sin((i / 8) * Math.PI) * 3), 1, 1, WHITE)
-    r(20, top + 1, 4, 5, GREY)
-    r(20, top + 2, 4, 1, BLUE)
-    const ringing = still || cycle(t, 1.5, 2)
-    glyph(ringing ? 8 : 19, top - 7, ringing ? '?' : '!', ringing ? CYAN : YELLOW)
+    r(7, top + 2, 4, 1, role ? BLUE : RED)
+    // This half of the string, from the can to the middle, where it sags the most.
+    const length = DUOS['chats-2'].gap / 2 - 11
+    const string = (i) => Math.round(top + 3 + Math.sin((i / length) * (Math.PI / 2)) * 3)
+    for (let i = 0; i < length; i++) r(11 + i, string(i), 1, 1, WHITE)
+    // They take turns talking.
+    const turn = still ? 0 : Math.floor(t / 1.6)
+    const talking = turn % 2 === role
+    if (talking) glyph(2, top - 7, turn % 4 < 2 ? '?' : '!', turn % 4 < 2 ? CYAN : YELLOW)
+    if (still) return
+    // The words travel down the talker's half, then up the listener's.
+    const p = (t / 0.8) % 1
+    if (p < 0.5 !== talking) return
+    const along = Math.floor(((p * 2) % 1) * length)
+    const i = talking ? along : length - 1 - along
+    r(11 + i, string(i), 1, 1, YELLOW)
   },
 
   'chats-3'({ r, t, top, still }) {

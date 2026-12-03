@@ -11,7 +11,7 @@ A little pet for Tinkr. Claw'd lives on top of the message box and changes outfi
 - **Has pastimes:** in quiet moments, juggles, dances, reads, plays with a yo-yo, fishes off the end of a ledge and skateboards. Two Claw'ds that meet high-five or have a chat.
 - **Can be played with:** click to pet, drag to carry, fling to throw. Dividers between panes are walls unless you're moving fast enough.
 - **Brings friends:** set how many Claw'ds there are. Every one can do everything the first can. The fling button in the title bar throws them all.
-- **Has secrets:** there are easter eggs for Tinkr's panels, and for other plugins' panels and themes. Where another plugin's panel or theme has fewer hand-made ones than you asked for, Claude designs the rest.
+- **Has secrets:** there are easter eggs for Tinkr's panels, and for other plugins' panels and themes. Where another plugin's panel or theme has fewer hand-made ones than you asked for, Claude designs the rest. Some eggs take two: when two idle Claw'ds are on the same ledge in the right panel, they walk up to each other and play it together (set the number of Claw'ds to 2 or more).
 
 Type `/clawd` (or run **Claw'd: show wardrobe**) to see the outfits, the climbing gear, the pastimes and the ways down, all animated; `/clawd tricks` starts at the gear. The viewer's **Easter eggs** tab (`/clawd eggs`) lists the easter eggs by panel, three for each of Tinkr's built-in panels (picked per visit), plus whatever is saved with your other plugins: ones that have played are shown as discovered, and the rest stay hidden until you click them. The command palette also has **Claw'd: visit another pane**, **Claw'd: climb something**, **Claw'd: fling everyone** and **Claw'd: pet**.
 
