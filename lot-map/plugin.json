@@ -1,0 +1,20 @@
+{
+  "name": "lot-map",
+  "displayName": "Lot Map",
+  "version": "0.8.0",
+  "description": "A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Reads Claude Code's session transcript (read only) through Node.js.",
+  "main": "index.js",
+  "minTinkr": "0.2.0",
+  "permissions": ["run:node", "ui", "agent:tools"],
+  "settings": [
+    { "key": "coreName", "label": "Name in the centre", "description": "Up to 10 characters.", "type": "text", "default": "CLAUDE" },
+    { "key": "layout", "label": "Where \"You\" sits", "type": "select", "default": "you-top",
+      "options": [{ "value": "you-top", "label": "Top" }, { "value": "you-bottom", "label": "Bottom" }] },
+    { "key": "fadeSpokes", "label": "Lines to the centre fade away completely", "description": "Off keeps a faint line to every station. Lines between stations always fade away.", "type": "boolean", "default": true },
+    { "key": "motion", "label": "Motion", "description": "Always reduced when your system asks for less motion.", "type": "select", "default": "full",
+      "options": [{ "value": "full", "label": "Full" }, { "value": "reduced", "label": "Reduced" }] },
+    { "key": "contextWindow", "label": "Context window (tokens)", "description": "0 uses the model's window.", "type": "number", "default": 0, "min": 0, "max": 2000000, "step": 1000 },
+    { "key": "session", "label": "Pin to a session id", "description": "Leave empty to follow the most recent Tinkr session.", "type": "text", "default": "", "placeholder": "Most recent session" }
+  ],
+  "contributes": { "panels": ["Lot Map"], "commands": ["Lot Map: show or hide", "Lot Map: replay this session", "/lot-replay"] }
+}

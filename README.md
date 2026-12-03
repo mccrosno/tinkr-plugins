@@ -6,10 +6,14 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 
 | Plugin | What it does |
 |---|---|
+| [aurora-fjord](aurora-fjord/) | A theme: northern lights over snowy peaks and a still lake, with a log cabin, chimney smoke and panels of dark ice. |
+| [chat-gallery](chat-gallery/) | A panel with every picture and HTML preview Claude showed in the chat and every picture you sent. Click one to see it full size. |
+| [chimes](chimes/) | A different sound for a finished reply, an error, and Claude needing your answer. |
 | [clawd](clawd/) | A little pet that lives on the message box, dresses for what Claude is doing, and climbs, parachutes and gets flung around the window. |
 | [flight-deck](flight-deck/) | Session telemetry for Claude: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts and subscription usage. Needs Node.js. |
 | [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: three levels, original monsters, an Esc menu, an automap and metal music, with all art and sound generated in code (effects made with ZzFX). Version 3, with a new WebGL2 engine and four new levels (Act 1), is in progress in its own panel, and version 0.3 (four levels ending in a boss fight, five weapons and five enemies) has a panel too. Its tests are in [infernal-dev](infernal-dev/). |
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
+| [lot-map](lot-map/) | A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Needs Node.js. Its tests are in [lot-map-dev](lot-map-dev/). |
 | [pixel-kitchen](pixel-kitchen/) | A cozy little pixel-art kitchen panel: click the stove, toaster, sink, fridge or cat. |
 | [voxel-valley](voxel-valley/) | A block-building survival sandbox in a panel: generated worlds, crafting and tools, hunger, villages, monsters and a boss, with all art and sound generated in code. |
 | [weather](weather/) | A panel with current conditions, the next 24 hours and a 7-day forecast from Open-Meteo (no API key), for your current location or a place you set. |
@@ -20,7 +24,7 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 2. Keep the folder name as it is. Tinkr requires it to match the `"name"` in the plugin's `plugin.json`.
 3. Approve the plugin when Tinkr asks the first time it sees it.
 
-Plugins can also be turned on and off from Tinkr's plugin settings. Themes such as lavender-synthwave are picked in the Appearance panel.
+Plugins can also be turned on and off from Tinkr's plugin settings. Themes (aurora-fjord and lavender-synthwave) are picked in the Appearance panel.
 
 ## Layout
 
@@ -28,11 +32,16 @@ Each plugin folder follows Tinkr's convention: a `plugin.json` manifest (name, v
 
 ```
 tinkr-plugins/
+  aurora-fjord/
+  chat-gallery/
+  chimes/
   clawd/
   flight-deck/
   infernal/
   infernal-dev/       (tests, not a plugin)
   lavender-synthwave/
+  lot-map/
+  lot-map-dev/        (tests, not a plugin)
   pixel-kitchen/
   voxel-valley/
   weather/

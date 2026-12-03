@@ -1,0 +1,13 @@
+{
+  "name": "chat-gallery",
+  "displayName": "Chat Gallery",
+  "version": "0.1.0",
+  "description": "A panel with every picture and HTML preview Claude showed in the chat and every picture you sent. Click one to see it full size.",
+  "main": "index.js",
+  "minTinkr": "0.4.0",
+  "permissions": ["ui"],
+  "contributes": {
+    "panels": ["Chat Gallery"],
+    "commands": ["Chat Gallery: show or hide", "Chat Gallery: open the latest item"]
+  }
+}
