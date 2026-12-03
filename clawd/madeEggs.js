@@ -11,8 +11,12 @@
 // default), all designed in one run; each visit, each Claw'd wears one of them.
 // Claw'd wears "tourist" until the outfit is ready.
 
-/** Where an outfit's rectangles may go, relative to the top of Claw'd's head (units). */
+/** The recommended size of an outfit, relative to the top of Claw'd's head (units). It
+ * may reach past this (a long fishing line, something far overhead): Claw'd is drawn over
+ * the whole window, so nothing clips it short of the window's edges. */
 export const BOUNDS = { minX: -16, maxX: 20, minY: -22, maxY: 14 }
+/** The furthest a rectangle may reach at all: far past any window, only to keep out nonsense. */
+export const LIMIT = 600
 const MAX_FRAMES = 4
 const MAX_RECTS = 80
 const FRAME_MS = { min: 100, max: 2000, default: 400 }
@@ -42,7 +46,7 @@ export const OUTFIT_SCHEMA = {
 
 /**
  * The outfit in `value`, cleaned, or a string saying what's wrong. Nothing from a session
- * is trusted: only whole numbers inside BOUNDS and plain colours get through. A design run
+ * is trusted: only whole numbers within LIMIT and plain colours get through. A design run
  * costs the user something, so one stray rectangle doesn't lose the whole outfit: it's
  * trimmed to the edge, or left out if it can't be read.
  */
@@ -68,7 +72,7 @@ export function checkOutfit(value) {
   return { name, frameMs, frames: clean }
 }
 
-/** A rectangle trimmed to BOUNDS, its colour written in full, or null if there's nothing to draw. */
+/** A rectangle trimmed to LIMIT, its colour written in full, or null if there's nothing to draw. */
 function cleanRect(rect) {
   if (!Array.isArray(rect) || rect.length !== 5 || typeof rect[4] !== 'string') return null
   // The run's schema lets numbers arrive as text.
@@ -77,9 +81,8 @@ function cleanRect(rect) {
   let color = rect[4].trim().toLowerCase()
   if (/^#[0-9a-f]{3}$/.test(color)) color = color.replace(/[0-9a-f]/g, '$&$&')
   if (!COLOR.test(color)) return null
-  const { minX, maxX, minY, maxY } = BOUNDS
-  const [left, top] = [Math.max(x, minX), Math.max(y, minY)]
-  const [right, bottom] = [Math.min(x + w, maxX), Math.min(y + h, maxY)]
+  const [left, top] = [Math.max(x, -LIMIT), Math.max(y, -LIMIT)]
+  const [right, bottom] = [Math.min(x + w, LIMIT), Math.min(y + h, LIMIT)]
   return right > left && bottom > top ? [left, top, right - left, bottom - top, color] : null
 }
 
@@ -92,13 +95,17 @@ const FEET = 10
  * (they have an id) are drawn as their maker placed them.
  */
 export const raise = (outfit) =>
-  outfit.id ? 0 : Math.max(0, ...outfit.frames.flat().map(([, y, , h]) => y + h - FEET))
+  // Something reaching past the recommended size is meant to hang below the ground.
+  outfit.id ? 0 : Math.max(0, ...outfit.frames.flat().map(([, y, , h]) => y + h).filter((end) => end <= BOUNDS.maxY).map((end) => end - FEET))
 
 /** Draw an outfit with the helpers drawClawd hands out (r mirrors with Claw'd's facing). */
-export function drawOutfit(outfit, { r, t, top, still }) {
-  const index = Math.floor((t * 1000) / outfit.frameMs) % outfit.frames.length
+export function drawOutfit(outfit, { r, t, top, still, role = 0 }) {
+  // The second Claw'd of a duo egg has frames of its own.
+  const second = role === 1 && !!outfit.partnerFrames
+  const frames = second ? outfit.partnerFrames : outfit.frames
+  const index = Math.floor((t * 1000) / outfit.frameMs) % frames.length
   // Reduced motion holds one frame: the outfit's own choice, if it has one.
-  const frame = still ? (outfit.stillFrame ?? outfit.frames[0]) : outfit.frames[index]
+  const frame = still ? ((second ? outfit.partnerStillFrame : outfit.stillFrame) ?? frames[0]) : frames[index]
   for (const [x, y, w, h, color] of frame) r(x, top + y, w, h, color)
 }
 
@@ -146,7 +153,7 @@ function prompt(panel, plugin, count, have, theme) {
   return [
     `Claw'd is a small pixel-art pet: an orange (#d97757) block 12 units wide and 8 tall, with two black eyes, little arms and four short legs. ${theme ? `The app is wearing the color theme "${panel}"` : `It is visiting the panel "${panel}"`} of the plugin "${plugin.displayName}" (folder: this one).`,
     `Read this plugin's files (start with plugin.json, then ${theme ? 'the theme\'s colors, pictures and styles) to see what the theme looks and feels like' : `the code that draws the panel "${panel}") to see what the panel is about`}. Then design ${count} different outfit${count === 1 ? '' : 's'} for Claw'd that fit it: a hat, a prop to hold, a costume, something going on in the air around it. Each should be its own idea, playful and recognisable at a tiny size.${others}`,
-    `Coordinates are in units, relative to the top-left of Claw'd's head: x = 0 is the middle of the body, which spans x -6..6 and y 0..8; the eyes are at about x -3 and x 3, y 1..3; arms at x -8 and x 6, y 3..5; legs y 8..10. Negative y is above the head. Every rectangle [x, y, w, h, "#rrggbb"] must stay inside x ${minX}..${maxX} and y ${minY}..${maxY}, with whole numbers and w, h >= 1. Rectangles are drawn in order over Claw'd, so later ones cover earlier ones. Don't cover the eyes. Claw'd's feet end at y = ${FEET}, which is the ground. If something goes under the feet (a skateboard, a hoverboard, a cloud, a boat), draw it from y = ${FEET} down and Claw'd is lifted to stand on it. Everything else must stay above y = ${FEET}: anything lower lifts Claw'd off the ground.`,
+    `Coordinates are in units, relative to the top-left of Claw'd's head: x = 0 is the middle of the body, which spans x -6..6 and y 0..8; the eyes are at about x -3 and x 3, y 1..3; arms at x -8 and x 6, y 3..5; legs y 8..10. Negative y is above the head. Rectangles are [x, y, w, h, "#rrggbb"], with whole numbers and w, h >= 1. The recommended size is x ${minX}..${maxX} and y ${minY}..${maxY}; keep the costume inside it, but something may reach well past it when the idea calls for it (a line dangling far below, a kite high above), up to ${LIMIT} units. Rectangles are drawn in order over Claw'd, so later ones cover earlier ones. Don't cover the eyes. Claw'd's feet end at y = ${FEET}, which is the ground. If something goes under the feet (a skateboard, a hoverboard, a cloud, a boat), draw it between y = ${FEET} and y = ${maxY} and Claw'd is lifted to stand on it. Anything else that ends in that band lifts Claw'd too, so end it above y = ${FEET}, or past y = ${maxY} if it is meant to hang below the ground.`,
     `Give each outfit 1 to ${MAX_FRAMES} frames (at most ${MAX_RECTS} rectangles each) for a small loop of animation (steam rising, a blink of light, a wobble), and frameMs for how long each shows. Don't write any files: just answer with the outfits.`,
   ].join('\n\n')
 }

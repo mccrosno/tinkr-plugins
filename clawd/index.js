@@ -5,7 +5,7 @@ import { drawBarrier, drawClawd, drawDoor, drawGlow, drawPortal, HURT_SECONDS, M
 import {
   canChute, covers, diveFrom, diveThrough, glowPath, DOOR_SECONDS, doorFrame, FLING_WINDOW, floorOf, holdArea, jumpTo, ledgeInTheWay, neighbours, reachable, route, stacked, stepBody, throughWalls, thrownAs, throwSpeed, wayDown, waysFrom,
 } from './world.js'
-import { EGG_GROUPS, drawEgg, eggVariant, paneEgg, paneEggDue, themeEggDue } from './eggs.js'
+import { DUOS, EGG_GROUPS, drawEgg, eggVariant, paneDuo, paneEgg, paneEggDue, themeEggDue } from './eggs.js'
 import { handEggs } from './handEggs.js'
 import { drawOutfit, madeEggs, ownerOf, raise } from './madeEggs.js'
 import { climbPoint, GEAR, gearChoices, pickGear } from './gear.js'
@@ -21,6 +21,11 @@ const MARGIN = 6
 const TOOL_HOLD = 1.8
 const TYPING_HOLD = 2.5
 const PET_HOLD = 2.5
+/** How long two Claw'ds keep up a duo egg once in place, and how long before either of
+ * them starts another, or puts a solo egg back on (seconds). */
+const DUO_SECONDS = 13
+const DUO_AGAIN = 60
+const DUO_REST = 15
 /** Claude working this long makes Claw'd sweat (seconds). */
 const TIRED_AFTER = 120
 /** Landing faster than this leaves Claw'd dazed (pixels a second). */
@@ -106,6 +111,11 @@ export function activate(api) {
   let drag = null
   /** What Claw'd is doing for fun (pastimes.js), or null. Shared by two in a social one. */
   let pastime = null
+  /** An easter egg for two (see `startDuo`), shared by both of them, or null. */
+  let duo = null
+  /** No new duo egg before `duoAfter`, and no solo one before `eggAfter`. */
+  let duoAfter = 0
+  let eggAfter = 0
   let input = null
 
   const unit = () => SIZES[api.settings.get('size')] ?? SIZES.medium
@@ -573,7 +583,114 @@ export function activate(api) {
     return outfit
   }
 
+  // ---- Easter eggs for two ----
+  // Two Claw'ds on one ledge walk to a set distance apart, face each other, and each draws
+  // its half of the egg. `duo` is the same object in both of them.
+
+  const isDuo = (which) => (typeof which === 'string' ? !!DUOS[which] : !!which?.partnerFrames)
+
+  /** Is Claw'd `o` standing on this one's ledge, with nothing that rules out joining in? */
+  const canJoin = (o) =>
+    o !== current && !o.trip && !o.errand && !o.drag && !o.duo && o.hurtSince === null && !!body && body.on !== null && o.body?.on === body.on
+
+  /** Pair this Claw'd with `partner` for `which`. False if the ledge is too narrow. */
+  function startDuo(which, partner, seconds, forced = false) {
+    const here = platforms.find((p) => p.key === body.on)
+    if (!here) return false
+    const gap = (typeof which === 'string' ? DUOS[which].gap : which.gap) * unit()
+    const [from, to] = span(here)
+    if (to - from < gap) return false
+    const middle = Math.max(from + gap / 2, Math.min((body.x + partner.body.x) / 2, to - gap / 2))
+    if (pastime) endPastime()
+    // A forced one may interrupt the partner's pastime (and whoever shared it).
+    for (const o of partner.pastime?.with ?? [partner]) {
+      if (o === current) pastime = null
+      else o.pastime = null
+    }
+    duo = {
+      egg: which,
+      // Left, then right: a Claw'd's place in this list is its role.
+      with: body.x <= partner.body.x ? [current, partner] : [partner, current],
+      ledge: here.key,
+      // Where each stands, from the ledge's left end (a panel may move or scroll).
+      spots: [middle - gap / 2 - here.x, middle + gap / 2 - here.x],
+      seconds,
+      forced,
+      since: now,
+      ready: false,
+      until: Infinity,
+    }
+    partner.duo = duo
+    partner.goal = null
+    goal = null
+    return true
+  }
+
+  /** For a forced duo with no two together: put a second Claw'd right where one is
+   * standing, then pair them. False if that can't be done. */
+  function bringTogether(which, seconds) {
+    const gap = (typeof which === 'string' ? DUOS[which].gap : which.gap) * unit()
+    // Who could host: standing somewhere wide enough. The floor under the message box last.
+    const hosts = eachPet(() => {
+      const here = !duo && !trip && !errand && !drag && hurtSince === null && body && platforms.find((p) => p.key === body.on)
+      if (!here) return null
+      const [from, to] = span(here)
+      return to - from >= gap ? { pet: current, low: !!here.low } : null
+    }).filter(Boolean)
+    for (const { pet } of hosts.sort((a, b) => a.low - b.low)) {
+      const paired = withPet(pet, () => {
+        const guest = pets.find((o) => o !== current && o.body && !o.drag && !o.duo)
+        if (!guest) return false
+        const here = platforms.find((p) => p.key === body.on)
+        Object.assign(guest, { trip: null, errand: null, hurtSince: null, goal: null, homePane: here.pane })
+        Object.assign(guest.body, { x: body.x, y: here.y, on: here.key, vx: 0, vy: 0, thrown: false, chute: false, open: false, dive: null, peak: null })
+        return startDuo(which, guest, seconds, true)
+      })
+      if (paired) return true
+    }
+    return false
+  }
+
+  /** Call the duo off, for both. */
+  function endDuo() {
+    if (!duo) return
+    for (const o of duo.with) {
+      if (o !== current && o.duo === duo) Object.assign(o, { duo: null, egg: null, duoAfter: now + DUO_AGAIN, eggAfter: now + DUO_REST, decideAt: now + 2 })
+    }
+    duo = null
+    egg = null
+    duoAfter = now + DUO_AGAIN
+    eggAfter = now + DUO_REST
+    decideAt = now + 2
+  }
+
+  /** End a duo that can't go on: over, or one of the two is wanted elsewhere. */
+  function keepDuo() {
+    if (!duo) return
+    const other = duo.with.find((o) => o !== current)
+    const over =
+      now >= duo.until || (!duo.ready && now - duo.since > 10) || !pets.includes(other) || other.duo !== duo ||
+      trip || errand || drag || hurtSince !== null || body?.on !== duo.ledge || api.app.reducedMotion() ||
+      (!duo.forced && !api.settings.get('eggs'))
+    if (over) endDuo()
+  }
+
+  /** Walk to this Claw'd's spot; the egg starts once both are on theirs. */
+  function doDuo(seconds, here) {
+    const role = duo.with.indexOf(current)
+    const other = duo.with[1 - role]
+    if (!walk(here.x + duo.spots[role], api.settings.get('speed') * 2, seconds)) return
+    dir = role ? -1 : 1
+    if (Math.abs(other.body.x - (here.x + duo.spots[1 - role])) < 2) {
+      Object.assign(duo, { ready: true, since: now, until: now + duo.seconds })
+    }
+  }
+
   function lookForEgg() {
+    if (duo) {
+      egg = duo.ready ? duo.egg : null
+      return
+    }
     if (isForced()) {
       egg = forced.egg
       return
@@ -586,7 +703,15 @@ export function activate(api) {
     const panel = homePane?.dataset?.tkPanel
     // A plugin's own hand-made eggs come first; some depend on the words on screen.
     const own = hand.has(panel)
-    const lines = own && hand.reads(panel) ? overlay.textRects(homePane).map((box) => box.text) : []
+    const lines = hand.reads(panel) ? overlay.textRects(homePane).map((box) => box.text) : []
+    // An egg for two comes first when there's someone to do it with.
+    const together = hand.duoFor(panel, lines) ?? paneDuo(panel)
+    const free = (o) => (o.mood === 'idle' || o.mood === 'egg') && !o.pastime && now >= o.duoAfter
+    if (together && paneEggDue(now - arrived) && free({ mood, pastime, duoAfter }) && !api.app.reducedMotion()) {
+      const partner = pets.find((o) => canJoin(o) && free(o))
+      if (partner && startDuo(together, partner, DUO_SECONDS)) return
+    }
+    if (now < eggAfter) return
     let here = own ? (hand.forPanel(panel, lines) ?? 'tourist') : paneEgg(panel)
     // Another plugin's panel: outfits Claude designed make up the number, once they're
     // there (asking for one starts the design). Not while an egg that depends on the words
@@ -639,6 +764,19 @@ export function activate(api) {
     const found = await findEgg(name)
     if (!found) return { ok: false, message: `No saved easter egg is called "${name}".` }
     const time = Math.max(1, Math.min(600, seconds))
+    eachPet(endDuo)
+    if (isDuo(found.egg)) {
+      if (api.app.reducedMotion()) return { ok: false, message: `"${found.name}" is for two Claw'ds walking up to each other, and reduced motion is on.` }
+      forced = null
+      let pairs = eachPet(() => {
+        if (duo || trip || errand || drag || hurtSince !== null) return false
+        const partner = pets.find(canJoin)
+        return !!partner && startDuo(found.egg, partner, time, true)
+      }).filter(Boolean).length
+      if (!pairs && bringTogether(found.egg, time)) pairs = 1
+      if (!pairs) return { ok: false, message: `"${found.name}" needs two Claw'ds and a wide enough ledge. Check that the Number of Claw'ds setting is at least 2, or try again once they've landed.` }
+      return { ok: true, message: `${pairs * 2} Claw'ds are doing "${found.name}" for ${time} seconds.` }
+    }
     forced = { egg: found.egg, until: now + time }
     return { ok: true, message: `Claw'd is wearing "${found.name}" for ${time} seconds.` }
   }
@@ -658,6 +796,8 @@ export function activate(api) {
     const { kind, tool } = api.app.activity()
     if (drag?.moved) return 'held'
     if (hurtSince !== null) return 'hurt'
+    // A forced duo walks into place first.
+    if (duo?.forced) return duo.ready ? 'egg' : 'idle'
     if (isForced() && body?.on !== null) return 'egg'
     if (now < dazedUntil) return 'stopped'
     // What Claude is doing: only for those the "Match what Claude is doing" setting picks.
@@ -1047,6 +1187,12 @@ export function activate(api) {
       else errand = null
     }
 
+    // In a duo egg: get into place, then stay put (no hopping up onto things overhead).
+    if (duo) {
+      if (!duo.ready) doDuo(seconds, here)
+      return
+    }
+
     // Something just overhead (a stats pill above the message box): get up on top of it.
     const ledge = ledgeInTheWay(body, platforms, 26 * unit())
     if (ledge) {
@@ -1124,7 +1270,7 @@ export function activate(api) {
   /** Another idle Claw'd on the same ledge, near enough to do something together. */
   function partnerFor(here) {
     return pets.find(
-      (o) => o !== current && o.mood === 'idle' && !o.trip && !o.errand && !o.pastime && !o.drag && o.body?.on === here.key && Math.abs(o.body.x - body.x) < 260,
+      (o) => o !== current && o.mood === 'idle' && !o.trip && !o.errand && !o.pastime && !o.duo && !o.drag && o.body?.on === here.key && Math.abs(o.body.x - body.x) < 260,
     )
   }
 
@@ -1234,6 +1380,7 @@ export function activate(api) {
     trip: null, errand: null, chuteSince: null, barrier: null, homePane: null,
     body: null, dir: index % 2 ? -1 : 1, walking: false, mood: 'idle', moodSince: 0,
     goal: null, decideAt: 2 + index * 0.6, drag: null, hit: null, pastime: null,
+    duo: null, duoAfter: 0, eggAfter: 0,
     egg: null, eggPane: null, arrived: 0, eggChecked: -index / 20,
     // So they don't all move in step, and don't all stand on the same spot by the cursor.
     lag: index ? Math.random() * 5 : 0,
@@ -1242,10 +1389,10 @@ export function activate(api) {
   /** The Claw'd in the variables now. */
   let current = null
   function save(p) {
-    Object.assign(p, { pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, egg, eggPane, arrived, eggChecked })
+    Object.assign(p, { pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, duo, duoAfter, eggAfter, egg, eggPane, arrived, eggChecked })
   }
   function load(p) {
-    ;({ pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, egg, eggPane, arrived, eggChecked } = p)
+    ;({ pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, duo, duoAfter, eggAfter, egg, eggPane, arrived, eggChecked } = p)
     current = p
   }
   /** Run `fn` with Claw'd `p` loaded, then put back whichever was loaded before. */
@@ -1338,8 +1485,11 @@ export function activate(api) {
       hurtSince = null
       decideAt = now + 2
     }
+    keepDuo()
     lookForEgg()
     const next = currentMood()
+    // Work, typing or sleep take one of them away from a duo.
+    if (duo && !duo.forced && next !== 'idle' && next !== 'egg') endDuo()
     if (next !== mood) {
       mood = next
       moodSince = now
@@ -1454,10 +1604,15 @@ export function activate(api) {
     // With an egg, Claw'd faces the roomier side, so its props turn up inside the pane.
     const arena = mood === 'egg' && panes.find((p) => p.id === homePane)
     if (arena) dir = body.x < arena.x + arena.width / 2 ? 1 : -1
+    // Except in a duo egg, where the two face each other.
+    const pair = mood === 'egg' && duo?.ready ? duo : null
+    if (pair) dir = pair.with.indexOf(current) ? -1 : 1
 
     // A pastime under way (pastimes.js) poses the arms, lifts the body and adds props.
     const fun = pastime?.ready && mood === 'idle' ? PASTIMES[pastime.name] : null
-    const f = fun && { t: (now - pastime.since) * (still ? 0.25 : 1), still, role: Math.max(0, pastime.with?.indexOf(current) ?? 0) }
+    // `drop` is how far below the feet the window ends (for a fishing line), `seed` varies
+    // what happens from one go to the next.
+    const f = fun && { t: (now - pastime.since) * (still ? 0.25 : 1), still, role: Math.max(0, pastime.with?.indexOf(current) ?? 0), drop: (overlay.height - body.y) / u, seed: Math.floor(pastime.since * 10) + current.index }
     // An egg that's really on screen counts as discovered. (Its props are put away while
     // parachuting or climbing.)
     const playing =
@@ -1475,7 +1630,12 @@ export function activate(api) {
       mood,
       extra:
         mood === 'egg'
-          ? (kit) => (typeof egg === 'string' ? drawEgg(egg, kit) : drawOutfit(egg, kit))
+          ? (kit) => {
+              // Both of a duo run on the same clock.
+              const own = pair ? { ...kit, role: pair.with.indexOf(current), t: now - pair.since } : kit
+              if (typeof egg === 'string') drawEgg(egg, own)
+              else drawOutfit(egg, own)
+            }
           : fun?.draw
             ? (kit) => fun.draw(kit, f)
             : undefined,
@@ -1705,7 +1865,8 @@ export function activate(api) {
         const groups = document.createElement('div')
         groups.className = 'clawd-egg-groups'
         eggPage.append(groups)
-        /** One panel's eggs: `items` are { key (as in `discovered`), label, extra }. */
+        /** One panel's eggs: `items` are { key (as in `discovered`), label, extra }, with
+         * `gap` for the ones two Claw'ds do. */
         const addGroup = (title, items) => {
           const found = items.filter(({ key }) => discovered.has(key)).length
           const heading = document.createElement('h3')
@@ -1716,7 +1877,7 @@ export function activate(api) {
           box.className = 'clawd-egg-group'
           box.append(heading, grid)
           groups.append(box)
-          for (const { key, label, extra, bounce } of items) {
+          for (const { key, label, extra, bounce, gap } of items) {
             let revealed = discovered.has(key)
             let since = null
             const { fig, caption } = card(grid, revealed ? label : '???', 190, 146, (ctx, s, still) => {
@@ -1725,7 +1886,9 @@ export function activate(api) {
               // From the start each time round, as long as a real visit's egg stays on.
               const t = (s - since) % 14
               ground(ctx, 0, 130, 190)
-              drawClawd(ctx, { x: 76, floor: 130, unit: U, mood: 'egg', t, dir: 1, walking: false, petted: false, still, extra, bounce })
+              const clawd = (x, dir, draw) => drawClawd(ctx, { x, floor: 130, unit: U, mood: 'egg', t, dir, walking: false, petted: false, still, extra: draw, bounce })
+              if (!gap) return clawd(76, 1, extra)
+              for (const role of [0, 1]) clawd(95 + (role - 0.5) * gap * U, role ? -1 : 1, (kit) => extra({ ...kit, role }))
             })
             number++
             if (revealed) continue
@@ -1747,7 +1910,12 @@ export function activate(api) {
         // folder. Forget the notes kept here about its designed outfits too.
         forgetDeleted()
         for (const group of EGG_GROUPS) {
-          addGroup(group.panel, group.eggs.map(({ id, name }) => ({ key: id, label: name, extra: (kit) => drawEgg(id, kit) })))
+          addGroup(group.panel, group.eggs.map(({ id, name, duo }) => ({
+            key: id,
+            label: duo ? `${name} (two Claw'ds)` : name,
+            extra: (kit) => drawEgg(id, kit),
+            gap: DUOS[id]?.gap,
+          })))
         }
 
         // Then other plugins' own eggs, read from where they're saved: the hand-made ones,
@@ -1775,8 +1943,9 @@ export function activate(api) {
             addGroup(theme ? `${plugin.displayName} theme` : plugin.displayName, [
               ...eggs.map((e) => ({
                 key: e.id,
-                label: e.when ? `${e.name} (${e.when})` : e.name,
+                label: [e.name, e.partnerFrames && "(two Claw'ds)", e.when && `(${e.when})`].filter(Boolean).join(' '),
                 extra: (kit) => drawOutfit(e, kit),
+                gap: e.partnerFrames ? e.gap : undefined,
               })),
               ...extra.flatMap(designedItems),
             ])

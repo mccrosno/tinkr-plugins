@@ -30,6 +30,61 @@ const TAN = '#c49a62'
 const DARK = '#2b2f38'
 const GREY = '#9aa0a8'
 const SILVER = '#c3ccd2'
+const ORANGE = '#ff9a2e'
+const INK = '#1f1410'
+const CLAUDE = '#d97757'
+
+/** Seconds from one cast of the fishing line to the next. */
+const FISHING_ROUND = 13
+
+/** A number from 0 to 1 that looks random but is the same every frame. */
+const chance = (seed = 0, n = 0) => {
+  const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+/** What can come up on the hook, hanging from (x, y). `mood` is what Claw'd makes of it. */
+const CATCHES = [
+  { name: 'fish', mood: 'heart', draw(r, x, y) {
+    r(x - 2, y, 5, 3, BLUE)
+    r(x - 4, y - 1, 2, 5, BLUE)
+    r(x + 1, y + 1, 1, 1, INK)
+    r(x - 1, y + 2, 3, 1, SILVER)
+  } },
+  { name: 'old boot', mood: '?', draw(r, x, y) {
+    r(x - 1, y, 3, 4, BROWN)
+    r(x - 1, y + 4, 6, 2, BROWN)
+    r(x - 1, y + 6, 6, 1, DARK)
+  } },
+  { name: 'tin can', mood: '?', draw(r, x, y) {
+    r(x - 2, y, 4, 5, GREY)
+    r(x - 2, y + 2, 4, 1, RED)
+    r(x - 1, y - 1, 3, 1, SILVER)
+  } },
+  { name: 'rubber duck', mood: 'heart', draw(r, x, y) {
+    r(x - 3, y + 3, 6, 3, YELLOW)
+    r(x, y, 3, 3, YELLOW)
+    r(x + 1, y + 1, 1, 1, INK)
+    r(x + 3, y + 2, 2, 1, ORANGE)
+  } },
+  { name: 'message in a bottle', mood: '!', draw(r, x, y) {
+    r(x - 1, y, 2, 2, BROWN)
+    r(x - 2, y + 2, 4, 6, GREEN)
+    r(x - 1, y + 3, 2, 4, TAN)
+  } },
+  { name: 'crown', mood: 'heart', draw(r, x, y) {
+    for (const dx of [-3, 0, 3]) r(x + dx, y, 1, 2, YELLOW)
+    r(x - 3, y + 2, 7, 3, YELLOW)
+    r(x, y + 3, 1, 1, RED)
+  } },
+  { name: "tiny Claw'd", mood: '!', draw(r, x, y) {
+    r(x - 3, y, 6, 4, CLAUDE)
+    r(x - 4, y + 2, 8, 1, CLAUDE)
+    r(x - 2, y + 1, 1, 1, INK)
+    r(x + 1, y + 1, 1, 1, INK)
+    for (const dx of [-3, -1, 0, 2]) r(x + dx, y + 4, 1, 1, CLAUDE)
+  } },
+]
 
 /** 0, 1, 2 ... counting up `rate` times a second, wrapping at `count`. */
 const step = (t, rate, count) => Math.floor(t * rate) % count
@@ -41,7 +96,7 @@ const step = (t, rate, count) => Math.floor(t * rate) % count
  *   spot?: 'edge', rides?: number, social?: boolean, look?: { x: number, y: number },
  *   arms?: (t: number, f: PastimeFrame) => number[],
  *   bounce?: (t: number, f: PastimeFrame) => number,
- *   draw?: (kit: any, f: PastimeFrame) => void,
+ *   draw?: (kit: any, f: PastimeFrame & { drop?: number, seed?: number }) => void,
  * }} Pastime
  */
 
@@ -124,30 +179,47 @@ export const PASTIMES = {
   fish: {
     label: 'Fishing off a ledge',
     weight: 1.5,
-    seconds: [8, 14],
+    // Long enough for a couple of catches.
+    seconds: [26, 38],
     spot: 'edge',
     look: { x: 1, y: 1 },
     arms: () => [0, -2],
     draw({ r, glyph, top }, f) {
-      // A rod out over the edge, and a line dangling a long way down.
+      // A rod out over the edge, and a line all the way to the bottom of the window.
       const hand = top + 1
       for (let i = 0; i < 9; i++) r(8 + i, hand - Math.round(i * 0.8), 1, 1, BROWN)
       const tipX = 16
       const tipY = hand - 7
-      const catching = !f.still && t(f) % 6 > 4.6
-      const bob = f.still ? 0 : catching ? -6 : Math.round(Math.sin(t(f) * 2.5))
-      const depth = 34 + bob
-      for (let i = 0; i < depth; i++) r(tipX + 0.25, tipY + 1 + i, 0.5, 1, WHITE)
-      const end = tipY + 1 + depth
-      if (catching) {
-        // Something bites!
-        r(tipX - 2, end, 5, 2, BLUE)
-        r(tipX - 3, end + 1, 1, 1, SILVER)
-        r(tipX + 3, end - 1, 1, 3, BLUE)
-        glyph(-1, top - 7, '!', YELLOW)
+      // `f.drop` is how far below the feet the window ends; the wardrobe has no window.
+      const deep = Math.max((f.drop ?? 39) - 5, 12)
+      // Where the hook is once reeled right in.
+      const high = tipY + 9
+
+      // Each round: cast, wait, a bite, reel it in, admire it.
+      const round = Math.floor(f.t / FISHING_ROUND)
+      const p = f.still ? 3 : f.t % FISHING_ROUND
+      const biteAt = 5 + chance(f.seed, round) * 3
+      const reelAt = biteAt + 0.8
+      const upAt = reelAt + 2.8
+      const catchOf = CATCHES[Math.floor(chance(f.seed, round + 0.5) * CATCHES.length)]
+
+      let end = deep
+      if (p < 2) end = tipY + 2 + (deep - tipY - 2) * (p / 2)
+      else if (p < biteAt) end = deep + (f.still ? 0 : Math.round(Math.sin(f.t * 2.5)))
+      else if (p < reelAt) end = deep + (Math.floor(p * 10) % 2) * 2
+      else if (p < upAt) end = deep - (deep - high) * ((p - reelAt) / 2.8)
+      else end = high
+      end = Math.round(end)
+
+      r(tipX + 0.25, tipY + 1, 0.5, Math.max(0, end - tipY - 1), WHITE)
+      if (p >= reelAt) {
+        catchOf.draw(r, tipX, end)
+        if (p >= upAt) glyph(-1, top - 7, catchOf.mood, catchOf.mood === '?' ? WHITE : PINK)
       } else {
+        // The float.
         r(tipX - 0.5, end, 2, 1, RED)
         r(tipX - 0.5, end + 1, 2, 1, WHITE)
+        if (p >= biteAt) glyph(-1, top - 7, '!', YELLOW)
       }
     },
   },

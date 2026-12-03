@@ -1,7 +1,7 @@
 {
   "name": "lavender-synthwave",
   "displayName": "Lavender Synthwave",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. Pick it in the Appearance panel.",
   "main": "index.js",
   "minTinkr": "0.4.0",

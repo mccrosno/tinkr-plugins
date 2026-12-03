@@ -40,6 +40,13 @@ ${CARD}::after { ${ring(o.borderWidth)} }
 ${part('titlebar')}::after { ${ring(1)} ${still} }
 ${part('rail')} { box-shadow: inset 0 0 0 1px ${alpha(p.a1, 0.4)}; }
 `
+  // The side bar with labels is a window like the others, so it gets the same outline.
+  const bar = `${part('rail')}[data-tk-state~="stacked"]`
+  css += `
+${bar} { box-shadow: 0 10px 34px rgb(0 0 0 / 0.35); }
+${bar}::after { ${ring(o.borderWidth)} ${o.borders === 'all' ? spinning : o.borders === 'static' ? still : dim} }
+`
+  if (o.borders === 'focus') css += `${bar}:hover::after { ${spinning} }\n`
   if (o.borders === 'all') css += `${CARD}::after { ${spinning} }\n`
   else if (o.borders === 'static') css += `${CARD}::after { ${still} }\n`
   else {
@@ -175,7 +182,7 @@ ${font(o)}
 ${scanlines(o)}
 
 @media (prefers-reduced-motion: reduce) {
-  ${CARD}::after, ${part('chat.stop')} { animation: none; }
+  ${CARD}::after, ${part('rail')}::after, ${part('chat.stop')} { animation: none; }
 }
 `
 }

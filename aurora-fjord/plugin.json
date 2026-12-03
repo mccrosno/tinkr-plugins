@@ -1,0 +1,24 @@
+{
+  "name": "aurora-fjord",
+  "displayName": "Aurora Fjord",
+  "version": "1.2.1",
+  "description": "A theme: northern lights over snowy peaks and a still lake, with a cozy log cabin, rising chimney smoke and panels of dark ice. Pick it in the Appearance panel.",
+  "main": "index.js",
+  "minTinkr": "0.4.0",
+  "contributes": { "themes": ["Aurora Fjord"] },
+  "settings": [
+    {
+      "key": "sky",
+      "label": "Sky",
+      "type": "select",
+      "default": "borealis",
+      "options": [
+        { "value": "borealis", "label": "Borealis (green and violet)" },
+        { "value": "rose", "label": "Rose (pink and peach)" },
+        { "value": "glacier", "label": "Glacier (ice blue)" }
+      ]
+    },
+    { "key": "glass", "label": "Glass see-through (%)", "description": "How much of the landscape shows through the panels.", "type": "number", "default": 50, "min": 10, "max": 80, "step": 2 },
+    { "key": "motion", "label": "Moving aurora, stars and smoke", "type": "boolean", "default": true }
+  ]
+}
