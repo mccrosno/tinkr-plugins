@@ -62,31 +62,52 @@ export function activate(api) {
     title: 'Infernal v3',
     location: 'center',
     icon: ICON,
-    mount: (el, ctx) => {
-      let cleanup = null
-      let gone = false
-      import('./v3/play.js')
-        .then((m) => {
-          if (!gone) cleanup = m.mountPlay(api, el, ctx)
-        })
-        .catch((err) => {
-          api.log.error('Infernal: v3 failed to load', err)
-          const msg = document.createElement('div')
-          msg.style.cssText = 'padding: 16px; color: var(--tk-text); overflow-wrap: anywhere'
-          msg.textContent = `Infernal v3 failed to load: ${err && err.message ? err.message : err}`
-          el.append(msg)
-        })
-      return () => {
-        gone = true
-        if (cleanup) cleanup()
-      }
-    },
+    mount: (el, ctx) => mountLater(api, el, 'v3', () => import('./v3/play.js'), (m) => m.mountPlay(api, el, ctx)),
   })
   api.commands.register({
     id: 'openProto',
     title: 'Infernal: open v3',
     run: () => api.layout.show('infernal.proto'),
   })
+
+  // Version 0.3 of the game above (four levels, five weapons, five enemies, rendered music), built
+  // on this machine's copy of 0.2 before v3 was started. It lives in extended/ with its own copies of
+  // the art, sound and level files, because v3 builds on the 0.2 ones here. Loaded the same way as v3.
+  api.panels.register({
+    id: 'extended',
+    title: 'Infernal 0.3',
+    location: 'center',
+    icon: ICON,
+    mount: (el, ctx) => mountLater(api, el, '0.3', () => import('./extended/index.js'), (m) => m.mountGame(api, el, ctx)),
+  })
+  api.commands.register({
+    id: 'openExtended',
+    title: 'Infernal: open 0.3',
+    run: () => api.layout.show('infernal.extended'),
+  })
+}
+
+// Mounts a game whose code is imported when its panel opens: load() imports the module and
+// mount(module) starts the game and returns its cleanup. Nothing is mounted if the panel closed
+// while the import was loading; if the import fails, the panel says so instead of staying black.
+function mountLater(api, el, label, load, mount) {
+  let cleanup = null
+  let gone = false
+  load()
+    .then((m) => {
+      if (!gone) cleanup = mount(m)
+    })
+    .catch((err) => {
+      api.log.error(`Infernal: ${label} failed to load`, err)
+      const msg = document.createElement('div')
+      msg.style.cssText = 'padding: 16px; color: var(--tk-text); overflow-wrap: anywhere'
+      msg.textContent = `Infernal ${label} failed to load: ${err && err.message ? err.message : err}`
+      el.append(msg)
+    })
+  return () => {
+    gone = true
+    if (cleanup) cleanup()
+  }
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)

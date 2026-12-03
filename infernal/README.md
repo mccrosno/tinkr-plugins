@@ -81,6 +81,10 @@ A punch sends a fireball or the Warden's orb back where it came from. Cracked wa
 
 It adds five settings: Keyboard turn speed, Invert mouse, Vertical aim assist, Screen shake and Detail. It always runs, so it ignores Always run.
 
+## Version 0.3
+
+The **Infernal 0.3** panel (command "Infernal: open 0.3") has version 0.3 of the game above: four levels ending in a fight with the Warden in The Maw, the chaingun and rocket launcher, hounds and brutes, lava, traps and arenas, 52 sound effects and four rendered music tracks. It was built from 0.2 on another machine at the same time as v3 was started, so it lives in `extended/` with its own copies of the files; see [its README](extended/README.md). Its tests are in [`infernal-dev`](../infernal-dev/).
+
 ## Files
 
 | File | What |
@@ -93,3 +97,5 @@ It adds five settings: Keyboard turn speed, Invert mouse, Vertical aim assist, S
 | `zzfx.js` | The sample builder from ZzFX 1.4.0 (MIT license, Frank Force). |
 | `plugin.json` | The manifest and settings. |
 | `TODO.md` | The plan this version was built from, its status, and what's left to check. |
+| `v3/` | Version 3, the new engine and campaign (the Infernal v3 panel). |
+| `extended/` | Version 0.3 (the Infernal 0.3 panel). |

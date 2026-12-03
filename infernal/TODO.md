@@ -1,5 +1,9 @@
 # Infernal: TODO
 
+## 0.3 (extended/)
+
+Version 0.3 was built from 0.2 on one machine on 2026-12-01 and 02, while v3 was started on another, and was only committed afterwards. It's kept whole in `extended/` with its own panel, "Infernal 0.3", so neither v3 nor the 0.2 files it builds on changed. Its plan is `extended/SPEC-v3.md` (0.3's plan, not v3's). Its tests in `infernal-dev/` pass; it hasn't been played in the real panel. Some of it overlaps v3's plans (hounds, the Warden), so it may be dropped or mined for ideas once v3 takes over.
+
 ## v3 (started 2026-12-02)
 
 The v3 design (WebGL with a height grid, jump and dash, six weapons, objectives, 20 levels in four acts) is in the "Infernal: Design Plan v3" doc: https://claude.ai/artifact/HuSFB9BGXggtmb1CMF5csK. Decisions made since the doc was first written: the pistol keeps limited ammo (the fist is the fallback, and fist kills always drop 5 bullets), and ammo drops are chances that rise with enemy toughness, never "whatever you're lowest on".
