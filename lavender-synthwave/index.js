@@ -82,6 +82,8 @@ export function activate(api) {
       'radius-sm': `${Math.min(o.radius, 7)}px`,
       'radius-card': `${o.radius}px`,
       'radius-popup': `${Math.min(o.radius, 14)}px`,
+      // Pills while the windows are rounded; squared off with them otherwise.
+      'radius-control': o.radius >= 10 ? '999px' : `${o.radius}px`,
     }
     if (o.fontScope !== 'off') {
       const own = typedFont()
