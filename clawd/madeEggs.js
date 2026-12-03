@@ -75,8 +75,10 @@ function rectProblem(rect) {
 
 /** Draw an outfit with the helpers drawClawd hands out (r mirrors with Claw'd's facing). */
 export function drawOutfit(outfit, { r, t, top, still }) {
-  const index = still ? 0 : Math.floor((t * 1000) / outfit.frameMs) % outfit.frames.length
-  for (const [x, y, w, h, color] of outfit.frames[index]) r(x, top + y, w, h, color)
+  const index = Math.floor((t * 1000) / outfit.frameMs) % outfit.frames.length
+  // Reduced motion holds one frame: the outfit's own choice, if it has one.
+  const frame = still ? (outfit.stillFrame ?? outfit.frames[0]) : outfit.frames[index]
+  for (const [x, y, w, h, color] of frame) r(x, top + y, w, h, color)
 }
 
 /** The file an outfit is kept in, inside the other plugin's folder. */
@@ -254,8 +256,24 @@ export function madeEggs(api) {
     return null
   }
 
+  /** The outfits a panel has now, for the wardrobe. Only reads: never starts a design. */
+  async function saved(panel) {
+    const plugin = ownerOf(panel, api.plugins.list())
+    if (!plugin) return []
+    const have = known.get(panel)
+    if (have?.outfits.length) return have.outfits.slice(0, wanted())
+    if (!usable()) return []
+    try {
+      const text = await background.readFile('egg', { plugin: plugin.name, path: outfitPath(panel) })
+      return text ? savedOutfits(text, (problem) => api.log.warn(`A saved outfit for ${panel} isn't usable (${problem}).`)).slice(0, wanted()) : []
+    } catch (err) {
+      api.log.warn(`Couldn't read the outfits for ${panel}: ${err?.message ?? err}`)
+      return []
+    }
+  }
+
   // Runs stop by themselves when Claw'd is unloaded (Tinkr cancels a plugin's runs).
-  return { egg, redesign }
+  return { egg, redesign, saved }
 }
 
 function safeParse(text) {
