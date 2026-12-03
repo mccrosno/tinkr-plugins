@@ -1,0 +1,47 @@
+<!doctype html><html><body><script type="module">
+const B = '../../infernal/'
+const q = new URLSearchParams(location.search)
+const track = Number(q.get('track') || 0), calmSecs = Number(q.get('calm') || 20), total = Number(q.get('secs') || 50)
+const RATE = 22050
+const off = new OfflineAudioContext(1, RATE * total, RATE)
+let fake = 0
+const proxy = new Proxy(off, {
+  get(t, p) {
+    if (p === 'currentTime') return fake
+    if (p === 'state') return 'running'
+    if (p === 'resume' || p === 'suspend' || p === 'close') return () => Promise.resolve()
+    const v = t[p]
+    return typeof v === 'function' ? v.bind(t) : v
+  },
+})
+window.AudioContext = function () { return proxy }
+const { createAudio } = await import(B + 'audio.js?v=' + Math.random())
+const { createScore } = await import(B + 'v3/music3.js?v=' + Math.random())
+const audio = createAudio({ score: createScore() })
+audio.unlock()
+audio.setMusicVolume(80)
+audio.setFight(false)
+audio.playMusic(track)
+for (fake = 0; fake < total - 0.2; fake += 0.04) {
+  if (Math.abs(fake - calmSecs) < 0.02) audio.setFight(true)
+  audio._tick()
+}
+const buf = await off.startRendering()
+const d = buf.getChannelData(0)
+let peak = 0
+for (const v of d) peak = Math.max(peak, Math.abs(v))
+const gain = peak > 0 ? 0.9 / peak : 1
+const bytes = new Uint8Array(44 + d.length * 2)
+const dv = new DataView(bytes.buffer)
+const str = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)))
+str(0, 'RIFF'); dv.setUint32(4, 36 + d.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
+dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, RATE, true)
+dv.setUint32(28, RATE * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, d.length * 2, true)
+for (let i = 0; i < d.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i] * gain)) * 32767, true)
+let bin = ''
+for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+const b64 = btoa(bin)
+console.log('PEAK ' + peak.toFixed(3))
+for (let i = 0; i < b64.length; i += 60000) console.log('WAV' + String(i / 60000).padStart(4, '0') + ' ' + b64.slice(i, i + 60000))
+console.log('WAVEND')
+</script></body></html>

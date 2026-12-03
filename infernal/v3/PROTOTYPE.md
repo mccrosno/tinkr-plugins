@@ -1,5 +1,7 @@
 # Infernal v3: the contract
 
+> Tests now live in `infernal-dev/v3/`; the `%TEMP%` paths below are history.
+
 This is phase 1 of the v3 plan: one test room in a WebGL renderer, with heights, jumping, dashing and
 mouse look. The design is in the "Infernal: Design Plan v3" doc; this file holds everything the code
 needs. Every module below is written against these interfaces, so keep them exactly as written. If one

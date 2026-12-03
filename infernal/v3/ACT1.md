@@ -1,5 +1,7 @@
 # Infernal v3, phase 3 (Act 1): the contract
 
+> Tests now live in `infernal-dev/v3/`; the `%TEMP%` paths below are history.
+
 This was written to split the work between three authors; the ownership table is history now. `PROTOTYPE.md` has the ground rules and conventions (axes, heights, no build step, tests and
 scratch files only in `%TEMP%\infernal-v3-test\`). The design is the v3 plan; this file holds what
 Act 1 needs from it.

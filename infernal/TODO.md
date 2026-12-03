@@ -37,7 +37,7 @@ Changes after playtest 1 (waiting for playtest 2):
   - **Longer wind-ups**: cultists 0.45 to 0.65 s with a rising charge whine (`rifleCharge`) and a visor glow that brightens as the shot nears; fiends 0.45 to 0.65 s with a crackle (`fireCharge`) and a fireball glow in the hand; hounds 0.33 to 0.48 s with a growl (`growl`) and a low red glow. Damage unchanged.
   - **Secrets moved** to places with a reason to look: 1-1 a supply cache at the end of the mess hall's high ledge (past the armor bonus); 1-3 a control room off the north end of the middle catwalk, by a torch (no more wading through lava); 1-4 a dead-end passage west of the way in, lit by a lamp. 1-2's (end of the walkway, by a torch) stays.
   - **Maps**: wooden crates in the mess hall (`tagDefs[g].step` now gives a tag group its own step texture; the renderer uses the higher cell's), brick pillars and crates in the exit hall, a torch on the watchtower so it reads from the yard, and a new `ash` floor for Hell Gate (dark basalt, no glowing veins) so only lava glows on the ground. Bolts and the rake's warning runes were made bigger after screenshots.
-  - Screenshots: `%TEMP%\infernal-v3-test\play.html` mounts the real game with a stand-in API (`game-shot.sh out.png "level=1&x=..&y=..&yaw=..&pitch=..&setup=hounds|warden"`), and `sprites.html` with `shot.sh` draws sprites. Both use headless Edge with SwiftShader.
+  - Screenshots: `infernal-dev/v3/play.html` mounts the real game with a stand-in API (`game-shot.sh out.png "level=1&x=..&y=..&yaw=..&pitch=..&setup=hounds|warden"`), and `sprites.html` with `shot.sh` draws sprites. Both use headless Edge with SwiftShader.
 - **Playtest 4 (2026-12-02), Matthew:** "pretty good", but the maps "make no sense really": wants each act to have a theme, longer maps, more scenery and detail rather than random geometry; closet doors should look different from doors. Changes:
   - **Act 1's theme is "Breach"**: a remote military outpost over a rift in the red badlands, taken by the cult at dawn. Each level is now a place with a purpose, about twice as big, in the order you'd go through it:
     - 1-1 Outpost (56x38): the road outside the wire, the gate yard (sandbags, lamp posts, the watchtower), the command building (lobby, mess room, infirmary, comms room where the red keycard sits in a ring of candles, commander's office, storage shutters that roll up), the ritual courtyard (altar, banners, stakes, candles, braziers), the lift house. The motor pool garage is optional, with the secret vent cache on its high shelf and a back door to the courtyard.
@@ -56,11 +56,11 @@ Changes after playtest 1 (waiting for playtest 2):
   - Foundry: C minor, 112 bpm. Intro, verse, chorus (Cm Ab Fm G / Cm Ab Db G) with melody, breakdown, slow solo, verse, chorus. 48 bars, 103 s.
   - Hell Gate: B phrygian dominant, 162 bpm. Intro, thrash verse, chorus (B C Em Am) with melody, blast section, fast solo, breakdown, chorus. 44 bars, 65 s.
   - Exploring plays the calm arrangement of the same chords: arpeggios, bass, a palm-mute on beats 1 and 3, light drums, the chorus melody softly over the second half of the chorus chords, and four bars of bass alone. 36 bars. It plays at 45% of a fight's level (the score sets a per-bar level through its own gain node in ../audio.js).
-  - `%TEMP%\infernal-v3-test\music2.test.mjs` checks every melody note on beats 1 and 3 is a chord tone. Previews (20 s calm, then a fight): `infernal-dev/music/v3-trackN-preview.wav`, rendered with `render.html` (an OfflineAudioContext behind the real engine).
+  - `infernal-dev/v3/music2.test.mjs` checks every melody note on beats 1 and 3 is a chord tone. Previews (20 s calm, then a fight): `infernal-dev/music/v3-trackN-preview.wav`, rendered with `render.html` (an OfflineAudioContext behind the real engine).
 - **Lava** (brought forward from later acts). Any tag group with `tagDefs[g].lava` is lava: its own glowing floor texture (`lavaTexture()` in `art3.js`, floor layer `LAVA_TEX` in `world.js`), light baked around it, 6 damage every 0.4 s while your feet are in it, and enemies path around it. Nothing kills outright. 1-3's two pits are molten, each with a cool rim to climb out along, and a lava channel splits the casting floor (jump it to reach the yellow keycard; the lower hound closet moved to y 22 so it isn't cut off). 1-4 has a lava moat around the Warden's dais with a bridge on each side.
 - **Boss resupply.** In a boss fight, 12 s after the last ammo on the floor is gone, a magazine (20) and shells (6) drop in at a hound spot, so the fight can't be lost to an empty gun. Without it the Hard bot ran dry at 160 health once the moat kept the Warden at range.
 
-Tests rewritten in `%TEMP%\infernal-v3-test\`: `boss.test.mjs`, `pickups.mjs`, `check-levels.mjs`, `lava.mjs` (maps of the lava, burn damage), `split.mjs` (Warden damage by attack). The installed copy in `~/.config/tinkr/plugins/infernal` is separate from this repo: copy changed files there and reload.
+v3 tests are in `infernal-dev/v3/` (see `infernal-dev/README.md`). The installed copy in `~/.config/tinkr/plugins/infernal` is separate from this repo: copy changed files there and reload.
 
 Left out of phase 3 on purpose:
 
@@ -69,7 +69,7 @@ Left out of phase 3 on purpose:
 - Idle enemies face a direction for sight, but their picture always faces you, so you can't see which way they look.
 - Deleting the v0.2 game. Make v3 the main panel when Matthew says so.
 
-Tests are in `%TEMP%\infernal-v3-test\`: `sim.test.mjs`, `core.test.mjs` (rules), `levels.test.mjs` (maps and the bot), `audio.test.mjs` (needs `phase3-backup\audio.js` to compare with), `input.html` with `input.sh` (controls and saving), `play.html` with `shoot.sh` (screenshots) and `sprites.html`. Windows can clear that folder, so they may need rewriting.
+The tests of this phase were kept in `%TEMP%` and lost when Windows cleared it; today's are in `infernal-dev/v3/`.
 
 This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 

@@ -1,0 +1,15 @@
+<!doctype html><html><body style="margin:0;background:#222"><canvas id="c" width="1600" height="820"></canvas>
+<script type="module">
+try {
+  const PA = await import('../../infernal/v3/props-art.js?v=' + Math.random())
+  const texs = [...PA.buildV3Walls(), ...PA.buildV3Floors(), ...PA.buildV3Ceils()]
+  const g = document.getElementById('c').getContext('2d')
+  g.imageSmoothingEnabled = false
+  texs.forEach((t, i) => {
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(t.buffer.slice(0)), 64, 64), 0, 0)
+    for (let k = 0; k < 4; k++) g.drawImage(c, 10 + (i % 6) * 262 + (k % 2) * 124, 10 + ((i / 6) | 0) * 262 + (k >> 1) * 124, 124, 124)
+  })
+  document.title = 'done'
+} catch (e) { document.title = 'ERR ' + e.message }
+</script></body></html>
