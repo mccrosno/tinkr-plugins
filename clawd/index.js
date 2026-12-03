@@ -7,7 +7,7 @@ import {
 } from './world.js'
 import { EGG_GROUPS, drawEgg, eggVariant, paneEgg, paneEggDue, themeEggDue } from './eggs.js'
 import { handEggs } from './handEggs.js'
-import { drawOutfit, madeEggs, ownerOf } from './madeEggs.js'
+import { drawOutfit, madeEggs, ownerOf, raise } from './madeEggs.js'
 import { climbPoint, GEAR, gearChoices, pickGear } from './gear.js'
 import { PASTIMES, pickCanopy, pickPastime } from './pastimes.js'
 import { sceneryLedges } from './scenery.js'
@@ -1493,7 +1493,8 @@ export function activate(api) {
       tired: workingSince !== null && now - workingSince > TIRED_AFTER && followsClaude(),
       look: fun?.look ?? lookAtMouse(body.x, body.y - 6 * u),
       arms: fun?.arms?.(f.t, f),
-      bounce: fun?.bounce?.(f.t, f) ?? 0,
+      // An outfit with something underfoot lifts Claw'd onto it.
+      bounce: mood === 'egg' && typeof egg === 'object' && egg ? raise(egg) : (fun?.bounce?.(f.t, f) ?? 0),
     })
     if (doorway) drawDoor(ctx, { ...doorway, layer: 'front' })
     // Only touch the page when something moved.
@@ -1715,7 +1716,7 @@ export function activate(api) {
           box.className = 'clawd-egg-group'
           box.append(heading, grid)
           groups.append(box)
-          for (const { key, label, extra } of items) {
+          for (const { key, label, extra, bounce } of items) {
             let revealed = discovered.has(key)
             let since = null
             const { fig, caption } = card(grid, revealed ? label : '???', 190, 146, (ctx, s, still) => {
@@ -1724,7 +1725,7 @@ export function activate(api) {
               // From the start each time round, as long as a real visit's egg stays on.
               const t = (s - since) % 14
               ground(ctx, 0, 130, 190)
-              drawClawd(ctx, { x: 76, floor: 130, unit: U, mood: 'egg', t, dir: 1, walking: false, petted: false, still, extra })
+              drawClawd(ctx, { x: 76, floor: 130, unit: U, mood: 'egg', t, dir: 1, walking: false, petted: false, still, extra, bounce })
             })
             number++
             if (revealed) continue
@@ -1764,6 +1765,7 @@ export function activate(api) {
             key: outfitKey(panel, outfit),
             label: outfit.name,
             extra: (kit) => drawOutfit(outfit, kit),
+            bounce: raise(outfit),
           }))
           for (const { plugin, eggs } of hand.packs()) {
             const theme = eggs.every((e) => e.theme)

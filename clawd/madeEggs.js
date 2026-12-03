@@ -75,6 +75,17 @@ function rectProblem(rect) {
   return null
 }
 
+/** The ground, in an outfit's coordinates: where Claw'd's feet end. */
+const FEET = 10
+
+/**
+ * How far (units) to lift Claw'd so that whatever a designed outfit puts under the feet
+ * (a skateboard, a cloud) rests on the ground instead of sinking into it. Hand-made eggs
+ * (they have an id) are drawn as their maker placed them.
+ */
+export const raise = (outfit) =>
+  outfit.id ? 0 : Math.max(0, ...outfit.frames.flat().map(([, y, , h]) => y + h - FEET))
+
 /** Draw an outfit with the helpers drawClawd hands out (r mirrors with Claw'd's facing). */
 export function drawOutfit(outfit, { r, t, top, still }) {
   const index = Math.floor((t * 1000) / outfit.frameMs) % outfit.frames.length
@@ -127,7 +138,7 @@ function prompt(panel, plugin, count, have, theme) {
   return [
     `Claw'd is a small pixel-art pet: an orange (#d97757) block 12 units wide and 8 tall, with two black eyes, little arms and four short legs. ${theme ? `The app is wearing the color theme "${panel}"` : `It is visiting the panel "${panel}"`} of the plugin "${plugin.displayName}" (folder: this one).`,
     `Read this plugin's files (start with plugin.json, then ${theme ? 'the theme\'s colors, pictures and styles) to see what the theme looks and feels like' : `the code that draws the panel "${panel}") to see what the panel is about`}. Then design ${count} different outfit${count === 1 ? '' : 's'} for Claw'd that fit it: a hat, a prop to hold, a costume, something going on in the air around it. Each should be its own idea, playful and recognisable at a tiny size.${others}`,
-    `Coordinates are in units, relative to the top-left of Claw'd's head: x = 0 is the middle of the body, which spans x -6..6 and y 0..8; the eyes are at about x -3 and x 3, y 1..3; arms at x -8 and x 6, y 3..5; legs y 8..10. Negative y is above the head. Every rectangle [x, y, w, h, "#rrggbb"] must stay inside x ${minX}..${maxX} and y ${minY}..${maxY}, with whole numbers and w, h >= 1. Rectangles are drawn in order over Claw'd, so later ones cover earlier ones. Don't cover the eyes.`,
+    `Coordinates are in units, relative to the top-left of Claw'd's head: x = 0 is the middle of the body, which spans x -6..6 and y 0..8; the eyes are at about x -3 and x 3, y 1..3; arms at x -8 and x 6, y 3..5; legs y 8..10. Negative y is above the head. Every rectangle [x, y, w, h, "#rrggbb"] must stay inside x ${minX}..${maxX} and y ${minY}..${maxY}, with whole numbers and w, h >= 1. Rectangles are drawn in order over Claw'd, so later ones cover earlier ones. Don't cover the eyes. Claw'd's feet end at y = ${FEET}, which is the ground. If something goes under the feet (a skateboard, a hoverboard, a cloud, a boat), draw it from y = ${FEET} down and Claw'd is lifted to stand on it. Everything else must stay above y = ${FEET}: anything lower lifts Claw'd off the ground.`,
     `Give each outfit 1 to ${MAX_FRAMES} frames (at most ${MAX_RECTS} rectangles each) for a small loop of animation (steam rising, a blink of light, a wobble), and frameMs for how long each shows. Don't write any files: just answer with the outfits.`,
   ].join('\n\n')
 }
