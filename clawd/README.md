@@ -27,7 +27,7 @@ No other plugins are needed. Eggs for another plugin's panels or theme are saved
 |---|---|
 | The pet itself | Tinkr 0.4.0 or later |
 | Holding your mouse pointer at pane dividers while you drag | Tinkr 0.6.0, the "pointer" permission, and Windows |
-| Asking Claude to send Claw'd to a panel, or fling everyone | Tinkr 0.7.0 and the "agent:tools" permission |
+| Asking Claude to send Claw'd to a panel, fling everyone, or put on a named easter egg for a while | Tinkr 0.7.0 and the "agent:tools" permission |
 
 Without the last two, the rest works as usual. If your computer asks for reduced motion, Claw'd holds still or moves gently.
 
