@@ -1,4 +1,4 @@
-// The four maps of Infernal, and the parser that turns one into grids the game can use.
+// The seven maps of Infernal, and the parser that turns one into grids the game can use.
 //
 // Legend
 //   Walls:  # stone   B brick   M metal   T tech panel   R hell rock   W wood   K flesh   N bone
@@ -44,7 +44,140 @@ const ITEM_CH = 'hHaAsSvwrbyGLeEO'
 const THING_CH = 'P+ol' + ENEMY_CH + ITEM_CH
 
 export const LEVELS = [
-  // 0 Outpost (60 x 42)
+  // 0 Outpost (32 x 24)
+  //   The original first map from 0.2: pistol and cultists, the shotgun, the first fiends, a red key.
+  //   Enemies: 7 cultists, 3 fiends = 320 HP.
+  //   Ammo on the main path: 20 bullets, 16 shells, 0 rockets; in secrets: 0/0/0.
+  //   Carried in (estimate): 50/0/0. Damage available 1784 vs 320 HP: ratio 5.58 (5.58 with secrets).
+  //   Health on the path: 45 HP, 10 armor; in secrets: 25 HP, 100 armor.
+  {
+    name: 'Outpost',
+    music: 4,
+    ambient: 0.5,
+    floor: 'tiles',
+    ceil: 'panel',
+    outdoorFloor: 'dirt',
+    angle: 0,
+    rows: [
+      '################################',
+      '#.......######M...+.......+....M',
+      '#...+...######M..o.......c.....M',
+      '#.a.....D.....D....M...M...M...M',
+      '#.P.....######M.........w....c.M',
+      '#.......######M..c.............M',
+      '#.......######M....M...M...M...M',
+      '####D#########Mo.......+....o..M',
+      '#...c...######M...........c....M',
+      '#.......######Ma.............h.M',
+      '#.S.....######MMMMMMMMDMMMMMMMMM',
+      '#.....s.#######,,,,,,,,,,,,,,,,#',
+      '#.......#######,,f,,,,,,,,,,,,,#',
+      '#...h...#######,,,,,,o,,,,,,,,,#',
+      '####%##########,,,,,,,,,,c,,,,,#',
+      '#**v*H*#......#,,,,,,,,,,,,,,,,#',
+      '#******#..f...#,,,,H,,,,,,,,f,,#',
+      '#***+**#......#,,,,,,,,,,,,,,,,#',
+      '########......#,,,,,,,,,,,,o,,,#',
+      '########......1,,,,,c,,,,,,,,,,#',
+      '#######X......#,,,,,,,,,,,,,,,,#',
+      '########..+...#,s,,,,,,,,,,,,r,#',
+      '########......#,,,,,,,,,,,,,,,,#',
+      '################################',
+    ],
+    triggers: [
+    ],
+  },
+  // 1 Foundry (32 x 26)
+  //   The original second map from 0.2.
+  //   Enemies: 11 cultists, 6 fiends = 580 HP.
+  //   Ammo on the main path: 80 bullets, 12 shells, 0 rockets; in secrets: 50/0/0.
+  //   Carried in (estimate): 57/13/0. Damage available 3119 vs 580 HP: ratio 5.38 (6.41 with secrets).
+  //   Health on the path: 70 HP, 10 armor; in secrets: 0 HP, 100 armor.
+  {
+    name: 'Foundry',
+    music: 5,
+    ambient: 0.45,
+    floor: 'grate',
+    ceil: 'panel',
+    outdoorFloor: 'dirt',
+    angle: 0,
+    rows: [
+      'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+      'B..+...B.....+.........+.......B',
+      'B......B..c.........o.......c..B',
+      'B.P....D......................aB',
+      'B...a..B.......f...............B',
+      'B......B...h.......c...........B',
+      'BBBDBBBBBBBBBBBDBBBBBBBBBBBBBBBB',
+      'B......B...+........+...M..+...B',
+      'B..c...B................M..f...B',
+      'B......B...T....T...T...M......B',
+      'B.s....B......c.........M....H.B',
+      'B......D.o............c.2...y..B',
+      'B....c.B........f.......M......B',
+      'B......B.......A........M.a....B',
+      'B.h....B...T....T...T...M......B',
+      'B......B..w.........o...M......B',
+      'B...s..B....+.......+...M......B',
+      'BBBBBBBBBBB3BBBBBBBBDBBBBBBBBBBB',
+      'B.....+.....+..B,,,,,,,,,R*v**AB',
+      'B..c.........f.B,,f,,,,,,R**+**B',
+      'B..............B,,,,,,,,,RRR%RRB',
+      'B......o.......B,,,,,,o,,,,,c,,B',
+      'B...H..........B,,c,,,,,s,,,,,,B',
+      'B..........c...B,,,,,,,,,,,f,,,B',
+      'B..............B,,,,b,,,,,,,,,,B',
+      'BBBBBXBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    ],
+    triggers: [
+    ],
+  },
+  // 2 Hell Gate (32 x 26)
+  //   The original third map from 0.2.
+  //   Enemies: 8 cultists, 5 fiends = 460 HP.
+  //   Ammo on the main path: 20 bullets, 8 shells, 0 rockets; in secrets: 50/0/0.
+  //   Carried in (estimate): 112/20/0. Damage available 3236 vs 460 HP: ratio 7.03 (8.94 with secrets).
+  //   Health on the path: 25 HP, 0 armor; in secrets: 25 HP, 100 armor.
+  {
+    name: 'Hell Gate',
+    music: 6,
+    ambient: 0.4,
+    floor: 'rock',
+    ceil: 'rock',
+    outdoorFloor: 'rock',
+    angle: 90,
+    rows: [
+      'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
+      'R..+...R***RRRRRRRRRRRRRRRRRRRRR',
+      'R......R*H*RRRRRRRRRRRRRRRRRRRRR',
+      'R.P....%*v*RRRRRRRRRRRRRRRRRRRRR',
+      'R..a...R*A*RRRRRRRRRRRRRRRRRRRRR',
+      'R......R*+*RRRRRRRRRRRRRRRRRRRRR',
+      'RRRDRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
+      'R,,,,,,,,,,,,,,,,,,,,,,M..+....R',
+      'R,,,c,,,,,,,,,,,,f,,,,,M.......R',
+      'R,,,,,,RR,,,,,,,RR,,,,,M.c.....R',
+      'R,o,,,,RR,,,c,,,RR,,,o,M.....s.R',
+      'R,,,,,,,,,,,,,,,,,,,,,,M....f..R',
+      'R,,,f,,,,,,,s,,,,,,,,,,D.......R',
+      'R,,,,,,,,,,,,,,,,,,,,,,M...r...R',
+      'R,,,,,,RR,,,,,,,RR,,,,,M.......R',
+      'R,,,,,,RR,,,f,,,RR,,c,,M.a...c.R',
+      'R,,H,,,,,,,,,,,,,,,,o,,M.......R',
+      'R,,,,,c,,,,,,,,,,,,,,,,M..+....R',
+      'RRRRRRRRRRRRRRR1RRRRRRRRRRRRRRRR',
+      'RRRRRRRR...+........+...RRRRRRRR',
+      'RRRRRRRR..c..........c..RRRRRRRR',
+      'RRRRRRRR....l......l....RRRRRRRR',
+      'RRRRRRRR......f.........RRRRRRRR',
+      'RRRRRRRR................RRRRRRRR',
+      'RRRRRRRR....l......l....RRRRRRRR',
+      'RRRRRRRRRRRRRRRXRRRRRRRRRRRRRRRR',
+    ],
+    triggers: [
+    ],
+  },
+  // 3 Garrison (60 x 42)
   //   Garage -> service corridor -> guard post (two cultists; a brazier window shows the courtyard).
   //   Courtyard: a wooden watchtower ringed by torches, four cultists, and the red door you can't open yet.
   //   Barracks (L-shaped, bunks as lanes) -> armory: the shotgun sits between four lit columns, guarded by
@@ -57,10 +190,10 @@ export const LEVELS = [
   //   Pistol half: 13 cultists (260 HP) before the shotgun, against 60 bullets (720 damage).
   //   Enemies: 1 hound, 20 cultists, 8 fiends = 915 HP.
   //   Ammo on the main path: 10 bullets, 12 shells, 0 rockets; in secrets: 10/8/0.
-  //   Carried in (estimate): 50/0/0. Damage available 1428 vs 915 HP: ratio 1.56 (2.21 with secrets).
+  //   Carried in (estimate): 113/24/0. Damage available 3600 vs 915 HP: ratio 3.93 (5.56 with secrets).
   //   Health on the path: 90 HP, 0 armor; in secrets: 25 HP, 120 armor.
   {
-    name: 'Outpost',
+    name: 'Garrison',
     music: 0,
     ambient: 0.4,
     floor: 'tiles',
@@ -124,7 +257,7 @@ export const LEVELS = [
       { id: 'kennel', area: [46, 2, 55, 4], opens: [[56, 3]], message: 'Something is loose in here!' },
     ],
   },
-  // 1 Foundry (60 x 44)
+  // 4 Crucible (60 x 44)
   //   Dock -> smelter hall: two lava channels with bridges split it into strips around a crucible in a
   //   lava ring (the landmark). The blue door glows on the north wall; the shortcut wall east is shut.
   //   Pump corridor south: halfway along, a closet ahead opens and three hounds teleport in behind you.
@@ -138,10 +271,10 @@ export const LEVELS = [
   //   patch in the pump corridor's metal wall.
   //   Enemies: 9 fiends, 15 cultists, 1 brute, 6 hounds = 1270 HP.
   //   Ammo on the main path: 50 bullets, 16 shells, 0 rockets; in secrets: 20/0/0.
-  //   Carried in (estimate): 22/4/0. Damage available 1864 vs 1270 HP: ratio 1.47 (2.06 with secrets).
+  //   Carried in (estimate): 92/27/0. Damage available 3886 vs 1270 HP: ratio 3.06 (3.82 with secrets).
   //   Health on the path: 105 HP, 20 armor; in secrets: 25 HP, 100 armor.
   {
-    name: 'Foundry',
+    name: 'Crucible',
     music: 1,
     ambient: 0.38,
     floor: 'grate',
@@ -226,7 +359,7 @@ export const LEVELS = [
       },
     ],
   },
-  // 2 Hell Gate (64 x 48)
+  // 5 Threshold (64 x 48)
   //   Gatehouse -> ash field under open sky: a giant skeleton (ribs, spine, skull) across the middle, two
   //   cultists, two fiends, two hounds and a lone brute by the torch-flanked red door.
   //   North: the Throat climbs diagonally through flesh; near the top a fiend and two hounds appear behind.
@@ -243,10 +376,10 @@ export const LEVELS = [
   //   off the bridge; a brick "mouth" with a lamp in front of it in the Hall of Mouths.
   //   Enemies: 16 cultists, 7 brutes, 15 fiends, 11 hounds = 3145 HP.
   //   Ammo on the main path: 70 bullets, 16 shells, 23 rockets; in secrets: 10/0/3.
-  //   Carried in (estimate): 23/6/0. Damage available 4482 vs 3145 HP: ratio 1.42 (1.80 with secrets).
+  //   Carried in (estimate): 96/29/0. Damage available 6532 vs 3145 HP: ratio 2.08 (2.37 with secrets).
   //   Health on the path: 165 HP, 20 armor; in secrets: 20 HP, 100 armor.
   {
-    name: 'Hell Gate',
+    name: 'Threshold',
     music: 2,
     ambient: 0.32,
     floor: 'rock',
@@ -347,7 +480,7 @@ export const LEVELS = [
       },
     ],
   },
-  // 3 The Maw (48 x 36)
+  // 6 The Maw (48 x 36)
   //   Flesh pocket -> a tunnel north and then diagonally north-east (a cultist and a fiend).
   //   The Gullet: a blood orb on a dais ringed by torches, two boxes of rockets, a vest, shells and
   //   bullets, guarded by two fiends, a hound and a cultist.
@@ -358,7 +491,7 @@ export const LEVELS = [
   //   a lit nook in the arena's west wall with rockets for the fight.
   //   Enemies: 5 fiends, 2 cultists, 1 hound, 1 boss = 2585 HP (includes 6 summoned hounds).
   //   Ammo on the main path: 60 bullets, 12 shells, 14 rockets; in secrets: 0/0/6.
-  //   Carried in (estimate): 28/7/7. Damage available 4057 vs 2585 HP: ratio 1.57 (2.25 with secrets).
+  //   Carried in (estimate): 86/23/12. Damage available 6052 vs 2585 HP: ratio 2.34 (2.94 with secrets).
   //   Health on the path: 155 HP, 100 armor; in secrets: 35 HP, 20 armor.
   {
     name: 'The Maw',

@@ -157,7 +157,8 @@ function check(def, index) {
     for (let i = 0; i < mw * mh; i++) if (m.secretId[i] === s && seen[i]) ok = true
     if (!ok) errors.push(`secret ${s} is unreachable`)
   }
-  if (m.secretsTotal < 2) errors.push(`only ${m.secretsTotal} secrets`)
+  // 0.3's rule; 0.2's maps (no par time) are kept as they were, with one secret each.
+  if (m.secretsTotal < 2 && typeof def.par === 'number') errors.push(`only ${m.secretsTotal} secrets`)
   // Exit reachable (a reached cell beside an X).
   let exitOk = false
   for (let i = 0; i < mw * mh; i++) {
@@ -208,7 +209,7 @@ const plain = tallyEpisode(LEVELS, false)
 const secret = tallyEpisode(LEVELS, true)
 LEVELS.forEach((def, i) => {
   const r = check(def, i)
-  console.log(`\n=== ${i} ${def.name} ${def.rows[0].length}x${def.rows.length} par ${def.par}s ===`)
+  console.log(`\n=== ${i} ${def.name} ${def.rows[0].length}x${def.rows.length} ${typeof def.par === 'number' ? `par ${def.par}s` : '(0.2 map)'} ===`)
   if (!quiet) console.log(render(def))
   for (const line of describe(plain[i], secret[i])) console.log('  ' + line)
   if (r.order) console.log('  triggers fire in order: ' + r.order.join(', '))

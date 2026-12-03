@@ -5,3 +5,5 @@ levels/levels.out.js
 levels/validate.out.txt
 # Headless Edge profile made by art/render.sh (cookies, history...)
 .edge/
+# Made by engine/test.mjs stub (a copy of the game with stand-in modules)
+engine/stub/

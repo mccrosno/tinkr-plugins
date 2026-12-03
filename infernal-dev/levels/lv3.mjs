@@ -1,6 +1,6 @@
 import { makeMap } from './lib.mjs'
 
-// 3 The Maw: a short approach with supplies, then the Warden's arena.
+// 6 The Maw: a short approach with supplies, then the Warden's arena.
 export function maw() {
   const m = makeMap('The Maw', 48, 36, 'K')
 

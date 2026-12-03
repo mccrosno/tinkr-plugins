@@ -1,5 +1,9 @@
-// Infernal's sound: effects designed with ZzFX (see sfx.js), and four original heavy-metal
-// tracks rendered in code (see music.js) and looped with Web Audio.
+// Infernal's sound: effects designed with ZzFX (see sfx.js), four original heavy-metal tracks
+// rendered in code (see music.js) and looped with Web Audio, and the three tracks from 0.2,
+// scheduled live (see classic.js).
+//
+// Track numbers: 0..3 are the rendered tracks (0 Outpost, 1 Foundry, 2 Hell Gate, 3 The Warden),
+// 4..6 the classic ones (4 Outpost, 5 Foundry, 6 Hell Gate).
 //
 // Nothing here blocks for long: the music renders in short chunks in the background, and
 // the effects are made a few at a time after the first click (any effect that is asked for
@@ -7,17 +11,23 @@
 
 import { SFX, renderSfx } from './sfx.js'
 import { renderSteps, runChunked, MUSIC_RATE, TRACKS, TRACK_COUNT } from './music.js'
+import { CLASSIC_SONGS, createClassicPlayer } from './classic.js'
 
 /** The rate the effects are rendered at. */
 export const SFX_RATE = 44100
-/** One entry per music track: { name, bpm, seconds }. */
-export const SONG_DATA = TRACKS
+/** One entry per music track: { name, bpm, seconds } for the rendered ones, { name, bpm, classic: true } after them. */
+export const SONG_DATA = [
+  ...TRACKS,
+  ...CLASSIC_SONGS.map((s) => ({ name: s.name, bpm: s.bpm, classic: true })),
+]
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
-const isTrack = (i) => Number.isInteger(i) && i >= 0 && i < TRACK_COUNT
+const isTrack = (i) => Number.isInteger(i) && i >= 0 && i < SONG_DATA.length
+const isClassic = (i) => isTrack(i) && i >= TRACK_COUNT
 
 const MUSIC_LEVEL = 0.5 // the rendered tracks are mastered loud; this sits them under the effects
+const CLASSIC_LEVEL = 1.1 // 0.2 played its live tracks at 0.55 of the music volume; 0.55 / MUSIC_LEVEL
 const XFADE = 0.5 // seconds, switching tracks
 const FADE_IN = 0.3 // seconds, starting from silence
 const FADE_OUT = 0.3 // seconds, stopMusic
@@ -46,6 +56,7 @@ export function createAudio() {
   let job = null // { index, signal } for the render in progress
   let playing = null // { index, src, gain }
   const waiters = [] // renders waiting for resume()
+  let classic = null // the live player for tracks 4..6, made with the context
 
   // --- Effects --------------------------------------------------------------
   function renderOne(k) {
@@ -100,6 +111,10 @@ export function createAudio() {
     musicBus = ac.createGain()
     musicBus.gain.value = musicVol * MUSIC_LEVEL
     musicBus.connect(ac.destination)
+    const classicOut = ac.createGain()
+    classicOut.gain.value = CLASSIC_LEVEL
+    classicOut.connect(musicBus)
+    classic = createClassicPlayer(ac, classicOut, () => musicVol)
     for (const k of FIRST_SFX) if (has(SFX, k)) sfxBuffer(k)
     startSfxJob()
     return ac
@@ -224,13 +239,24 @@ export function createAudio() {
   }
 
   // --- Music: playing -------------------------------------------------------
-  /** Starts `track` if it's rendered and not already playing, crossfading from what plays. */
+  /**
+   * Starts `track`: a classic track at once, a rendered one if it's rendered and not already
+   * playing, crossfading from what plays.
+   */
   function startTrack() {
-    if (!ac || disposed || track < 0 || (playing && playing.index === track)) return
+    if (!ac || disposed || track < 0) return
+    if (isClassic(track)) {
+      if (playing) fadeOut(playing, FADE_OUT)
+      playing = null
+      classic.play(track - TRACK_COUNT)
+      return
+    }
+    if (playing && playing.index === track) return
     const e = cache.get(track)
     if (!e) return
     const buf = bufferOf(e)
     if (!buf) return
+    classic.stop() // a classic track plays on until the rendered one is ready
     e.used = ++useClock
     const t = ac.currentTime
     const src = ac.createBufferSource()
@@ -262,8 +288,8 @@ export function createAudio() {
   }
 
   /**
-   * Plays track 0..3, looping (keeps it going if it's already the current track). If it isn't
-   * rendered yet it renders first, and what was playing carries on until it's ready.
+   * Plays track 0..6, looping (keeps it going if it's already the current track). A rendered
+   * track that isn't ready yet renders first, and what was playing carries on until it is.
    */
   function playMusic(i) {
     if (disposed) return
@@ -273,6 +299,10 @@ export function createAudio() {
     }
     if (i === track) return
     track = i
+    if (isClassic(i)) {
+      startTrack()
+      return
+    }
     const e = cache.get(i)
     if (e) {
       e.used = ++useClock
@@ -282,7 +312,7 @@ export function createAudio() {
 
   /** Starts rendering track i in the background (no sound), so playMusic(i) starts at once. */
   function prepareMusic(i) {
-    if (disposed || !isTrack(i)) return
+    if (disposed || !isTrack(i) || isClassic(i)) return // classic tracks need no rendering
     const e = cache.get(i)
     if (e) e.used = ++useClock
     else want(i, false)
@@ -290,6 +320,7 @@ export function createAudio() {
 
   function stopMusic() {
     track = -1
+    if (classic) classic.stop()
     if (playing && ac) fadeOut(playing, FADE_OUT)
     playing = null
   }
@@ -297,6 +328,7 @@ export function createAudio() {
   /** The panel lost focus: suspend everything (rendering waits too). */
   function suspend() {
     pausedByUs = true
+    if (classic) classic.pause()
     if (ac && ac.state === 'running') ac.suspend().catch(() => {})
   }
   /** Focus came back. */
@@ -313,6 +345,7 @@ export function createAudio() {
     if (job) job.signal.aborted = true
     if (sfxJob) sfxJob.aborted = true
     queue.length = 0
+    if (classic) classic.stop()
     for (const w of waiters.splice(0)) w()
     if (playing) {
       try { playing.src.stop() } catch {}
@@ -333,7 +366,7 @@ export function createAudio() {
     _sounds: sounds,
     _music: () => ({
       cached: [...cache.keys()], queue: queue.slice(), rendering: job ? job.index : -1,
-      playing: playing ? playing.index : -1, sfxReady: Object.keys(buffers).length,
+      playing: playing ? playing.index : classic && classic.song >= 0 ? TRACK_COUNT + classic.song : -1, sfxReady: Object.keys(buffers).length,
     }),
   }
 }

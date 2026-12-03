@@ -8,9 +8,9 @@ They are plain ES modules with no dependencies. Run them with Node (`node file.m
 |---|---|---|
 | `engine` | `test.mjs stub` / `test.mjs real [seed]` | Runs the game in a fake browser (`fakebrowser.mjs`): rendering, weapons, enemies, triggers, and random play through all four levels. `stub` uses the stand-ins in `stub-src/`, `real` the shipped files. |
 | | `triggers-real.mjs` | A short check of the real levels' triggers. |
-| `levels` | `build.mjs [--install]` | Builds `levels.js` from the maps in `lv0.mjs` to `lv3.mjs` (drawn with `lib.mjs`) and the parser in `parser.part.js`. Writes `levels.out.js`, or `../../infernal/levels.js` with `--install`. |
-| | `validate.mjs [--installed]` | Walks every map from the start (keys, traps and triggers) and reports anything unreachable or misplaced, with an ASCII render and the ammo and health tally (`tally.mjs`). Exits with 1 on any failure. Reads `levels.out.js`, or the shipped `levels.js` with `--installed`. |
-| `music` | `test-audio.mjs` | Tests `audio.js` and `music.js`: rendering, looping, aborting and disposing. |
+| `levels` | `build.mjs [--install]` | Builds `levels.js` from 0.2's three maps in `classic.mjs` (kept exactly as they were), the 0.3 maps in `lv0.mjs` to `lv3.mjs` (drawn with `lib.mjs`; the first three are redraws of 0.2's, named Garrison, Crucible and Threshold) and the parser in `parser.part.js`. Writes `levels.out.js`, or `../../infernal/levels.js` with `--install`. |
+| | `validate.mjs [--installed]` | Walks every map from the start (keys, traps and triggers) and reports anything unreachable or misplaced (0.2's maps are exempt from 0.3's two-secret rule), with an ASCII render and the ammo and health tally (`tally.mjs`). Exits with 1 on any failure. Reads `levels.out.js`, or the shipped `levels.js` with `--installed`. |
+| `music` | `test-audio.mjs` | Tests `audio.js`, `music.js` and `classic.js`: rendering, looping, switching between rendered and classic tracks, suspending, aborting and disposing. |
 | | `test-render.mjs [n ...]` | Renders the four tracks (or the ones given), checks them numerically and writes `trackN.wav` to listen to (`NOWAV=1` skips writing). |
 | | `stems.mjs`, `debug-layers.mjs`, `debug-seam.mjs`, `hf.mjs`, `tune.mjs` | Small tools used while tuning the music. |
 | `sfx` | `test-sfx.mjs` | Renders every sound effect and checks it numerically, and writes the new ones (and `_all-new.wav`, all of them in a row) as WAVs. |

@@ -1,8 +1,8 @@
 import { makeMap } from './lib.mjs'
 
-// 0 Outpost: pistol and cultists, then the shotgun against the first fiends, a hound to finish.
+// 3 Garrison (the 0.3 redraw of Outpost): pistol and cultists, then the shotgun against the first fiends, a hound to finish.
 export function outpost() {
-  const m = makeMap('Outpost', 60, 42, '#')
+  const m = makeMap('Garrison', 60, 42, '#')
 
   // 1. Garage (start). Dim, one lamp, crates in the corners.
   m.room(2, 2, 8, 7, 'M')
@@ -116,7 +116,7 @@ export function outpost() {
   ]
 
   return {
-    meta: { name: 'Outpost', music: 0, ambient: 0.4, floor: 'tiles', ceil: 'panel', outdoorFloor: 'dirt', angle: 0, par: 240 },
+    meta: { name: 'Garrison', music: 0, ambient: 0.4, floor: 'tiles', ceil: 'panel', outdoorFloor: 'dirt', angle: 0, par: 240 },
     rows: m.rows(),
     triggers,
     about: [

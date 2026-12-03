@@ -2,7 +2,7 @@
   "name": "infernal",
   "displayName": "Infernal",
   "version": "0.3.0",
-  "description": "An original DOOM-style first-person shooter in a panel: four levels, five weapons, five enemies including a boss, metal music, keycards, secrets and an automap. All art and sound are generated in code.",
+  "description": "An original DOOM-style first-person shooter in a panel: seven levels, five weapons, five enemies including a boss, metal music, keycards, secrets and an automap. All art and sound are generated in code.",
   "main": "index.js",
   "settings": [
     { "key": "musicVolume", "label": "Music volume", "description": "0 to 100.", "type": "number", "default": 50, "min": 0, "max": 100 },

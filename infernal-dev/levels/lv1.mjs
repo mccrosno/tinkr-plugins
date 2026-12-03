@@ -1,8 +1,8 @@
 import { makeMap } from './lib.mjs'
 
-// 1 Foundry: hounds (a pack ambush), the chaingun, lava, two keys that open loops, a brute arena.
+// 4 Crucible (the 0.3 redraw of Foundry): hounds (a pack ambush), the chaingun, lava, two keys that open loops, a brute arena.
 export function foundry() {
-  const m = makeMap('Foundry', 60, 44, 'B')
+  const m = makeMap('Crucible', 60, 44, 'B')
 
   // 1. Loading dock (start).
   m.room(2, 18, 8, 24, 'M')
@@ -112,7 +112,7 @@ export function foundry() {
   ]
 
   return {
-    meta: { name: 'Foundry', music: 1, ambient: 0.38, floor: 'grate', ceil: 'panel', outdoorFloor: 'dirt', angle: 0, par: 360 },
+    meta: { name: 'Crucible', music: 1, ambient: 0.38, floor: 'grate', ceil: 'panel', outdoorFloor: 'dirt', angle: 0, par: 360 },
     rows: m.rows(),
     triggers,
     about: [

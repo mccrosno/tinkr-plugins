@@ -4,13 +4,13 @@ A first-person shooter in the style of DOOM, running in a [Tinkr](https://github
 
 ## What's in it
 
-- **Four levels**: Outpost, Foundry, Hell Gate and The Maw, which ends in a boss fight with its own music. Between levels there's an intermission screen with your kills, items, secrets, time and the par time. Your health, armor, ammo and weapons carry forward, but keycards don't. Dying restarts the level with what you had when you entered it, and at least 50 health.
+- **Seven levels**: the original Outpost, Foundry and Hell Gate; then Garrison, Crucible and Threshold, bigger redrawn takes on those three where the hounds, brutes, chaingun, rocket launcher, lava and traps come in; and The Maw, which ends in a boss fight with its own music. Between levels there's an intermission screen with your kills, items, secrets, time and the par time. Your health, armor, ammo and weapons carry forward, but keycards don't. Dying restarts the level with what you had when you entered it, and at least 50 health.
 - **A raycasting engine** with textured walls, floors and ceilings and an open red sky outdoors. Each room has its own light: ceiling lamps light the cells they can see, torches flicker, lava glows, and muzzle flashes and explosions brighten everything for a moment.
 - **Five original enemies.** **Cultists** shoot from range and miss more often far away. **Fiends** throw fireballs and claw you up close. **Hounds** are fast: they wind up, then lunge in a straight line, so a quick sidestep makes them miss. **Brutes** are slow and heavily armored, fire bolts of molten slag that splash, and stomp when you get close. **The Warden** is the boss: it throws fans of fireballs and slams the ground, and below half health it speeds up and summons hounds. Enemies find their way around walls and lava and through open doors. Gunfire wakes them through open space, but not through walls or closed doors.
 - **Fist, pistol, shotgun, chaingun and rocket launcher.** The chaingun spins up for a moment before it fires. Rockets explode with splash damage that doesn't go through walls, sets off barrels, and hurts you too if you're close. Firing an empty gun switches to the best weapon that still has ammo (never the launcher). Picking up ammo while you're on the fist switches you to that gun.
 - **Keycards and locked doors** in red, blue and yellow, **secret areas** behind walls, **explosive barrels** that set each other off, **armor**, **blood orbs** that take you up to 200 health (anything over 100 slowly drains away), and an **automap**.
 - **Designed fights**: ambushes, monster closets that open behind you, enemies that teleport in, arenas that lock until everything inside is dead, and **lava** that burns while you stand in it. A red mark at the edge of the view shows which way a hit came from.
-- **Retro sound effects** made with ZzFX, panned by where they come from, and **four original metal tracks** rendered in code, one of them for the boss.
+- **Retro sound effects** made with ZzFX, panned by where they come from, and **seven original metal tracks**: the three first songs played live by a small synth on the original maps, newer versions of them rendered in code on the redrawn maps, and a fourth rendered track for the boss.
 - **An Esc menu** for volume, mouse speed, difficulty, always run and view bob, plus restarting the level or starting a new game.
 
 ## Controls
@@ -57,10 +57,11 @@ Under Settings > Plugin settings > Infernal, or from the Esc menu (the two stay 
 | File | What |
 |---|---|
 | `index.js` | The game: engine, lighting, enemies, weapons, triggers, menu, screens and input. |
-| `levels.js` | The four maps, their triggers, and the parser that turns them into grids. |
+| `levels.js` | The seven maps, their triggers, and the parser that turns them into grids. Built by `../infernal-dev/levels/build.mjs`. |
 | `art.js` | Textures, sky, sprites, weapons, the status bar, the boss bar, pixel fonts and the logo. |
 | `audio.js` | Plays the sound effects and the music. |
-| `music.js` | The four music tracks and the code that renders them. |
+| `music.js` | The four rendered music tracks and the code that renders them. |
+| `classic.js` | The three original songs and the live synth that plays them. |
 | `sfx.js` | The design of each of the 52 sound effects, and the code that renders them. |
 | `zzfx.js` | The sample builder from ZzFX 1.4.0 (MIT license, Frank Force). |
 | `plugin.json` | The manifest and settings. |

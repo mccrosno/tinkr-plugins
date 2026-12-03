@@ -1,9 +1,9 @@
 import { makeMap } from './lib.mjs'
 
-// 2 Hell Gate: flesh and bone, brutes in numbers, the launcher, monster closets, enemies that
+// 5 Threshold (the 0.3 redraw of Hell Gate): flesh and bone, brutes in numbers, the launcher, monster closets, enemies that
 // teleport in behind you, and a two-wave arena at the Gate itself.
 export function hellGate() {
-  const m = makeMap('Hell Gate', 64, 48, 'R')
+  const m = makeMap('Threshold', 64, 48, 'R')
 
   // 1. Ruined gatehouse (start).
   m.room(2, 21, 9, 27, 'B')
@@ -138,7 +138,7 @@ export function hellGate() {
   ]
 
   return {
-    meta: { name: 'Hell Gate', music: 2, ambient: 0.32, floor: 'rock', ceil: 'rock', outdoorFloor: 'rock', angle: 0, par: 480 },
+    meta: { name: 'Threshold', music: 2, ambient: 0.32, floor: 'rock', ceil: 'rock', outdoorFloor: 'rock', angle: 0, par: 480 },
     rows: m.rows(),
     triggers,
     about: [

@@ -50,9 +50,15 @@ class Source extends Node_ {
   start(t = 0) { finite(t, 'start'); if (this.started !== null) throw new Error('InvalidStateError: start twice'); if (!this.buffer) throw new Error('no buffer'); this.started = t; this.ctx.sources.push(this) }
   stop(t = 0) { finite(t, 'stop'); if (this.started === null) throw new Error('InvalidStateError: stop before start'); this.stopped = t }
 }
+// For the classic (live) tracks: oscillators record when they start.
+class Osc extends Node_ {
+  constructor(ctx) { super(ctx); this.type = "sine"; this.frequency = new Param(440); this.detune = new Param(0); this.started = null }
+  start(t = 0) { finite(t, "osc start"); if (this.started !== null) throw new Error("InvalidStateError: start twice"); this.started = t; this.ctx.oscs.push(this) }
+  stop(t = 0) { finite(t, "osc stop"); if (this.started === null) throw new Error("InvalidStateError: stop before start") }
+}
 class Ctx {
   constructor() {
-    this.state = 'suspended'; this.sampleRate = 48000; this._t = 0; this.destination = new Node_(this); this.sources = []; this.buffers = 0
+    this.state = 'suspended'; this.sampleRate = 48000; this._t = 0; this.destination = new Node_(this); this.sources = []; this.oscs = []; this.buffers = 0
     Ctx.last = this
   }
   get currentTime() { return this._t }
@@ -61,6 +67,10 @@ class Ctx {
   createStereoPanner() { const n = new Node_(this); n.pan = new Param(0); return n }
   createBuffer(ch, len, sr) { this.buffers++; return new Buffer_(ch, len, sr) }
   createBufferSource() { return new Source(this) }
+  createOscillator() { return new Osc(this) }
+  createBiquadFilter() { const n = new Node_(this); n.type = "lowpass"; n.frequency = new Param(350); n.Q = new Param(1); n.gain = new Param(0); return n }
+  createWaveShaper() { const n = new Node_(this); n.curve = null; n.oversample = "none"; return n }
+  createDelay() { const n = new Node_(this); n.delayTime = new Param(0); return n }
   resume() { if (this.state === 'closed') return Promise.reject(new Error('closed')); this.state = 'running'; return Promise.resolve() }
   suspend() { if (this.state === 'closed') return Promise.reject(new Error('closed')); this.state = 'suspended'; return Promise.resolve() }
   close() { this.state = 'closed'; return Promise.resolve() }
@@ -79,7 +89,7 @@ let lastBeat = performance.now(), worstGap = 0, beating = true
 })()
 
 console.log('exports')
-ok(Array.isArray(SONG_DATA) && SONG_DATA.length === 4, 'SONG_DATA has 4 tracks: ' + SONG_DATA.map((s) => s.name).join(', '))
+ok(Array.isArray(SONG_DATA) && SONG_DATA.length === 7, 'SONG_DATA has 7 tracks: ' + SONG_DATA.map((s) => s.name).join(', '))
 ok(SFX_RATE === 44100, 'SFX_RATE')
 const audio = createAudio()
 for (const k of ['unlock', 'play', 'setSfxVolume', 'setMusicVolume', 'playMusic', 'prepareMusic', 'stopMusic', 'suspend', 'resume', 'dispose', '_sounds'])
@@ -182,6 +192,47 @@ ok(audio.track === -1 && audio._music().playing === -1, 'stopped')
 ok(sPlaying.every((s) => s.stopped !== null), 'its source stops after a fade')
 audio.playMusic(3)
 ok(audio._music().playing === 3, 'cached track 3 plays at once')
+
+console.log('classic tracks')
+// The mock clock only moves when told to; move it in steps the way a real one would.
+async function run(secs) { for (let t = 0; t < secs; t += 0.04) { ac.advance(0.04); await sleep(42) } }
+ok(SONG_DATA.slice(4).every((t) => t.classic) && SONG_DATA.slice(0, 4).every((t) => !t.classic), 'tracks 4..6 are the classic ones')
+const sRendered = ac.sources.filter((s) => s.stopped === null && s.loop)
+let nOsc = ac.oscs.length
+audio.playMusic(4)
+ok(audio._music().playing === 4, 'classic track 4 plays at once')
+ok(ac.oscs.length > nOsc, 'it schedules notes')
+ok(sRendered.length > 0 && sRendered.every((s) => s.stopped !== null), 'the rendered track fades out')
+ok(audio._music().rendering === -1 && !audio._music().queue.includes(4), 'nothing is rendered for it')
+nOsc = ac.oscs.length
+await run(1)
+ok(ac.oscs.length > nOsc, 'it keeps scheduling as time passes')
+audio.prepareMusic(5)
+ok(!audio._music().queue.includes(5) && audio._music().rendering !== 5, 'prepareMusic ignores classic tracks')
+audio.suspend()
+nOsc = ac.oscs.length
+await run(1)
+ok(ac.oscs.length === nOsc, 'no notes while suspended')
+audio.resume()
+await run(1)
+ok(ac.oscs.length > nOsc && audio._music().playing === 4, 'carries on after resume')
+audio.setMusicVolume(0)
+await sleep(60); nOsc = ac.oscs.length
+await run(1)
+ok(ac.oscs.length === nOsc, 'volume 0 makes no notes')
+audio.setMusicVolume(40)
+audio.playMusic(5)
+ok(audio._music().playing === 5, 'switches between classic tracks at once')
+audio.playMusic(3)
+ok(audio._music().playing === 3, 'back to a cached rendered track')
+nOsc = ac.oscs.length
+await run(1)
+ok(ac.oscs.length === nOsc, 'the classic track stopped')
+audio.playMusic(6)
+audio.stopMusic()
+nOsc = ac.oscs.length
+await run(1)
+ok(audio._music().playing === -1 && ac.oscs.length === nOsc, 'stopMusic stops a classic track')
 
 console.log('dispose during a render')
 audio.prepareMusic(0)

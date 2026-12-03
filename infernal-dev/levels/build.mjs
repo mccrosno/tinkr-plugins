@@ -5,12 +5,15 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { tallyEpisode, describe } from './tally.mjs'
+import { classics } from './classic.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const install = process.argv.includes('--install')
 const out = install ? join(here, '..', '..', 'infernal', 'levels.js') : join(here, 'levels.out.js')
 
-const levels = []
+// 0.2's three maps (classic.mjs) open the episode; the 0.3 maps follow, the first three
+// being redraws of them under new names.
+const levels = classics()
 for (const [file, fn] of [['lv0.mjs', 'outpost'], ['lv1.mjs', 'foundry'], ['lv2.mjs', 'hellGate'], ['lv3.mjs', 'maw']]) {
   if (!existsSync(join(here, file))) { console.warn('skipping', file); continue }
   levels.push((await import('./' + file))[fn]())
@@ -19,7 +22,7 @@ const defs = levels.map((l) => ({ ...l.meta, rows: l.rows, triggers: l.triggers 
 const plain = tallyEpisode(defs, false)
 const secret = tallyEpisode(defs, true)
 
-const HEADER = `// The four maps of Infernal, and the parser that turns one into grids the game can use.
+const HEADER = `// The seven maps of Infernal, and the parser that turns one into grids the game can use.
 //
 // Legend
 //   Walls:  # stone   B brick   M metal   T tech panel   R hell rock   W wood   K flesh   N bone
@@ -94,7 +97,9 @@ levels.forEach((l, i) => {
   body += '  {\n'
   body += `    name: ${q(mt.name)},\n    music: ${mt.music},\n    ambient: ${mt.ambient},\n`
   body += `    floor: ${q(mt.floor)},\n    ceil: ${q(mt.ceil)},\n    outdoorFloor: ${q(mt.outdoorFloor)},\n`
-  body += `    angle: ${mt.angle},\n    par: ${mt.par},\n    rows: [\n`
+  body += `    angle: ${mt.angle},\n`
+  if (typeof mt.par === 'number') body += `    par: ${mt.par},\n` // 0.2's maps have none
+  body += '    rows: [\n'
   for (const r of l.rows) body += `      ${q(r)},\n`
   body += '    ],\n    triggers: [\n'
   for (const tr of l.triggers) body += trigger(tr) + '\n'

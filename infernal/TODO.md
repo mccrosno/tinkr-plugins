@@ -2,7 +2,7 @@
 
 This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 
-> **Superseded by 0.3.0 (2026-12-02).** Version 0.3 was built from [`SPEC-v3.md`](SPEC-v3.md): a fourth level with a boss, two more weapons and three more enemies, triggers and lava, 52 sound effects and four music tracks rendered by `music.js`. Its tests live in [`../infernal-dev`](../infernal-dev/). They pass in Node or Bun, but 0.3 hasn't been checked by hand in the real panel yet. The rest of this file is the 0.2 plan, kept for reference.
+> **Superseded by 0.3.0 (2026-12-02).** Version 0.3 was built from [`SPEC-v3.md`](SPEC-v3.md): a fourth level with a boss, two more weapons and three more enemies, triggers and lava, 52 sound effects and four music tracks rendered by `music.js`. 0.3 had redrawn the three 0.2 maps and rewritten their songs; when it was merged, 0.2's maps and songs were kept as they were and open the episode, and the 0.3 versions follow them as Garrison, Crucible and Threshold with the rendered tracks (`classic.js` plays the 0.2 songs). Its tests live in [`../infernal-dev`](../infernal-dev/). They pass in Node or Bun, but 0.3 hasn't been checked by hand in the real panel yet. The rest of this file is the 0.2 plan, kept for reference.
 
 ## Status of 0.2 (2026-12-01)
 
