@@ -143,6 +143,21 @@ export const CSS = `
 @media (prefers-reduced-motion: reduce) { .fd-lane-bar { animation: none !important; } }
 .fd-key-agent { background: var(--fd-s5); }
 
+/* Plan usage: one row per limit, with a tick for how much of its window has gone by. */
+.fd-limits { display: flex; flex-direction: column; gap: 7px; }
+.fd-limit { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fd-limit-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.fd-limit-name { flex: none; font-weight: 600; white-space: nowrap; }
+.fd-limit-when { min-width: 0; flex: 1; font-size: 11px; color: var(--tk-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-limit-val { flex: none; font-weight: 600; }
+.fd-limit-meter { position: relative; height: 7px; margin-top: 0; }
+.fd-pace { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--tk-text); opacity: .55; }
+.fd-limit-expired .fd-limit-name, .fd-limit-expired .fd-limit-val { color: var(--tk-text-muted); }
+.fd-subhead { margin-top: 4px; font-size: 11px; color: var(--tk-text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.fd-note { font-size: 11px; color: var(--tk-text-muted); overflow-wrap: anywhere; }
+.fd-plan-error { font-size: 11px; color: var(--fd-danger); overflow-wrap: anywhere; }
+.fd-win-name { font-weight: 600; white-space: nowrap; }
+
 /* Recent turns */
 .fd-turns { display: flex; flex-direction: column; gap: 2px; }
 .fd-turn {
@@ -177,20 +192,100 @@ export const CSS = `
   .fd-bar-row { grid-template-columns: minmax(50px, 40%) 1fr auto; }
 }
 
-/* ---- Telemetry strip above the message box ---- */
+/* ---- Telemetry strip above the message box ----
+   A pill sized to its content and centered over the message box. Three groups (status,
+   gauges, counters) split by hairlines; when the chat is narrow the status takes a row of
+   its own and the gauges and counters share the second. */
+.fd-strip-wrap {
+  display: flex; justify-content: center; box-sizing: border-box; padding: 0 12px 6px;
+}
+.fd-strip [hidden] { display: none !important; }
 .fd-strip {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; box-sizing: border-box;
-  width: calc(100% - 24px); max-width: 760px; margin: 0 auto 6px; padding: 3px 10px;
+  --fd-glow: transparent;
+  display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; row-gap: 1px;
+  min-width: 0; max-width: min(100%, 760px); box-sizing: border-box; padding: 2px 4px;
   border: 1px solid var(--tk-border); border-radius: 999px; background: var(--tk-surface);
-  font: 11px/1.5 var(--tk-font-mono); color: var(--tk-text-muted); cursor: pointer; user-select: none;
+  font: 11px/18px var(--tk-font); color: var(--tk-text-muted); cursor: pointer; user-select: none;
+  transition: border-color .3s, box-shadow .3s;
+}
+/* While the width slides (an animation from index.js), the contents are already at their new size:
+   keep them on one row, unsquashed, and clip what's past the edge until the pill catches up. */
+.fd-strip.fd-strip-resizing { overflow: hidden; flex-wrap: nowrap; }
+.fd-strip-resizing > .fd-strip-group { flex-shrink: 0; }
+/* The outline takes on the color of what Claude is doing. */
+.fd-strip[data-kind="thinking"] { --fd-glow: var(--fd-s1); }
+.fd-strip[data-kind="replying"] { --fd-glow: var(--fd-s2); }
+.fd-strip[data-kind="tool"] { --fd-glow: var(--fd-s3); }
+.fd-strip[data-kind="waiting"] { --fd-glow: var(--fd-warn); }
+.fd-strip:not([data-kind="idle"]) {
+  border-color: color-mix(in srgb, var(--fd-glow) 45%, var(--tk-border));
+  box-shadow: 0 0 12px -5px var(--fd-glow);
 }
 .fd-strip:hover { border-color: var(--tk-accent); }
 .fd-strip:focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 1px; }
-.fd-strip-item { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.fd-strip-item b { color: var(--tk-text); font-weight: 600; }
-.fd-strip-meter { width: 56px; height: 5px; border-radius: 3px; background: var(--fd-idle); overflow: hidden; }
-.fd-strip-meter > div { height: 100%; background: var(--fd-ok); }
-.fd-strip-meter[data-level="warn"] > div { background: var(--fd-warn); }
-.fd-strip-meter[data-level="danger"] > div { background: var(--fd-danger); }
-.fd-strip-title { color: var(--tk-accent); font-weight: 700; letter-spacing: .06em; }
+
+.fd-strip-group { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 9px; min-width: 0; }
+.fd-strip-group + .fd-strip-group::before {
+  content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px; background: var(--tk-border);
+}
+.fd-strip-item { display: flex; align-items: center; gap: 4px; white-space: nowrap; min-width: 0; }
+.fd-strip b { color: var(--tk-text); font: 600 11px/18px var(--tk-font-mono); font-variant-numeric: tabular-nums; }
+.fd-strip b[data-level="warn"] { color: var(--fd-warn); }
+.fd-strip b[data-level="danger"] { color: var(--fd-danger); }
+.fd-strip-sub { font: 10px/18px var(--tk-font-mono); }
+.fd-strip-icon { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+
+/* Status light, with a halo that ripples out while Claude is working. */
+.fd-strip-orb { position: relative; flex: none; width: 8px; height: 8px; margin: 0 2px; border-radius: 50%; background: var(--fd-idle); }
+.fd-strip-orb[data-kind="thinking"] { background: var(--fd-s1); }
+.fd-strip-orb[data-kind="replying"] { background: var(--fd-s2); }
+.fd-strip-orb[data-kind="tool"] { background: var(--fd-s3); }
+.fd-strip-orb[data-kind="waiting"] { background: var(--fd-warn); }
+.fd-strip-orb:not([data-kind="idle"])::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit;
+  animation: fd-ping 1.6s ease-out infinite;
+}
+/* At most 16px across, so it stays inside the pill's 18px row instead of crossing the outline. */
+@keyframes fd-ping { from { transform: scale(1); opacity: .7; } to { transform: scale(2); opacity: 0; } }
+.fd-strip.fd-no-motion .fd-strip-orb::after { animation: none; display: none; }
+@media (prefers-reduced-motion: reduce) { .fd-strip-orb::after { animation: none !important; display: none; } }
+/* The status is only as wide as its text, so the pill grows and shrinks a little as the
+   state changes; a fixed width left too much empty space around short states like "Idle".
+   The numbers keep small minimum widths, so a digit coming or going doesn't move them. */
+.fd-strip-label { color: var(--tk-text); max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
+.fd-strip-time { font: 10px/18px var(--tk-font-mono); font-variant-numeric: tabular-nums; }
+.fd-strip-time:empty { display: none; }
+.fd-strip-ctx b { min-width: 4ch; }
+.fd-strip-ctxtok { min-width: 4ch; }
+.fd-strip-plan b { min-width: 3.5ch; }
+.fd-strip-cost b { min-width: 5ch; text-align: right; }
+.fd-strip-out b, .fd-strip-tools b { min-width: 3ch; }
+
+/* Ring gauges. The tick on a plan ring is how much of its window has gone by. */
+.fd-ring { flex: none; width: 16px; height: 16px; overflow: visible; }
+.fd-ring circle { fill: none; stroke-width: 2.6; }
+.fd-ring-track { stroke: var(--fd-idle); }
+.fd-ring-val { stroke: var(--fd-ok); stroke-linecap: round; transition: stroke-dasharray .4s, stroke .3s; }
+.fd-ring[data-level="warn"] .fd-ring-val { stroke: var(--fd-warn); }
+.fd-ring[data-level="danger"] .fd-ring-val { stroke: var(--fd-danger); }
+.fd-ring .fd-ring-tick { stroke: var(--tk-text); stroke-width: 1.4; stroke-linecap: round; }
+.fd-strip.fd-no-motion .fd-ring-val { transition: none; }
+
+.fd-strip-err { color: var(--fd-danger); font: 600 10px/18px var(--tk-font-mono); }
+.fd-strip-agents[data-running] { color: var(--fd-s5); }
+.fd-strip-agents[data-running] b { color: var(--fd-s5); }
+
+/* When one row doesn't fit, index.js measures and adds these classes in turn. */
+/* Stacked: the status gets the top row to itself, centered, and only as wide as its text
+   (its fixed widths keep the one-row pill steady, but here they would push "Idle" off
+   center). The hairline that would start the second row goes. */
+.fd-strip.fd-strip-stacked { border-radius: 12px; padding: 3px 4px; row-gap: 2px; }
+.fd-strip-stacked .fd-strip-status { flex-basis: 100%; }
+.fd-strip-stacked .fd-strip-status + .fd-strip-group::before { display: none; }
+.fd-strip-stacked .fd-strip-label { max-width: 180px; }
+/* Tight: no token count or output counter, and less spacing, to keep two rows. */
+.fd-strip-tight .fd-strip-ctxtok, .fd-strip-tight .fd-strip-out { display: none; }
+.fd-strip-tight .fd-strip-group { gap: 7px; padding: 0 6px; }
+/* Split: the counters fall to a third row, so the hairline before them would start it. */
+.fd-strip-split .fd-strip-group + .fd-strip-group::before { display: none; }
 `

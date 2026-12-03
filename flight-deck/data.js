@@ -141,7 +141,91 @@ export function summarize(raw, opts = {}) {
   }
 }
 
+/**
+ * Subscription usage, from one usage.mjs snapshot.
+ * Plan limits keep the reading's percentages; a limit whose window has reset since the
+ * reading is marked `expired`, because its usage since then is unknown.
+ */
+export function summarizeUsage(raw) {
+  const now = Date.now()
+  const plan = raw.plan
+  const limits = (plan?.limits ?? []).map((l) => {
+    const span = l.group === 'session' || l.kind === 'session' ? 5 * 3_600_000 : 7 * 24 * 3_600_000
+    const label =
+      l.kind === 'session' ? 'Session (5 h)' : l.model || l.surface ? `Weekly · ${l.model || l.surface}` : 'Weekly'
+    const expired = !!l.resetsAt && l.resetsAt <= now
+    const through = (t) => (l.resetsAt ? Math.min(1, Math.max(0, 1 - (l.resetsAt - t) / span)) : null)
+    // Usage at the reading, spread over the part of the window that had gone by then.
+    const atReading = plan?.fetchedAt ? through(plan.fetchedAt) : null
+    return {
+      ...l,
+      label,
+      expired,
+      // How far through its window we are now, for the pace tick on the bar.
+      elapsed: expired ? null : through(now),
+      projected: !expired && atReading >= 0.1 ? l.pct / atReading : null,
+    }
+  })
+
+  const windowOf = (w) => {
+    const models = w.models
+      .map((m) => ({ model: m.model, name: prettyModel(m.model) + (m.fast ? ' (fast)' : ''), n: m.n, out: m.out, cost: costOf(m) }))
+      .sort((a, b) => b.cost - a.cost)
+    return {
+      start: w.start,
+      end: w.end,
+      source: w.source,
+      requests: w.requests,
+      sessions: w.sessions,
+      output: models.reduce((a, m) => a + m.out, 0),
+      cost: models.reduce((a, m) => a + m.cost, 0),
+      models,
+    }
+  }
+
+  const current = limits.filter((l) => !l.expired)
+  const session = limits.find((l) => l.kind === 'session') ?? null
+  const weekly = limits.find((l) => l.kind === 'weekly_all') ?? limits.find((l) => l.group === 'weekly' && !l.model) ?? null
+  return {
+    fetchedAt: plan?.fetchedAt ?? null,
+    hasPlan: !!plan && plan.limitsAvailable !== false,
+    planName: plan?.name ?? null,
+    fromTurn: !!plan?.fromTurn,
+    // Signed in with an API key or a cloud provider: no plan limits exist.
+    noLimits: plan?.limitsAvailable === false,
+    limits,
+    session,
+    weekly,
+    // The fullest limit that's still current: what the tile and the strip lead with.
+    top: current.reduce((a, l) => (!a || l.pct > a.pct ? l : a), null),
+    extra: plan?.extra ?? null,
+    windows: { session: windowOf(raw.windows.session), day: windowOf(raw.windows.day), week: windowOf(raw.windows.week) },
+  }
+}
+
 // ---- Formatting ----
+
+/** A time of day, with the weekday when it isn't today. */
+export function fmtWhen(t) {
+  const d = new Date(t)
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
+}
+
+export function fmtMoney(amount, currency = 'USD') {
+  if (amount == null || !isFinite(amount)) return '–'
+  try {
+    return amount.toLocaleString([], { style: 'currency', currency })
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`
+  }
+}
+
+/** A plan percentage (0–100), with a decimal under 10. */
+export function fmtPlanPct(p) {
+  if (p == null || !isFinite(p)) return '–'
+  return `${p < 10 && p % 1 ? p.toFixed(1) : Math.round(p)}%`
+}
 
 export function fmtTok(n) {
   if (n == null || !isFinite(n)) return '–'

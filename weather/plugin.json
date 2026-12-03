@@ -1,0 +1,15 @@
+{
+  "name": "weather",
+  "displayName": "Weather",
+  "version": "0.1.0",
+  "description": "A panel with the weather where you are: current conditions, the next 24 hours and a 7-day forecast from Open-Meteo (free, no API key). Finds you through Windows location services (read with PowerShell), otherwise approximately from your IP address, or uses a place you set.",
+  "main": "index.js",
+  "permissions": ["run:powershell"],
+  "settings": [
+    { "key": "location", "label": "Location", "description": "Leave empty to use your current location. Or type a place, such as \"Starkville, MS\" or \"London, UK\".", "type": "text", "default": "", "placeholder": "Current location" },
+    { "key": "useWindowsLocation", "label": "Use Windows location services", "description": "Asks Windows for your position through PowerShell. Turn off to use the approximate location from your IP address instead.", "type": "boolean", "default": true },
+    { "key": "units", "label": "Units", "type": "select", "default": "imperial",
+      "options": [{ "value": "imperial", "label": "Fahrenheit, mph, inches" }, { "value": "metric", "label": "Celsius, km/h, mm" }] },
+    { "key": "refreshMinutes", "label": "Refresh every (minutes)", "description": "Only while the panel is on screen.", "type": "number", "default": 30, "min": 5, "max": 240 }
+  ]
+}
