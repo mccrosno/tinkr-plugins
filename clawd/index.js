@@ -5,8 +5,9 @@ import { drawBarrier, drawClawd, drawDoor, drawGlow, drawPortal, HURT_SECONDS, M
 import {
   canChute, covers, diveFrom, diveThrough, glowPath, DOOR_SECONDS, doorFrame, FLING_WINDOW, floorOf, holdArea, jumpTo, ledgeInTheWay, neighbours, reachable, route, stacked, stepBody, throughWalls, thrownAs, throwSpeed, wayDown, waysFrom,
 } from './world.js'
-import { drawEgg, paneEgg, paneEggDue, themeEgg, themeEggDue } from './eggs.js'
-import { drawOutfit, madeEggs } from './madeEggs.js'
+import { EGG_GROUPS, drawEgg, eggVariant, paneEgg, paneEggDue, themeEggDue } from './eggs.js'
+import { handEggs } from './handEggs.js'
+import { drawOutfit, madeEggs, ownerOf } from './madeEggs.js'
 import { climbPoint, GEAR, gearChoices, pickGear } from './gear.js'
 import { PASTIMES, pickCanopy, pickPastime } from './pastimes.js'
 import { sceneryLedges } from './scenery.js'
@@ -291,6 +292,16 @@ export function activate(api) {
     .clawd-showcase { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; padding: 0 12px 12px; color: var(--tk-text); }
     .clawd-showcase h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 600; }
     .clawd-showcase .clawd-wardrobe { height: auto; overflow: visible; padding: 0; }
+    .clawd-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; }
+    .clawd-tabs [aria-selected="true"] { border-color: var(--tk-accent); color: var(--tk-accent); }
+    .clawd-egg-groups { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 20px; }
+    .clawd-egg-group { max-width: 100%; }
+    .clawd-showcase .clawd-egg-group .clawd-wardrobe { display: flex; flex-wrap: wrap; }
+    .clawd-egg-group .clawd-card { box-sizing: border-box; width: 208px; max-width: 100%; }
+    .clawd-secret { position: relative; }
+    .clawd-reveal { position: absolute; inset: 0; width: 100%; border: 0; border-radius: inherit; cursor: pointer;
+      background: var(--tk-surface-2); color: var(--tk-text); font: inherit; }
+    .clawd-reveal:hover { color: var(--tk-accent); }
   `)
 
   // ---- Looking around ----
@@ -516,9 +527,28 @@ export function activate(api) {
 
   /** The most important thing going on wins. */
   /** The easter egg showing now, looked at once a second: an id from eggs.js, or an
-   * outfit Claude designed (madeEggs.js). */
+   * outfit saved with another plugin, hand-made (handEggs.js) or designed (madeEggs.js). */
   let egg = null
+  /** Ids of the eggs that have played at least once, kept between sessions. */
+  const discovered = new Set(api.settings.get('discoveredEggs', []))
   const designed = madeEggs(api)
+  const hand = handEggs(api)
+  hand.load()
+  api.plugins.onDidChange(() => hand.load())
+  /** Which panel each designed outfit that's been picked belongs to. */
+  const outfitPanel = new WeakMap()
+  /** What a designed outfit is called in `discovered`. */
+  const outfitKey = (panel, outfit) => `${panel}:${outfit.name}`
+  /** Drop what's noted about designed outfits of plugins that are no longer installed. */
+  function forgetDeleted() {
+    const plugins = api.plugins.list()
+    const panels = api.settings.get('outfitPanels', [])
+    const kept = panels.filter((panel) => ownerOf(panel, plugins))
+    if (kept.length < panels.length) api.settings.set('outfitPanels', kept)
+    const gone = [...discovered].filter((key) => key.includes(':') && !ownerOf(key.split(':')[0], plugins))
+    for (const key of gone) discovered.delete(key)
+    if (gone.length) api.settings.set('discoveredEggs', [...discovered])
+  }
   let eggPane = null
   let arrived = 0
   let eggChecked = 0
@@ -530,21 +560,27 @@ export function activate(api) {
     if (!api.settings.get('eggs') || trip || errand || !body || body.on === null) return
     if (homePane !== eggPane) [eggPane, arrived] = [homePane, now]
     const panel = homePane?.dataset?.tkPanel
-    // Only these two need the words on screen.
-    const reads = panel === 'weather.panel' || panel === 'flight-deck.deck'
-    let here = paneEgg(panel, reads ? overlay.textRects(homePane).map((box) => box.text) : [])
+    // A plugin's own hand-made eggs come first; some depend on the words on screen.
+    const own = hand.has(panel)
+    const lines = own && hand.reads(panel) ? overlay.textRects(homePane).map((box) => box.text) : []
+    let here = own ? (hand.forPanel(panel, lines) ?? 'tourist') : paneEgg(panel)
     // Another plugin's panel with nothing hand-made: an outfit Claude designed, once
     // there is one (asking for it starts the design). Tourist until then.
     // Which of the panel's outfits: a different pick for each Claw'd and each visit.
-    if (here === 'tourist' && !reads) here = designed.egg(panel, arrived * 7 + current.index) ?? here
+    if (here === 'tourist' && !own && hand.ready()) {
+      const outfit = designed.egg(panel, arrived * 7 + current.index)
+      if (outfit) {
+        outfitPanel.set(outfit, panel)
+        here = outfit
+        // The wardrobe can't list a plugin's panels, so note the ones with outfits.
+        const known = api.settings.get('outfitPanels', [])
+        if (!known.includes(panel)) api.settings.set('outfitPanels', [...known, panel])
+      }
+    }
+    // A built-in panel has three of its own: a different pick for each visit.
+    if (typeof here === 'string') here = eggVariant(here, arrived * 7 + current.index)
     if (here) egg = paneEggDue(now - arrived) ? here : null
-    else if (themeEggDue(now)) egg = themeEgg(api.themes.current())
-  }
-
-  /** Is Claw'd standing in a pane belonging to the Infernal game? */
-  function inInfernal() {
-    // A pane's id is its card element, which says which panel is in front.
-    return !trip && !!body && body.on !== null && !!homePane?.dataset?.tkPanel?.startsWith('infernal.')
+    else if (themeEggDue(now)) egg = hand.forTheme(api.themes.current())
   }
 
   /** Does the "Come when you type" setting call this Claw'd to the message box? */
@@ -577,8 +613,6 @@ export function activate(api) {
     if (now < typingUntil && comesWhenCalled()) return 'listening'
     if (now - lastBusy > api.settings.get('sleepAfter')) return 'sleeping'
     // Eggs only fill quiet moments: never over work, typing or a question for you.
-    // The Infernal pane's easter egg: a hunt now and then in quiet moments, like any other.
-    if (api.settings.get('eggs') && inInfernal() && paneEggDue(now - arrived)) return 'hunting'
     if (egg && body?.on !== null) return 'egg'
     return 'idle'
   }
@@ -725,8 +759,8 @@ export function activate(api) {
       })
       api.agent.registerTool({
         name: 'show_wardrobe',
-        description: "Open Claw'd's wardrobe: a viewer showing, animated, every outfit of the user's pet Claw'd, each climbing gear, each pastime and each way of floating down. Use it when the user asks to see Claw'd's outfits, tricks or gear.",
-        input: { section: { type: 'string', enum: ['outfits', 'gear', 'pastimes', 'down'], description: 'Which part to scroll to', optional: true } },
+        description: "Open Claw'd's wardrobe: a viewer showing, animated, every outfit of the user's pet Claw'd, each climbing gear, each pastime and each way of floating down, plus a tab of easter eggs. Use it when the user asks to see Claw'd's outfits, tricks, gear or easter eggs.",
+        input: { section: { type: 'string', enum: ['outfits', 'gear', 'pastimes', 'down', 'eggs'], description: 'Which part to scroll to, or the easter eggs tab', optional: true } },
         run: ({ section }) => {
           showWardrobe(section)
           return { ok: true, message: "Opened Claw'd's wardrobe." }
@@ -1347,13 +1381,23 @@ export function activate(api) {
     const doorway = door && { ...door, x: trip.divider, floor: trip.floor, side: trip.side, unit: u }
     if (doorway) drawDoor(ctx, { ...doorway, layer: 'back' })
 
-    // Hunting, Claw'd faces the roomier side, so the imp turns up inside the pane.
-    const arena = (mood === 'hunting' || mood === 'egg') && panes.find((p) => p.id === homePane)
+    // With an egg, Claw'd faces the roomier side, so its props turn up inside the pane.
+    const arena = mood === 'egg' && panes.find((p) => p.id === homePane)
     if (arena) dir = body.x < arena.x + arena.width / 2 ? 1 : -1
 
     // A pastime under way (pastimes.js) poses the arms, lifts the body and adds props.
     const fun = pastime?.ready && mood === 'idle' ? PASTIMES[pastime.name] : null
     const f = fun && { t: (now - pastime.since) * (still ? 0.25 : 1), still, role: Math.max(0, pastime.with?.indexOf(current) ?? 0) }
+    // An egg that's really on screen counts as discovered. (Its props are put away while
+    // parachuting or climbing.)
+    const playing =
+      mood !== 'egg' || !egg ? null
+      : typeof egg === 'string' ? egg
+      : (egg.id ?? outfitKey(outfitPanel.get(egg), egg))
+    if (playing && !chute && climbPose !== 'climbing' && !discovered.has(playing)) {
+      discovered.add(playing)
+      api.settings.set('discoveredEggs', [...discovered])
+    }
     drawClawd(ctx, {
       x: body.x + sway,
       floor: body.y,
@@ -1401,6 +1445,8 @@ export function activate(api) {
    * The wardrobe: everything Claw'd can wear and get up to, side by side. The outfits,
    * each climbing gear (live, then stopped at four moments of a climb), each pastime, and
    * each thing to float down on. `start` scrolls to a part: outfits, gear, pastimes, down.
+   * A second tab (`eggs`) holds the easter eggs by panel: the ones that have played are
+   * shown, and the rest are covered until clicked.
    */
   function showWardrobe(start) {
     api.ui.showViewer({
@@ -1410,13 +1456,44 @@ export function activate(api) {
         root.className = 'clawd-showcase'
         const ratio = window.devicePixelRatio || 1
         const cards = []
+
+        // ---- Two tabs. The covered easter eggs start covered every time it's opened. ----
+        const tabs = document.createElement('div')
+        tabs.className = 'clawd-tabs'
+        tabs.setAttribute('role', 'tablist')
+        root.append(tabs)
+        const pages = []
+        const showPage = (chosen) => {
+          for (const { tab, page } of pages) {
+            page.hidden = page !== chosen
+            tab.setAttribute('aria-selected', String(page === chosen))
+          }
+        }
+        const addPage = (title) => {
+          const tab = document.createElement('button')
+          tab.type = 'button'
+          tab.className = 'tk-button'
+          tab.setAttribute('role', 'tab')
+          tab.textContent = title
+          const page = document.createElement('div')
+          page.setAttribute('role', 'tabpanel')
+          tab.addEventListener('click', () => showPage(page))
+          tabs.append(tab)
+          root.append(page)
+          pages.push({ tab, page })
+          return page
+        }
+        const wardrobePage = addPage('Wardrobe')
+        const eggPage = addPage('Easter eggs')
+        showPage(start === 'eggs' ? eggPage : wardrobePage)
+
         const section = (title, key) => {
           const h = document.createElement('h3')
           h.textContent = title
           h.dataset.section = key
           const grid = document.createElement('div')
           grid.className = 'clawd-wardrobe'
-          root.append(h, grid)
+          wardrobePage.append(h, grid)
           return grid
         }
         const card = (grid, label, width, height, draw, wide) => {
@@ -1430,7 +1507,8 @@ export function activate(api) {
           caption.textContent = label
           fig.append(canvas, caption)
           grid.append(fig)
-          cards.push({ ctx: canvas.getContext('2d'), width, height, draw })
+          cards.push({ ctx: canvas.getContext('2d'), width, height, draw, page: grid.closest('[role="tabpanel"]') })
+          return { fig, caption }
         }
         const ink = getComputedStyle(el).color
         const U = 3
@@ -1439,10 +1517,9 @@ export function activate(api) {
           ctx.fillRect(x, y, w, 3)
         }
 
-        // ---- Outfits: one for each mood (the Infernal one is a secret) ----
+        // ---- Outfits: one for each mood ----
         const outfits = section('Outfits', 'outfits')
         for (const [name, label] of Object.entries(MOODS)) {
-          if (name === 'hunting') continue
           card(outfits, label, 156, 104, (ctx, s, still) => {
             // Delegating has helpers behind it, so it stands further right.
             drawClawd(ctx, { x: name === 'delegating' ? 108 : 72, floor: 100, unit: 4, mood: name, t: s, dir: 1, walking: false, petted: false, still })
@@ -1551,14 +1628,94 @@ export function activate(api) {
           })
         }
 
+        // ---- Easter eggs, by panel. Undiscovered ones aren't drawn or named until their
+        // card is clicked; that's only a peek, and doesn't mark them discovered. ----
+        let number = 0
+        const groups = document.createElement('div')
+        groups.className = 'clawd-egg-groups'
+        eggPage.append(groups)
+        /** One panel's eggs: `items` are { key (as in `discovered`), label, extra }. */
+        const addGroup = (title, items) => {
+          const found = items.filter(({ key }) => discovered.has(key)).length
+          const heading = document.createElement('h3')
+          heading.textContent = `${title} (${found} of ${items.length} discovered)`
+          const grid = document.createElement('div')
+          grid.className = 'clawd-wardrobe'
+          const box = document.createElement('div')
+          box.className = 'clawd-egg-group'
+          box.append(heading, grid)
+          groups.append(box)
+          for (const { key, label, extra } of items) {
+            let revealed = discovered.has(key)
+            let since = null
+            const { fig, caption } = card(grid, revealed ? label : '???', 190, 146, (ctx, s, still) => {
+              if (!revealed) return
+              since ??= s
+              // From the start each time round, as long as a real visit's egg stays on.
+              const t = (s - since) % 14
+              ground(ctx, 0, 130, 190)
+              drawClawd(ctx, { x: 76, floor: 130, unit: U, mood: 'egg', t, dir: 1, walking: false, petted: false, still, extra })
+            })
+            number++
+            if (revealed) continue
+            fig.classList.add('clawd-secret')
+            const cover = document.createElement('button')
+            cover.type = 'button'
+            cover.className = 'clawd-reveal'
+            cover.textContent = 'Click to reveal'
+            cover.setAttribute('aria-label', `Reveal easter egg ${number}`)
+            cover.addEventListener('click', () => {
+              revealed = true
+              caption.textContent = label
+              cover.remove()
+            })
+            fig.append(cover)
+          }
+        }
+        // A plugin that's been deleted takes its eggs with it, as they're saved in its
+        // folder. Forget the notes kept here about its designed outfits too.
+        forgetDeleted()
+        for (const group of EGG_GROUPS) {
+          addGroup(group.panel, group.eggs.map(({ id, name }) => ({ key: id, label: name, extra: (kit) => drawEgg(id, kit) })))
+        }
+
+        // Then other plugins' own eggs, read from where they're saved: the hand-made ones,
+        // then the outfits Claude designed. Looking never starts a design.
+        let closed = false
+        const plugins = api.plugins.list().filter((p) => !p.builtIn)
+        hand.load().then(async () => {
+          const panels = new Set([...plugins.map((p) => `${p.name}.panel`), ...api.settings.get('outfitPanels', [])])
+          const designable = [...panels].filter((panel) => !hand.has(panel) && paneEgg(panel) === 'tourist').sort()
+          const made = await Promise.all(designable.map(async (panel) => ({ panel, outfits: await designed.saved(panel) })))
+          if (closed) return
+          for (const { plugin, eggs } of hand.packs()) {
+            addGroup(eggs.every((e) => e.theme) ? `${plugin.displayName} theme` : plugin.displayName, eggs.map((e) => ({
+              key: e.id,
+              label: e.when ? `${e.name} (${e.when})` : e.name,
+              extra: (kit) => drawOutfit(e, kit),
+            })))
+          }
+          for (const { panel, outfits } of made) {
+            if (!outfits.length) continue
+            const owner = ownerOf(panel, plugins)
+            const rest = panel.slice(owner.name.length + 1)
+            addGroup(rest === 'panel' ? owner.displayName : `${owner.displayName}: ${rest}`, outfits.map((outfit) => ({
+              key: outfitKey(panel, outfit),
+              label: outfit.name,
+              extra: (kit) => drawOutfit(outfit, kit),
+            })))
+          }
+        })
+
         el.append(root)
-        if (start) root.querySelector(`[data-section="${start}"]`)?.scrollIntoView()
+        if (start && start !== 'eggs') root.querySelector(`[data-section="${start}"]`)?.scrollIntoView()
         viewing++
         let frame = 0
         const draw = (ms) => {
           const still = api.app.reducedMotion()
           const s = (ms / 1000) * (still ? 0.25 : 1)
           for (const c of cards) {
+            if (c.page.hidden) continue
             c.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
             c.ctx.clearRect(0, 0, c.width, c.height)
             c.draw(c.ctx, s, still)
@@ -1567,6 +1724,7 @@ export function activate(api) {
         }
         frame = requestAnimationFrame(draw)
         return () => {
+          closed = true
           cancelAnimationFrame(frame)
           root.remove()
           viewing--
@@ -1584,12 +1742,13 @@ export function activate(api) {
   api.commands.register({ id: 'redesign', title: "Claw'd: Redesign this panel's easter egg", run: () => redesign() })
   api.slashCommands.register({
     name: 'clawd',
-    description: "See all of Claw'd's outfits, \"tricks\" for the climbing gear and pastimes, or \"redesign\" the outfit for the panel Claw'd is in",
-    argumentHint: '[tricks | redesign [panel id]]',
+    description: "See all of Claw'd's outfits, \"tricks\" for the climbing gear and pastimes, \"eggs\" for the easter eggs, or \"redesign\" the outfit for the panel Claw'd is in",
+    argumentHint: '[tricks | eggs | redesign [panel id]]',
     run: (args) => {
       const [word, panel] = args.trim().split(/\s+/)
       if (word === 'redesign') redesign(panel || undefined)
       else if (word === 'tricks' || word === 'gear') showWardrobe('gear')
+      else if (word === 'eggs') showWardrobe('eggs')
       else showWardrobe()
     },
   })

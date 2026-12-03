@@ -39,7 +39,6 @@ export const MOODS = {
   stopped: 'startled',
   held: 'being carried',
   hurt: 'recovering from a big fall',
-  hunting: 'hunting demons', // a secret: only in an Infernal pane, and not in the wardrobe
 }
 
 const GLYPHS = {
@@ -479,74 +478,6 @@ export function drawClawd(ctx, s) {
 
   // ---- Outfits and props, one per mood ----
   const props = {
-    // The easter egg: helmet, boomstick, and an imp that never learns.
-    hunting() {
-      const ARMOR = '#4f7a3a'
-      const ARMOR_LIGHT = '#79a857'
-      // Helmet and visor.
-      r(-5, top - 3, 10, 1, OUTLINE)
-      r(-6, top - 2, 12, 3, ARMOR)
-      r(-4, top - 2, 5, 1, ARMOR_LIGHT)
-      r(-7, top + 1, 2, 4, ARMOR)
-      r(5, top + 1, 2, 4, ARMOR)
-      r(-5, top + 1, 10, 3, DARK)
-      r(-3, top + 2, 6, 1, '#ff9a2e')
-      // Flames lick up as the suit goes on.
-      if (t < 1) {
-        for (let i = 0; i < 9; i++) {
-          const height = 2 + ((i * 5 + Math.floor(t * 14)) % 5)
-          r(-12 + i * 3, -height, 2, height, i % 2 ? RED : YELLOW)
-        }
-      }
-
-      // One round every 3.2 seconds: the imp rises, gets shot, and bursts.
-      const p = s.still ? 1 : t % 3.2
-      const fired = p >= 1.7 && p < 1.9
-      const kick = fired ? -1 : 0
-      r(4 + kick, top + 6, 3, 2, BROWN)
-      r(6 + kick, top + 5, 8, 1, GREY)
-      r(6 + kick, top + 6, 8, 1, DARK)
-      if (fired) {
-        r(14, top + 4, 2, 4, YELLOW)
-        r(16, top + 5, 2, 2, WHITE)
-        r(15, top + 3, 1, 1, RED)
-        r(15, top + 8, 1, 1, RED)
-      }
-
-      const x = 20
-      if (p < 1.7) {
-        const up = Math.round(Math.min(1, p / 0.7) * 9)
-        // Drawn from the head down, so it seems to climb out of the floor.
-        const imp = [
-          [1, 1, '#e8d8b0'], [5, 1, '#e8d8b0'], // horns
-          [1, 5, RED], [1, 5, RED], [1, 5, RED], [2, 3, '#8f1f24'],
-          [0, 7, RED], [1, 5, RED], [2, 1, '#8f1f24'],
-        ]
-        imp.slice(0, up).forEach(([dx, w, color], row) => {
-          const y = -up + row
-          if (row === 0) {
-            r(x + 1, y, 1, 1, color)
-            r(x + 5, y, 1, 1, color)
-          } else r(x + dx, y, w, 1, color)
-        })
-        if (up > 3) {
-          r(x + 2, -up + 3, 1, 1, YELLOW)
-          r(x + 4, -up + 3, 1, 1, YELLOW)
-        }
-      } else if (p < 2.5) {
-        const burst = (p - 1.7) / 0.8
-        ctx.globalAlpha = 1 - burst
-        for (let i = 0; i < 14; i++) {
-          const angle = (i / 14) * Math.PI * 2
-          const reach = 2 + burst * (6 + (i % 4) * 2)
-          const dx = Math.round(x + 3 + Math.cos(angle) * reach)
-          const dy = Math.round(-5 + Math.sin(angle) * reach + burst * burst * 6)
-          r(dx, Math.min(-1, dy), 1, 1, i % 3 ? RED : YELLOW)
-        }
-        ctx.globalAlpha = 1
-      }
-    },
-
     held() {
       raw(-1, top + 5, 2, 2, INK)
     },
