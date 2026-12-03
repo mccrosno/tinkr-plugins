@@ -91,8 +91,16 @@ export function handEggs(api) {
     /** False until the first read is over: until then nobody knows which panels have eggs. */
     ready: () => ready,
     packs: () => packs,
-    /** Does a hand-made egg belong to this panel? Then Claude designs nothing for it. */
+    /** Does a hand-made egg belong to this panel? */
     has: (panel) => claimed(panel).length > 0,
+    /** The names of the panel's hand-made eggs. */
+    names: (panel) => claimed(panel).map((egg) => egg.name),
+    /** Where a panel's designed outfits are kept. Panels that share hand-made eggs
+     * ("<plugin>.") share one set of designs too. */
+    designPanel(panel) {
+      const shared = claimed(panel).find((egg) => egg.panel.endsWith('.'))
+      return shared ? `${shared.panel}panel` : panel
+    },
     /** Do this panel's eggs depend on the words on screen? */
     reads: (panel) => claimed(panel).some((egg) => egg.text || egg.alarm),
     /** The egg for a panel given the lines of text showing in it, or null. */

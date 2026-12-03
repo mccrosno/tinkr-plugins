@@ -1,4 +1,5 @@
-// Easter eggs Claude designs, for plugin panels that have no hand-made one.
+// Easter eggs Claude designs for plugin panels: all of a panel's outfits, or, where it has
+// hand-made ones, enough more to make up the number.
 //
 // When Claw'd stands in another plugin's panel, it starts the "egg" background task
 // (declared in plugin.json): Claude reads that plugin and answers with an outfit. The
@@ -121,7 +122,7 @@ function savedOutfits(text, warn) {
 
 function prompt(panel, plugin, count, have) {
   const { minX, maxX, minY, maxY } = BOUNDS
-  const others = have.length ? ` It already has ${have.map((o) => `"${o.name}"`).join(', ')}: make the new ones different ideas.` : ''
+  const others = have.length ? ` It already has ${have.map((name) => `"${name}"`).join(', ')}: make the new ones different ideas.` : ''
   return [
     `Claw'd is a small pixel-art pet: an orange (#d97757) block 12 units wide and 8 tall, with two black eyes, little arms and four short legs. It is visiting the panel "${panel}" of the plugin "${plugin.displayName}" (folder: this one).`,
     `Read this plugin's files (start with plugin.json, then the code that draws the panel "${panel}") to see what the panel is about. Then design ${count} different outfit${count === 1 ? '' : 's'} for Claw'd that fit it: a hat, a prop to hold, a costume, something going on in the air around it. Each should be its own idea, playful and recognisable at a tiny size.${others}`,
@@ -135,9 +136,10 @@ function prompt(panel, plugin, count, have) {
  * outfits (`seed` picks which, so it stays the same for a visit), or null (wear "tourist").
  * Behind it, it loads the saved outfits and, when there are fewer than the setting asks
  * for, starts a run for the rest: at most one per panel at a time, and one retry per
- * session after a failure.
+ * session after a failure. `taken(panel)` names the hand-made eggs a panel has already:
+ * each counts towards the number asked for.
  */
-export function madeEggs(api) {
+export function madeEggs(api, taken = () => []) {
   const background = api.agent?.background
   /** panel id -> { outfits, loaded, loading, busy, job, failures, retryAt, stopped } */
   const known = new Map()
@@ -145,27 +147,29 @@ export function madeEggs(api) {
     if (!known.has(panel)) known.set(panel, { outfits: [], loaded: false, loading: false, busy: false, job: null, failures: 0, retryAt: 0, stopped: false })
     return known.get(panel)
   }
-  const wanted = () => Math.max(1, Math.min(MAX_OUTFITS, Math.round(api.settings.get('eggCount') ?? 3)))
+  /** How many outfits to design for a panel: none once its hand-made ones are enough. */
+  const wanted = (panel) =>
+    Math.max(0, Math.max(1, Math.min(MAX_OUTFITS, Math.round(api.settings.get('eggCount') ?? 3))) - taken(panel).length)
   const usable = () => !!background && background.status('egg') === 'allowed'
   /** One of the outfits worn, chosen by `seed`; the setting may have lowered how many. */
-  const pick = (entry, seed) => {
-    const list = entry.outfits.slice(0, wanted())
+  const pick = (panel, entry, seed) => {
+    const list = entry.outfits.slice(0, wanted(panel))
     return list.length ? list[Math.abs(Math.floor(seed)) % list.length] : null
   }
 
   function egg(panel, seed = 0) {
-    if (!panel) return null
-    if (!usable()) return known.has(panel) ? pick(known.get(panel), seed) : null
+    if (!panel || !wanted(panel)) return null
+    if (!usable()) return known.has(panel) ? pick(panel, known.get(panel), seed) : null
     const plugin = ownerOf(panel, api.plugins.list())
     if (!plugin) return null
     const entry = entryFor(panel)
     if (!entry.loaded && !entry.loading) load(panel, plugin, entry)
-    else if (entry.loaded && !entry.busy && !entry.stopped && entry.outfits.length < wanted()) {
+    else if (entry.loaded && !entry.busy && !entry.stopped && entry.outfits.length < wanted(panel)) {
       // Fewer than asked for (the setting went up, or a run failed): design the rest. After
       // a failure, once more a while later; a run the user stopped isn't restarted.
       if (entry.failures === 0 || (entry.failures === 1 && Date.now() >= entry.retryAt)) design(panel, plugin, entry)
     }
-    return pick(entry, seed)
+    return pick(panel, entry, seed)
   }
 
   async function load(panel, plugin, entry) {
@@ -179,7 +183,7 @@ export function madeEggs(api) {
       entry.loading = false
       entry.loaded = true
     }
-    if (entry.outfits.length < wanted()) design(panel, plugin, entry)
+    if (entry.outfits.length < wanted(panel)) design(panel, plugin, entry)
   }
 
   async function design(panel, plugin, entry, { loud = false, fresh = false } = {}) {
@@ -209,11 +213,12 @@ export function madeEggs(api) {
    * stopped). `fresh` replaces every outfit; otherwise only the missing ones are designed.
    */
   async function runDesign(panel, plugin, entry, fresh) {
-    const keep = fresh ? [] : entry.outfits.slice(0, wanted())
-    const count = wanted() - keep.length
+    const keep = fresh ? [] : entry.outfits.slice(0, wanted(panel))
+    const count = wanted(panel) - keep.length
     if (count <= 0) return null
+    const have = [...taken(panel), ...keep.map((o) => o.name)]
     try {
-      entry.job = await background.run('egg', { plugin: plugin.name, prompt: prompt(panel, plugin, count, keep), schema: schemaFor(count) })
+      entry.job = await background.run('egg', { plugin: plugin.name, prompt: prompt(panel, plugin, count, have), schema: schemaFor(count) })
     } catch (err) {
       return err?.message ?? String(err)
     }
@@ -247,7 +252,8 @@ export function madeEggs(api) {
     const status = background.status('egg')
     if (status !== 'allowed') return `Claw'd's "egg" task isn't allowed (${status}). You can allow it in the Plugins panel.`
     const plugin = panel && ownerOf(panel, api.plugins.list())
-    if (!plugin) return "That isn't another plugin's panel: only plugin panels without an egg of their own get designed outfits."
+    if (!plugin) return "That isn't another plugin's panel: only plugin panels get designed outfits."
+    if (!wanted(panel)) return `${plugin.displayName} has enough hand-made eggs for this panel already.`
     const entry = entryFor(panel)
     if (entry.busy) return `Claw'd is already designing outfits for ${plugin.displayName}.`
     // Asked for by name: forget earlier failures and stops.
@@ -259,13 +265,13 @@ export function madeEggs(api) {
   /** The outfits a panel has now, for the wardrobe. Only reads: never starts a design. */
   async function saved(panel) {
     const plugin = ownerOf(panel, api.plugins.list())
-    if (!plugin) return []
+    if (!plugin || !wanted(panel)) return []
     const have = known.get(panel)
-    if (have?.outfits.length) return have.outfits.slice(0, wanted())
+    if (have?.outfits.length) return have.outfits.slice(0, wanted(panel))
     if (!usable()) return []
     try {
       const text = await background.readFile('egg', { plugin: plugin.name, path: outfitPath(panel) })
-      return text ? savedOutfits(text, (problem) => api.log.warn(`A saved outfit for ${panel} isn't usable (${problem}).`)).slice(0, wanted()) : []
+      return text ? savedOutfits(text, (problem) => api.log.warn(`A saved outfit for ${panel} isn't usable (${problem}).`)).slice(0, wanted(panel)) : []
     } catch (err) {
       api.log.warn(`Couldn't read the outfits for ${panel}: ${err?.message ?? err}`)
       return []
@@ -273,7 +279,7 @@ export function madeEggs(api) {
   }
 
   // Runs stop by themselves when Claw'd is unloaded (Tinkr cancels a plugin's runs).
-  return { egg, redesign, saved }
+  return { egg, redesign, saved, wanted }
 }
 
 function safeParse(text) {

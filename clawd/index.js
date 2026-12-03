@@ -531,8 +531,8 @@ export function activate(api) {
   let egg = null
   /** Ids of the eggs that have played at least once, kept between sessions. */
   const discovered = new Set(api.settings.get('discoveredEggs', []))
-  const designed = madeEggs(api)
   const hand = handEggs(api)
+  const designed = madeEggs(api, (panel) => hand.names(panel))
   hand.load()
   api.plugins.onDidChange(() => hand.load())
   /** Which panel each designed outfit that's been picked belongs to. */
@@ -564,17 +564,25 @@ export function activate(api) {
     const own = hand.has(panel)
     const lines = own && hand.reads(panel) ? overlay.textRects(homePane).map((box) => box.text) : []
     let here = own ? (hand.forPanel(panel, lines) ?? 'tourist') : paneEgg(panel)
-    // Another plugin's panel with nothing hand-made: an outfit Claude designed, once
-    // there is one (asking for it starts the design). Tourist until then.
-    // Which of the panel's outfits: a different pick for each Claw'd and each visit.
-    if (here === 'tourist' && !own && hand.ready()) {
-      const outfit = designed.egg(panel, arrived * 7 + current.index)
-      if (outfit) {
-        outfitPanel.set(outfit, panel)
+    // Another plugin's panel: outfits Claude designed make up the number, once they're
+    // there (asking for one starts the design). Not while an egg that depends on the words
+    // on screen is showing. A different pick for each Claw'd and each visit.
+    const wordy = typeof here === 'object' && !!(here?.text || here?.alarm)
+    if (hand.ready() && !wordy && (own || here === 'tourist')) {
+      const key = hand.designPanel(panel)
+      const seed = Math.floor(arrived * 7 + current.index)
+      // With a hand-made egg, it takes turns with the designed ones.
+      const everyday = typeof here === 'object' ? 1 : 0
+      const turn = seed % (designed.wanted(key) + everyday || 1)
+      const outfit = designed.egg(key, turn - everyday)
+      if (outfit && turn >= everyday) {
+        outfitPanel.set(outfit, key)
         here = outfit
-        // The wardrobe can't list a plugin's panels, so note the ones with outfits.
+      }
+      // The wardrobe can't list a plugin's panels, so note the ones with outfits.
+      if (outfit) {
         const known = api.settings.get('outfitPanels', [])
-        if (!known.includes(panel)) api.settings.set('outfitPanels', [...known, panel])
+        if (!known.includes(key)) api.settings.set('outfitPanels', [...known, key])
       }
     }
     // A built-in panel has three of its own: a different pick for each visit.
@@ -1684,26 +1692,34 @@ export function activate(api) {
         let closed = false
         const plugins = api.plugins.list().filter((p) => !p.builtIn)
         hand.load().then(async () => {
-          const panels = new Set([...plugins.map((p) => `${p.name}.panel`), ...api.settings.get('outfitPanels', [])])
-          const designable = [...panels].filter((panel) => !hand.has(panel) && paneEgg(panel) === 'tourist').sort()
-          const made = await Promise.all(designable.map(async (panel) => ({ panel, outfits: await designed.saved(panel) })))
+          const panels = new Set([...plugins.map((p) => `${p.name}.panel`), ...api.settings.get('outfitPanels', [])].map(hand.designPanel))
+          const designable = [...panels].filter((panel) => paneEgg(panel) === 'tourist').sort()
+          let made = await Promise.all(designable.map(async (panel) => ({ panel, outfits: await designed.saved(panel) })))
+          made = made.filter(({ outfits }) => outfits.length)
           if (closed) return
+          const designedItems = ({ panel, outfits }) => outfits.map((outfit) => ({
+            key: outfitKey(panel, outfit),
+            label: outfit.name,
+            extra: (kit) => drawOutfit(outfit, kit),
+          }))
           for (const { plugin, eggs } of hand.packs()) {
-            addGroup(eggs.every((e) => e.theme) ? `${plugin.displayName} theme` : plugin.displayName, eggs.map((e) => ({
-              key: e.id,
-              label: e.when ? `${e.name} (${e.when})` : e.name,
-              extra: (kit) => drawOutfit(e, kit),
-            })))
+            const theme = eggs.every((e) => e.theme)
+            // Outfits designed to go with a plugin's hand-made eggs share its section.
+            const extra = theme ? [] : made.filter(({ panel }) => ownerOf(panel, plugins)?.name === plugin.name)
+            made = made.filter((entry) => !extra.includes(entry))
+            addGroup(theme ? `${plugin.displayName} theme` : plugin.displayName, [
+              ...eggs.map((e) => ({
+                key: e.id,
+                label: e.when ? `${e.name} (${e.when})` : e.name,
+                extra: (kit) => drawOutfit(e, kit),
+              })),
+              ...extra.flatMap(designedItems),
+            ])
           }
-          for (const { panel, outfits } of made) {
-            if (!outfits.length) continue
-            const owner = ownerOf(panel, plugins)
-            const rest = panel.slice(owner.name.length + 1)
-            addGroup(rest === 'panel' ? owner.displayName : `${owner.displayName}: ${rest}`, outfits.map((outfit) => ({
-              key: outfitKey(panel, outfit),
-              label: outfit.name,
-              extra: (kit) => drawOutfit(outfit, kit),
-            })))
+          for (const entry of made) {
+            const owner = ownerOf(entry.panel, plugins)
+            const rest = entry.panel.slice(owner.name.length + 1)
+            addGroup(rest === 'panel' ? owner.displayName : `${owner.displayName}: ${rest}`, designedItems(entry))
           }
         })
 
@@ -1736,7 +1752,7 @@ export function activate(api) {
   api.commands.register({ id: 'wardrobe', title: "Claw'd: show wardrobe (outfits, climbing gear, pastimes)", run: () => showWardrobe() })
   /** Have Claude design the outfit for a panel again (default: the one Claw'd is in). */
   function redesign(panel = homePane?.dataset?.tkPanel) {
-    const problem = designed.redesign(panel)
+    const problem = designed.redesign(hand.designPanel(panel))
     api.notifications.info(problem ?? "Claw'd is having new outfits designed. The old ones stay on until they're ready.")
   }
   api.commands.register({ id: 'redesign', title: "Claw'd: Redesign this panel's easter egg", run: () => redesign() })
