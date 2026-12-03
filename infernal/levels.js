@@ -23,7 +23,7 @@ export const CEIL_TEX = { panel: 0, rock: 1, lamp: 2 }
 
 const DOOR_LOCK = { D: 0, 1: 1, 2: 2, 3: 3 }
 const FLOOR_CH = '.,*'
-const THING_CH = 'PcfolhHaAsSvwrby+'
+const THING_CH = 'PcfdZolhHaAsSvwrby+' // d (hound) and Z (the Warden) are only on v3's maps
 
 const r = (ch, n) => ch.repeat(n)
 

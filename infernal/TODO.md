@@ -1,5 +1,28 @@
 # Infernal: TODO
 
+## v3 (started 2026-12-02)
+
+The v3 design (WebGL with a height grid, jump and dash, six weapons, objectives, 20 levels in four acts) is in the "Infernal: Design Plan v3" doc: https://claude.ai/artifact/HuSFB9BGXggtmb1CMF5csK. Decisions made since the doc was first written: the pistol keeps limited ammo (the fist is the fallback, and fist kills always drop 5 bullets), and ammo drops are chances that rise with enemy toughness, never "whatever you're lowest on".
+
+**Phase 1 (the prototype) passed its playtest on 2026-12-02**, after a fix to the sky.
+
+**Phase 2 (the engine core)** was accepted on 2026-12-02 ("phase 3 go ahead").
+
+**Phase 3 (Act 1) is built and waiting for a playtest.** It's the "Infernal v3" panel. The v0.2 game still works as before. The gate: Act 1 is fun from start to finish. `v3/ACT1.md` has the level format and names; `v3/PROTOTYPE.md` the modules.
+
+Checked: Node tests (a bot finishes all four levels on all three difficulties, with enemies removed except in the lockdown), screenshots and simulated input in headless Edge, and a clean load in Tinkr. **Not checked:** whether the fights are fair or fun, the Warden fight played for real, sound and music by ear, FPS in the real panel.
+
+Playtest notes to fill in, one per level: 1-1 Outpost, 1-2 Barracks, 1-3 Foundry, 1-4 Hell Gate.
+
+Left out of phase 3 on purpose:
+
+- Redrawn weapons (issue 15), animated textures and per-act music beyond the calm and heavy arrangements. They're with phase 6's art pass unless you want them sooner.
+- Debug tools behind a hidden setting. The test hook can already load any level.
+- Idle enemies face a direction for sight, but their picture always faces you, so you can't see which way they look.
+- Deleting the v0.2 game. Make v3 the main panel when Matthew says so.
+
+Tests are in `%TEMP%\infernal-v3-test\`: `sim.test.mjs`, `core.test.mjs` (rules), `levels.test.mjs` (maps and the bot), `audio.test.mjs` (needs `phase3-backup\audio.js` to compare with), `input.html` with `input.sh` (controls and saving), `play.html` with `shoot.sh` (screenshots) and `sprites.html`. Windows can clear that folder, so they may need rewriting.
+
 This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 
 ## Status (2026-12-01)
@@ -7,6 +30,7 @@ This file holds the plan for Infernal's second version, so the work can be picke
 Steps 1 to 5 and 7 are done: `art.js`, `audio.js`, the new `index.js`, `plugin.json` 0.2.0 and the README. It passes the fake-browser test in Node (every run under "Testing", plus checks of shooting, auto-switching, armor and pathfinding) and loads in Tinkr with no errors. Still left:
 
 - **Try it in the real panel**: how it looks, the sound and music, and the Esc menu with real pointer lock. Then try it narrow and docked along the bottom (step 6).
+- **Layout, checked on 2026-12-02** in headless Edge with a stand-in for Tinkr's API (not in Tinkr): every screen at 640x400, 320x400, 960x200 and 100x100. The title screen ran off the bottom of the 960x200 panel, which is fixed. The rest fits, though text can't be read at 100x100, and the status bar's small labels are hard to read at 320x400.
 - **Sound**: the synthesized effects described below were replaced by 25 ZzFX designs picked by ear (`sfx.js`, `zzfx.js`). The music is as planned.
 
 The notes below describe the plan as it was before that work.

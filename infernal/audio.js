@@ -80,6 +80,10 @@ function parseDrums(str) {
 
 // Sections play A A B C C B; C is A's guitar and drums with the lead on top.
 const ORDER = ['A', 'A', 'B', 'C', 'C', 'B']
+// v3 asks for a calm arrangement while exploring (setFight(false): the riff's palm mutes, bass, kick and
+// hat) and a heavy one in fights (setFight(true): only the big sections, with the lead).
+const CALM_ORDER = ['A']
+const FIGHT_ORDER = ['C', 'C', 'B']
 export const SONG_DATA = SONGS.map((s) => {
   const A = { gtr: parseLine(s.A.gtr), drm: parseDrums(s.A.drm), lead: [] }
   const B = { gtr: parseLine(s.B.gtr), drm: parseDrums(s.B.drm), lead: [] }
@@ -90,7 +94,7 @@ export const SONG_DATA = SONGS.map((s) => {
 // ---------------------------------------------------------------------------
 // The audio engine
 
-export function createAudio() {
+export function createAudio({ extraSfx } = {}) {
   let ac = null
   let sfxBus = null
   let musicBus = null
@@ -111,12 +115,15 @@ export function createAudio() {
   let step = 0
   let timer = 0
   let running = false
+  let fight = null // what's playing: null as written, false calm, true heavy
+  let wantFight = null // what setFight asked for; taken up at the next bar
 
   // The effects are rendered once, on the first click or key press.
   function sounds() {
     if (!raw) {
       raw = {}
-      for (const k in SFX) raw[k] = renderSfx(SFX[k], SFX_RATE)
+      const allSfx = { ...SFX, ...extraSfx }
+      for (const k in allSfx) raw[k] = renderSfx(allSfx[k], SFX_RATE)
     }
     return raw
   }
@@ -183,7 +190,8 @@ export function createAudio() {
     fb.connect(delay)
     delay.connect(musicBus)
 
-    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
+    // 2 s, so the longest hit (the 1.2 s crash) still fits after a random start offset of up to 0.5 s.
+    noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate)
     const d = noise.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = white()
 
@@ -374,15 +382,20 @@ export function createAudio() {
   function scheduleStep(t, song, sec, st) {
     if (musicVol <= 0) return // keep time, create nothing
     const stepDur = 60 / song.bpm / 4
+    const calm = fight === false
     for (const n of sec.gtr) {
       if (n.step !== st) continue
-      guitar(t, song.root + 12 + n.n, n.len * stepDur, n.muted)
+      if (!calm || n.muted) guitar(t, song.root + 12 + n.n, n.len * stepDur, n.muted)
       bass(t, song.root + n.n, n.len * stepDur, n.muted)
     }
-    for (const n of sec.lead) if (n.step === st) lead(t, song.root + 24 + n.n, n.len * stepDur)
-    const d = sec.drm[st]
+    if (!calm) for (const n of sec.lead) if (n.step === st) lead(t, song.root + 24 + n.n, n.len * stepDur)
+    let d = sec.drm[st]
+    // Calm keeps the kick and hat, without snare or crash.
+    if (calm) d = { c: 'k', S: 'h', s: '.' }[d] ?? d
     if (d && d !== '.') drum(t, d)
   }
+
+  const order = () => (fight === true ? FIGHT_ORDER : fight === false ? CALM_ORDER : ORDER)
 
   function tick() {
     if (!ac || track < 0) return
@@ -391,13 +404,18 @@ export function createAudio() {
     if (nextTime < ac.currentTime) nextTime = ac.currentTime + 0.02
     let guard = 0
     while (nextTime < ac.currentTime + 0.12 && guard++ < 64) {
-      const sec = song.sections[ORDER[section]]
+      const sec = song.sections[order()[section % order().length]]
       scheduleStep(nextTime, song, sec, step)
       nextTime += stepDur
       step++
-      if (step >= 32) {
+      // A change of arrangement starts it from the top, on a bar line.
+      if (step % 16 === 0 && wantFight !== fight) {
+        fight = wantFight
         step = 0
-        section = (section + 1) % ORDER.length
+        section = 0
+      } else if (step >= 32) {
+        step = 0
+        section = (section + 1) % order().length
       }
     }
   }
@@ -418,6 +436,7 @@ export function createAudio() {
   function playMusic(i) {
     if (i === track) return
     track = i
+    fight = wantFight
     section = 0
     step = 0
     nextTime = ac ? ac.currentTime + 0.05 : 0
@@ -453,8 +472,14 @@ export function createAudio() {
     ac = null
   }
 
+  /** null plays the track as written, false calm, true heavy. Takes effect at the next bar. */
+  function setFight(state) {
+    wantFight = state === null ? null : !!state
+    if (!running) fight = wantFight
+  }
+
   return {
-    unlock, play, setSfxVolume, setMusicVolume, playMusic, stopMusic, suspend, resume, dispose,
+    unlock, play, setSfxVolume, setMusicVolume, playMusic, stopMusic, suspend, resume, dispose, setFight,
     get context() { return ac },
     get track() { return track },
     // For tests
