@@ -73,7 +73,7 @@ export const covers = (p, x) => x >= p.x && x <= p.x + p.width
  * Move the body on by `dt` seconds.
  * @returns {number} the speed of a landing that happened now, otherwise 0
  */
-export function stepBody(body, platforms, dt, { width, ceiling = 0, still = false }) {
+export function stepBody(body, platforms, dt, { width, ceiling = 0, still = false, splat = Infinity }) {
   if (body.on !== null) {
     const p = platforms.find((q) => q.key === body.on)
     if (p && covers(p, body.x) && (p.solid || SOLID.has(p.key) || Math.abs(p.y - body.y) <= RIDE)) {
@@ -131,8 +131,10 @@ export function stepBody(body, platforms, dt, { width, ceiling = 0, still = fals
   const p = hit ?? platforms.find((q) => q.key === 'bottom' && body.y >= q.y)
   if (!p) return 0
   const impact = body.vy
-  // Thrown (or dropped by hand) and still going fast: bounce, a bit lower each time.
-  if (body.thrown && impact > BOUNCE_MIN) {
+  // Thrown (or dropped by hand) and still going fast: bounce, a bit lower each time. Not
+  // after a fall of `splat` or more from its highest point (`body.peak`): that's a flop.
+  const flop = body.peak != null && p.y - body.peak >= splat
+  if (body.thrown && impact > BOUNCE_MIN && !flop) {
     // No parachute for the bounces.
     Object.assign(body, { y: p.y, vx: body.vx * BOUNCE_SLIDE, vy: -impact * BOUNCE, chute: false, open: false })
     return impact

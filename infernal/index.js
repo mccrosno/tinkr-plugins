@@ -4,7 +4,7 @@
 import { LEVELS, parseLevel, T, FLOOR_TEX, CEIL_TEX } from './levels.js'
 import {
   buildTextures, buildSprites, SKY_W, SKY_H, drawFist, drawPistol, drawShotgun, drawFlash,
-  drawStatusBar, BAR_W, BAR_H, smallText, smallWidth, drawLogo, rgb,
+  drawStatusBar, BAR_W, BAR_H, COMPACT_H, smallText, smallWidth, drawLogo, rgb,
 } from './art.js'
 import { createAudio } from './audio.js'
 
@@ -32,6 +32,11 @@ const KEY_NAMES = ['red', 'blue', 'yellow']
 const MAX_BULLETS = 200
 const MAX_SHELLS = 50
 const SCREEN_DELAY = 0.8
+// The smallest on-screen size, in screen pixels per canvas pixel, at which the game is still
+// playable. Below about 1 the 3x5 labels blur, but the big numbers and the view still read down
+// to about 0.7 (a panel around 140 px tall). At 0.5 (a 100x100 panel) nothing can be read.
+const MIN_SCALE = 0.7
+const TOO_SMALL_TEXT = 'MAKE THIS PANEL BIGGER TO PLAY'
 
 /** @param {import('../tinkr-api').TinkrApi} api */
 export function activate(api) {
@@ -49,6 +54,60 @@ export function activate(api) {
     keybinding: 'Ctrl+Alt+D',
     run: () => api.layout.show('infernal.panel'),
   })
+
+  // The new engine (WebGL, heights, jumping and dashing), in its own panel until it replaces the game
+  // above. It's imported only when its panel opens, so a problem in it can't stop that one loading.
+  api.panels.register({
+    id: 'proto',
+    title: 'Infernal v3',
+    location: 'center',
+    icon: ICON,
+    mount: (el, ctx) => mountLater(api, el, 'v3', () => import('./v3/play.js'), (m) => m.mountPlay(api, el, ctx)),
+  })
+  api.commands.register({
+    id: 'openProto',
+    title: 'Infernal: open v3',
+    run: () => api.layout.show('infernal.proto'),
+  })
+
+  // Version 0.3 of the game above (four levels, five weapons, five enemies, rendered music), built
+  // on this machine's copy of 0.2 before v3 was started. It lives in extended/ with its own copies of
+  // the art, sound and level files, because v3 builds on the 0.2 ones here. Loaded the same way as v3.
+  api.panels.register({
+    id: 'extended',
+    title: 'Infernal 0.3',
+    location: 'center',
+    icon: ICON,
+    mount: (el, ctx) => mountLater(api, el, '0.3', () => import('./extended/index.js'), (m) => m.mountGame(api, el, ctx)),
+  })
+  api.commands.register({
+    id: 'openExtended',
+    title: 'Infernal: open 0.3',
+    run: () => api.layout.show('infernal.extended'),
+  })
+}
+
+// Mounts a game whose code is imported when its panel opens: load() imports the module and
+// mount(module) starts the game and returns its cleanup. Nothing is mounted if the panel closed
+// while the import was loading; if the import fails, the panel says so instead of staying black.
+function mountLater(api, el, label, load, mount) {
+  let cleanup = null
+  let gone = false
+  load()
+    .then((m) => {
+      if (!gone) cleanup = mount(m)
+    })
+    .catch((err) => {
+      api.log.error(`Infernal: ${label} failed to load`, err)
+      const msg = document.createElement('div')
+      msg.style.cssText = 'padding: 16px; color: var(--tk-text); overflow-wrap: anywhere'
+      msg.textContent = `Infernal ${label} failed to load: ${err && err.message ? err.message : err}`
+      el.append(msg)
+    })
+  return () => {
+    gone = true
+    if (cleanup) cleanup()
+  }
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
@@ -81,10 +140,15 @@ function mountGame(api, el, panelCtx) {
   // --- Settings -----------------------------------------------------------
   const cfg = {}
   const readSetting = (k) => api.settings.get(k)
+  // A missing or non-numeric stored value falls back to the default, because clamp lets NaN through.
+  const readNumber = (k, def, lo, hi) => {
+    const v = Number(readSetting(k) ?? def)
+    return Number.isFinite(v) ? clamp(v, lo, hi) : def
+  }
   function loadSettings() {
-    cfg.musicVolume = clamp(Number(readSetting('musicVolume') ?? 50), 0, 100)
-    cfg.sfxVolume = clamp(Number(readSetting('sfxVolume') ?? 70), 0, 100)
-    cfg.sensitivity = clamp(Number(readSetting('sensitivity') ?? 6), 1, 20)
+    cfg.musicVolume = readNumber('musicVolume', 50, 0, 100)
+    cfg.sfxVolume = readNumber('sfxVolume', 70, 0, 100)
+    cfg.sensitivity = readNumber('sensitivity', 6, 1, 20)
     const d = readSetting('difficulty')
     cfg.difficulty = d in DIFFICULTY ? d : 'normal'
     cfg.alwaysRun = !!readSetting('alwaysRun')
@@ -117,17 +181,32 @@ function mountGame(api, el, panelCtx) {
   let buf = null
   let zbuf = null
   let skyU = null
+  // True while the panel is too small to play. The game stays paused and a short message is shown.
+  let tooSmall = false
 
   function resize(w, h) {
     if (!w || !h) return
     const nw = clamp(Math.round((H * w) / h), 160, 480)
+    if (Math.min(w / nw, h / H) < MIN_SCALE) {
+      enterTooSmall(w, h)
+      return
+    }
+    if (tooSmall) {
+      tooSmall = false
+      W = 0 // force the game canvas to be rebuilt below
+      if (focused) audio.resume()
+    }
     if (nw === W) return
     W = nw
     canvas.width = W
     canvas.height = H
     wCanvas.width = W
     wCanvas.height = H
-    barH = Math.round(BAR_H * Math.min(1, W / BAR_W))
+    // Below BAR_W the bar uses its compact two-row layout, drawn 1:1 at the canvas width.
+    // Scaling the full bar down made its 3x5 labels smaller than one pixel per font pixel.
+    barH = W < BAR_W ? COMPACT_H : BAR_H
+    barCanvas.width = Math.min(W, BAR_W)
+    barCanvas.height = barH
     VH = H - barH
     HZ = VH >> 1
     img = g.createImageData(W, H)
@@ -137,6 +216,56 @@ function mountGame(api, el, panelCtx) {
     S = Math.min(W / (2 * 0.62), VH * 1.05)
     planeLen = W / (2 * S)
     draw()
+    start() // picks the game up again if it was paused for being too small
+  }
+
+  // The panel is too small to play: pause everything, release the mouse and show a message
+  // drawn 1:1 at the panel's own size, so the text stays crisp.
+  function enterTooSmall(w, h) {
+    if (!tooSmall) {
+      tooSmall = true
+      clearInput()
+      releasePointer()
+      audio.suspend()
+      stop()
+    }
+    canvas.width = w
+    canvas.height = h
+    drawTooSmall()
+  }
+
+  function drawTooSmall() {
+    const cw = canvas.width
+    const ch = canvas.height
+    g.imageSmoothingEnabled = false
+    g.fillStyle = '#0c0405'
+    g.fillRect(0, 0, cw, ch)
+    g.fillStyle = '#5a1a10'
+    g.fillRect(0, 0, cw, 1)
+    g.fillRect(0, ch - 1, cw, 1)
+    g.fillRect(0, 0, 1, ch)
+    g.fillRect(cw - 1, 0, 1, ch)
+    // Word-wrap at text scale 2, or at 1 if that doesn't fit.
+    let sc = 2
+    let lines = []
+    for (; sc >= 1; sc--) {
+      const maxChars = Math.max(1, Math.floor((cw - 4 + sc) / (4 * sc)))
+      lines = []
+      let cur = ''
+      for (const word of TOO_SMALL_TEXT.split(' ')) {
+        if (cur && cur.length + 1 + word.length > maxChars) {
+          lines.push(cur)
+          cur = word
+        } else cur = cur ? `${cur} ${word}` : word
+      }
+      lines.push(cur)
+      if (lines.length * 8 * sc <= ch - 2) break
+    }
+    sc = Math.max(1, sc)
+    const top = Math.round((ch - lines.length * 8 * sc + 2 * sc) / 2)
+    lines.forEach((ln, i) => {
+      smallText(g, ln, Math.round((cw - smallWidth(ln, sc)) / 2), top + i * 8 * sc, '#ffd040', sc)
+    })
   }
 
   // --- Game state ---------------------------------------------------------
@@ -1140,15 +1269,12 @@ function mountGame(api, el, panelCtx) {
       hp: p.hp, armor: p.armor, weapon: p.weapon, owned: p.owned, keys: p.keys,
       bullets: p.bullets, shells: p.shells, maxBullets: MAX_BULLETS, maxShells: MAX_SHELLS,
       hurt: G.hurt, time: G.time + G.stateT, dead: G.state === 'dead',
-    })
+    }, barCanvas.width)
     g.fillStyle = '#2a2b2f'
     g.fillRect(0, VH, W, barH)
     g.fillStyle = '#6a6e76'
     g.fillRect(0, VH, W, 1)
-    const bw = Math.min(BAR_W, W)
-    g.imageSmoothingEnabled = W < BAR_W
-    g.drawImage(barCanvas, ((W - bw) / 2) | 0, VH, bw, barH)
-    g.imageSmoothingEnabled = false
+    g.drawImage(barCanvas, ((W - barCanvas.width) / 2) | 0, VH)
   }
 
   // Text helpers (3x5 pixel font)
@@ -1231,10 +1357,11 @@ function mountGame(api, el, panelCtx) {
 
   function drawTitle() {
     dim(0.7)
-    const lw = Math.min(W - 16, 300)
+    const ts = W >= 360 ? 2 : 1
+    // Wide panels use text twice the size, so the logo shrinks to leave room for it above the status bar.
+    const lw = Math.min(W - 16, ts === 2 ? 200 : 300)
     const lh = drawLogo(g, W / 2, 8, lw, performance.now() / 1000, reduced)
     const lines = ['Click to play', '', 'WASD move  Mouse turn', 'Click/Space fire  E use', '1 2 3 weapons  Shift run', 'Tab map  Esc menu']
-    const ts = W >= 360 ? 2 : 1
     let y = 14 + lh
     for (const line of lines) {
       if (line) centerText(line, y, line === 'Click to play' ? '#ffd040' : '#e8e0d0', ts)
@@ -1243,6 +1370,7 @@ function mountGame(api, el, panelCtx) {
   }
 
   function draw() {
+    if (tooSmall) return drawTooSmall()
     if (!buf || !G) return
     render3d()
     g.putImageData(img, 0, 0)
@@ -1443,7 +1571,7 @@ function mountGame(api, el, panelCtx) {
     const item = MENU[hit.i]
     const L = hit.L
     if (item.type === 'slider') {
-      if (pt.x >= L.barX - 2 && pt.x <= L.barX + L.barW + 2) {
+      if (pt.x >= L.barX - 2 * L.sc && pt.x <= L.barX + L.barW + 2 * L.sc) {
         const f = clamp((pt.x - L.barX) / L.barW, 0, 1)
         const raw = item.min + f * (item.max - item.min)
         const v = clamp(Math.round(raw / item.step) * item.step, item.min, item.max)
@@ -1474,7 +1602,7 @@ function mountGame(api, el, panelCtx) {
 
   function frame(now) {
     raf = 0
-    if (!panelCtx.visible || !focused) {
+    if (!panelCtx.visible || !focused || tooSmall) {
       draw()
       return
     }
@@ -1485,7 +1613,7 @@ function mountGame(api, el, panelCtx) {
     raf = requestAnimationFrame(frame)
   }
   function start() {
-    if (raf || !focused || !panelCtx.visible) return
+    if (raf || !focused || !panelCtx.visible || tooSmall) return
     last = performance.now()
     raf = requestAnimationFrame(frame)
   }
@@ -1501,7 +1629,7 @@ function mountGame(api, el, panelCtx) {
   }
 
   function lockPointer() {
-    if (menu.open || !G || G.state !== 'play') return
+    if (tooSmall || menu.open || !G || G.state !== 'play') return
     try {
       const r = canvas.requestPointerLock()
       if (r && r.catch) r.catch(() => {}) // Chrome refuses for about a second after Esc; the next click works.
@@ -1511,7 +1639,7 @@ function mountGame(api, el, panelCtx) {
   }
 
   const onKeyDown = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (tooSmall || e.ctrlKey || e.metaKey || e.altKey) return
     audio.unlock()
     if (e.code === 'Escape') {
       e.preventDefault()
@@ -1552,7 +1680,7 @@ function mountGame(api, el, panelCtx) {
     }
   }
   const onMouseDown = (e) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || tooSmall) return
     audio.unlock()
     if (!focused) {
       canvas.focus()
@@ -1567,7 +1695,11 @@ function mountGame(api, el, panelCtx) {
       advance()
       return
     }
-    if (document.pointerLockElement !== canvas) lockPointer()
+    // A click that has to capture the mouse only captures it, so it doesn't waste a shot.
+    if (document.pointerLockElement !== canvas) {
+      lockPointer()
+      return
+    }
     mouseHeld = true
   }
   const onMouseUp = () => (mouseHeld = false)
@@ -1585,7 +1717,7 @@ function mountGame(api, el, panelCtx) {
   }
   const onFocus = () => {
     focused = true
-    audio.resume()
+    if (!tooSmall) audio.resume()
     start()
   }
   const onBlur = () => {
@@ -1629,6 +1761,7 @@ function mountGame(api, el, panelCtx) {
       get menu() { return menu },
       get cfg() { return cfg },
       get W() { return W },
+      get tooSmall() { return tooSmall },
       audio, keys, loadLevel, newGame, update, draw, openMenu, closeMenu, menuKey, fire, use,
       finishLevel, advance, hurtPlayer, explode, setFocused: (f) => (f ? onFocus() : onBlur()),
       input: { onKeyDown, onKeyUp, onMouseDown, onMouseMove, onLockChange },

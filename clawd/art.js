@@ -38,6 +38,7 @@ export const MOODS = {
   oops: 'having a bad time',
   stopped: 'startled',
   held: 'being carried',
+  hurt: 'recovering from a big fall',
   hunting: 'hunting demons', // a secret: only in an Infernal pane, and not in the wardrobe
 }
 
@@ -61,6 +62,62 @@ const SHADES = [
 ]
 /** The column of SHADES that sits on the middle of Claw'd's face. */
 const SHADES_MIDDLE = 13
+
+/** Seconds for each part of getting over a big fall: lying flat, popping up, brushing off. */
+const HURT_FLAT = 2.6
+const HURT_POP = 0.35
+const HURT_BRUSH = 1.8
+export const HURT_SECONDS = HURT_FLAT + HURT_POP + HURT_BRUSH
+/** When the twitches happen while lying there: [from, to] seconds after landing. */
+const TWITCHES = [[1.0, 1.14], [1.24, 1.34], [1.95, 2.1]]
+
+/** Face down after a big fall, `t` seconds in: X eyes, twitches and circling stars. */
+function drawFlat(ctx, { r, raw, t, still }) {
+  // The first moment is the splat: wider and flatter.
+  const splat = t < 0.16
+  const which = still ? -1 : TWITCHES.findIndex(([from, to]) => t >= from && t < to)
+  const jolt = which >= 0 ? 1 : 0
+  const half = splat ? 9 : 7
+  const height = splat ? 4 : 5
+  const top = -height - jolt
+
+  // Legs and arms splayed out; each twitch flicks a different one.
+  const legUp = which === 1 ? 2 : 0
+  r(-half - 2, -1, 2, 1, SHADE)
+  r(half, -1 - legUp, 2, 1, SHADE)
+  r(-half - 3, -3 - (which === 0 ? 2 : 0), 3, 2, SKIN)
+  r(half, -3 - (which === 2 ? 2 : 0), 3, 2, SKIN)
+  r(-half, top, half * 2, height, SKIN)
+  r(-half, top + height - 1, half * 2, 1, SHADE)
+
+  // Crosses for eyes, and a wobbly mouth.
+  for (const x of [-4, 3]) {
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1], [-1, 2], [1, 2]]) raw(x + dx, top + 1 + dy, 1, 1, INK)
+  }
+  for (let i = 0; i < 3; i++) raw(-1.5 + i, top + 3 + (i % 2 ? 0 : 0.5), 1, 0.5, INK)
+
+  // Dust thrown out by the landing.
+  if (!still && t < 0.5) {
+    const k = t / 0.5
+    ctx.globalAlpha = 1 - k
+    for (const side of [-1, 1]) {
+      raw(side * (10 + k * 6) - 1, -2 - k * 2, 2, 2, GREY)
+      raw(side * (8 + k * 3), -1 - k * 4, 1, 1, GREY)
+      raw(side * (11 + k * 9), -1, 1, 1, GREY)
+    }
+    ctx.globalAlpha = 1
+  }
+  // Stars going round the head.
+  if (t > 0.3) {
+    for (let i = 0; i < 3; i++) {
+      const angle = (still ? 0 : t * 4) + (i * Math.PI * 2) / 3
+      const x = Math.round(Math.cos(angle) * 7)
+      const y = Math.round(-9 + Math.sin(angle) * 1.5)
+      raw(x - 1, y, 3, 1, YELLOW)
+      raw(x, y - 1, 1, 3, YELLOW)
+    }
+  }
+}
 
 /** 0, 1, 2 ... counting up `rate` times a second, wrapping at `count`. */
 const step = (t, rate, count) => Math.floor(t * rate) % count
@@ -221,6 +278,9 @@ export function drawBarrier(ctx, { x, y, unit, t, upright }) {
  * @param {boolean} [s.air]    jumping or falling
  * @param {boolean} [s.squash] just landed
  * @param {number} [s.chute]   how far the parachute has opened, 0 (none) to 1
+ * @param {string} [s.canopy]  what's open: 'parachute' (the default), 'umbrella' or 'balloons'
+ * @param {number[]} [s.arms]  a pose from outside: [back arm, front arm] heights (units)
+ * @param {number} [s.bounce]  extra hop (units), for a pastime
  * @param {boolean} [s.climbing] on a ladder
  * @param {boolean} [s.tired]  Claude has been at it for a long time
  * @param {{x:number,y:number}} [s.look]  where the eyes point, each -1, 0 or 1
@@ -268,6 +328,15 @@ export function drawClawd(ctx, s) {
     })
   }
 
+  // After a big fall: flat on the floor, then up with a pop, then brushing off.
+  const sore = mood === 'hurt' ? t % HURT_SECONDS : null
+  if (sore !== null && sore < HURT_FLAT) {
+    drawFlat(ctx, { r, raw, t: sore, still: s.still })
+    return
+  }
+  const popping = sore !== null && sore < HURT_FLAT + HURT_POP
+  const brushing = sore !== null && !popping
+
   // ---- Body posture ----
   let hop = 0
   if (!s.still) {
@@ -275,7 +344,10 @@ export function drawClawd(ctx, s) {
     if (mood === 'celebrating') hop = [0, 2, 4, 2][step(t, 9, 4)]
     if (mood === 'replying') hop = step(t, 4, 2) * 0.5
     if (mood === 'stopped') hop = t < 0.4 ? 3 : 0
+    if (popping) hop = Math.sin(((sore - HURT_FLAT) / HURT_POP) * Math.PI) * 5
   }
+  // A pastime may add a bounce of its own (units).
+  if (s.bounce) hop += s.bounce
   const asleep = mood === 'sleeping'
   const surfing = mood === 'browsing'
   const lift = surfing ? 2 + (s.still ? 0 : step(t, 4, 2)) : hop
@@ -325,13 +397,21 @@ export function drawClawd(ctx, s) {
     const x = side < 0 ? -8 : 6
     r(x, armY + dy, 2, 2, SKIN)
   }
-  if (s.climbing) {
+  if (s.arms && !s.climbing && !dangling && !s.chute) {
+    // Posed from outside (a pastime): [back arm, front arm], as heights from the side.
+    arm(-1, s.arms[0])
+    arm(1, s.arms[1])
+  } else if (s.climbing) {
     // Hand over hand.
     arm(-1, -2 - wave * 2)
     arm(1, -4 + wave * 2)
-  } else if (dangling || s.chute) {
+  } else if (dangling || s.chute || popping) {
     arm(-1, -2)
     arm(1, -2)
+  } else if (brushing) {
+    // One side, then the other: the busy hand is drawn over the body with the props.
+    const front = sore < HURT_FLAT + HURT_POP + HURT_BRUSH / 2
+    arm(front ? -1 : 1, 0)
   } else if (mood === 'celebrating') {
     arm(-1, -2 - wave)
     arm(1, -2 - wave)
@@ -361,9 +441,9 @@ export function drawClawd(ctx, s) {
   function drawEyes() {
     let style = 'open'
     if (petted || mood === 'celebrating') style = 'happy'
-    else if (asleep) style = 'closed'
+    else if (asleep || brushing) style = 'closed'
     else if (mood === 'oops') style = 'dizzy'
-    else if (mood === 'stopped' || mood === 'waiting' || dangling) style = 'wide'
+    else if (mood === 'stopped' || mood === 'waiting' || dangling || popping) style = 'wide'
     else if (t % 4 < 0.14) style = 'closed' // blink
 
     let look = s.look ?? { x: 0, y: 0 }
@@ -469,6 +549,28 @@ export function drawClawd(ctx, s) {
 
     held() {
       raw(-1, top + 5, 2, 2, INK)
+    },
+
+    // Brushing off: a hand sweeps down one side of the body, then the other.
+    hurt() {
+      if (!brushing) return
+      const into = sore - HURT_FLAT - HURT_POP
+      const side = into < HURT_BRUSH / 2 ? 1 : -1
+      // Three quick strokes a side.
+      const stroke = s.still ? 0.5 : ((into % (HURT_BRUSH / 2)) / (HURT_BRUSH / 2) * 3) % 1
+      const x = side > 0 ? 3 : -6
+      const y = top + 3 + Math.round(stroke * 4)
+      // The arm reaching round, then the hand.
+      r(side > 0 ? 6 : -8, top + 3, 2, 2, SKIN)
+      r(x - 0.5, y - 0.5, 4, 3, OUTLINE)
+      r(x, y, 3, 2, SKIN)
+      // Dust coming off.
+      for (let i = 0; i < 3; i++) {
+        const k = (stroke + i / 3) % 1
+        ctx.globalAlpha = 1 - k
+        r(Math.round(side * (7 + k * 6)) - (side < 0 ? 1 : 0), Math.round(top + 5 + i * 2 - k * 3), 1, 1, GREY)
+      }
+      ctx.globalAlpha = 1
     },
 
     listening() {
@@ -713,7 +815,46 @@ export function drawClawd(ctx, s) {
     s.extra?.({ r, raw, glyph, ctx, t, top, bottom, still: s.still })
   }
 
-  if (s.chute) {
+  // What holds Claw'd up on the way down: a parachute (the usual), an umbrella, or a
+  // bunch of balloons. `s.chute` is how far it's out, 0 to 1.
+  if (s.chute && s.canopy === 'umbrella') {
+    const open = s.chute
+    const crown = top - 15
+    // The canopy, in panels, held over the front hand.
+    ;[3, 6, 8, 10, 11].forEach((half, row) => {
+      const h = Math.max(1, Math.round(half * open))
+      for (let x = -h; x < h; x++) r(7 + x, crown + row, 1, 1, Math.floor((x + 12) / 4) % 2 ? NAVY : BLUE)
+    })
+    const rim = Math.max(1, Math.round(11 * open))
+    for (let x = -rim; x < rim; x += 4) r(7 + x + 1, crown + 5, 2, 1, NAVY) // scalloped edge
+    r(7, crown - 1, 1, 1, OUTLINE) // the tip
+    // The shaft down to the hand, ending in a hook.
+    r(7, crown + 5, 1, top + 1 - (crown + 5), BROWN)
+    r(7, top + 3, 1, 1, BROWN)
+    r(8, top + 2, 1, 1, BROWN)
+  } else if (s.chute && s.canopy === 'balloons') {
+    const size = 0.4 + 0.6 * s.chute
+    // Three balloons on strings, gathered in both hands.
+    const bunch = [
+      { x: -7, y: top - 21, color: RED, hand: -7 },
+      { x: 0, y: top - 25, color: YELLOW, hand: -7 },
+      { x: 7, y: top - 20, color: BLUE, hand: 7 },
+    ]
+    for (const b of bunch) {
+      const bob = s.still ? 0 : Math.round(Math.sin(t * 3 + b.x) * 0.6)
+      const knot = b.y + bob + 7
+      // The string, from the knot down to a hand.
+      const steps = Math.max(1, top + 1 - knot)
+      for (let i = 0; i < steps; i++) raw(Math.round(b.x + ((b.hand - b.x) * i) / steps), knot + i, 0.5, 1, WHITE)
+      // A round balloon, growing as it fills, with a shine.
+      const rows = [3, 5, 6, 6, 6, 5, 3]
+      rows.forEach((w, row) => {
+        const ww = Math.max(1, Math.round(w * size))
+        raw(b.x - Math.floor(ww / 2), knot - Math.round((rows.length - row) * size), ww, 1, b.color)
+      })
+      if (size > 0.6) raw(b.x - 2, knot - 6, 1, 2, WHITE)
+    }
+  } else if (s.chute) {
     const wide = (w) => Math.max(1, Math.round((w * s.chute) / 2))
     const crown = top - 15
     // The dome, in red and white stripes.

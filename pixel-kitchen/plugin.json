@@ -1,0 +1,7 @@
+{
+  "name": "pixel-kitchen",
+  "displayName": "Pixel Kitchen",
+  "version": "0.1.0",
+  "description": "A cozy little pixel-art kitchen panel. Click the stove, toaster, sink, fridge or cat.",
+  "main": "index.js"
+}

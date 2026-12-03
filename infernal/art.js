@@ -316,29 +316,60 @@ export function buildTextures() {
     floors: [tileFloor(), grateFloor(), woodFloor(), rockFloor(), dirtFloor()],
     ceils: [panelCeil(), rockCeil(), lampCeil()],
     sky: buildSky(),
+    skyline: buildSkyline(),
+    clouds: buildClouds(), // 64x64
   }
 }
 
 // A 256x100 red-orange sky panorama with streaky clouds and two mountain ranges.
 export const SKY_W = 256
 export const SKY_H = 100
+// The row where a mountain ridge starts in column x. Tiles across SKY_W.
+function ridge(x, seed, base, amp) {
+  let h = 0
+  for (let o = 0; o < 4; o++) {
+    const cell = 64 >> o
+    const n = SKY_W / cell
+    const fx = x / cell
+    const x0 = Math.floor(fx)
+    const t = fx - x0
+    const s = t * t * (3 - 2 * t)
+    const a = hash(x0 % n, 0, seed + o)
+    const b = hash((x0 + 1) % n, 0, seed + o)
+    h += (a + (b - a) * s) * amp / (1 << o)
+  }
+  return base - h
+}
+
+// v3 draws its sky in layers, so it needs the mountains on their own (see-through above the ridges)...
+function buildSkyline() {
+  const d = new Uint32Array(SKY_W * SKY_H)
+  for (let x = 0; x < SKY_W; x++) {
+    const far = ridge(x, 70, 92, 34)
+    const near = ridge(x, 80, 104, 30)
+    for (let y = 0; y < SKY_H; y++) {
+      if (y > near) {
+        const k = 0.4 + 0.12 * hash(x, y, 74)
+        d[y * SKY_W + x] = rgb(40 * k, 14 * k, 12 * k)
+      } else if (y > far) {
+        const k = 0.55 + 0.15 * hash(x, y, 73)
+        d[y * SKY_W + x] = rgb(70 * k, 24 * k, 22 * k)
+      }
+    }
+  }
+  return d
+}
+
+// ...and the clouds as gray noise that tiles in both directions.
+function buildClouds() {
+  return makeTex((x, y) => {
+    const v = fbm(x, y, 71) * 255
+    return [v, v, v]
+  })
+}
+
 function buildSky() {
   const d = new Uint32Array(SKY_W * SKY_H)
-  const ridge = (x, seed, base, amp) => {
-    let h = 0
-    for (let o = 0; o < 4; o++) {
-      const cell = 64 >> o
-      const n = SKY_W / cell
-      const fx = x / cell
-      const x0 = Math.floor(fx)
-      const t = fx - x0
-      const s = t * t * (3 - 2 * t)
-      const a = hash(x0 % n, 0, seed + o)
-      const b = hash((x0 + 1) % n, 0, seed + o)
-      h += (a + (b - a) * s) * amp / (1 << o)
-    }
-    return base - h
-  }
   for (let x = 0; x < SKY_W; x++) {
     const far = ridge(x, 70, 92, 34)
     const near = ridge(x, 80, 104, 30)
@@ -1023,21 +1054,27 @@ export const bigWidth = (str, scale = 1) => String(str).length * 6 * scale - sca
 
 export const BAR_W = 320
 export const BAR_H = 32
+// Below BAR_W the bar switches to a compact two-row layout, drawn 1:1 at the canvas's own width
+// (never scaled down), so the 3x5 labels keep whole pixels.
+export const COMPACT_H = 46
+export const COMPACT_W = 160
 
 let barBase = null
-function steelPanel() {
-  const c = canvas(BAR_W, BAR_H)
+// Only the latest compact size is kept, so dragging a panel's width doesn't pile up canvases.
+let compactBase = null
+function steelPanel(w, h) {
+  const c = canvas(w, h)
   const g = c.getContext('2d')
-  const img = g.createImageData(BAR_W, BAR_H)
+  const img = g.createImageData(w, h)
   const d = new Uint32Array(img.data.buffer)
-  for (let y = 0; y < BAR_H; y++) {
-    for (let x = 0; x < BAR_W; x++) {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
       const n = 0.82 + 0.18 * hash(x >> 1, y, 90) + 0.08 * Math.sin(x * 0.7 + hash(0, y, 91) * 6)
       let k = n
       if (y === 0) k = 1.5
       else if (y === 1) k = 1.2
-      else if (y === BAR_H - 1) k = 0.4
-      d[y * BAR_W + x] = rgb(70 * k, 72 * k, 78 * k)
+      else if (y === h - 1) k = 0.4
+      d[y * w + x] = rgb(70 * k, 72 * k, 78 * k)
     }
   }
   g.putImageData(img, 0, 0)
@@ -1046,15 +1083,15 @@ function steelPanel() {
 
 const BOXES = { ammo: [2, 42], health: [46, 58], arms: [106, 38], face: [146, 30], armor: [178, 58], keys: [238, 16], table: [256, 62] }
 
-function inset(g, x, w) {
+function inset(g, x, w, y = 3, h = 27) {
   g.fillStyle = '#1a1b1e'
-  g.fillRect(x, 3, w, 27)
+  g.fillRect(x, y, w, h)
   g.fillStyle = '#0c0c0e'
-  g.fillRect(x, 3, w, 1)
-  g.fillRect(x, 3, 1, 27)
+  g.fillRect(x, y, w, 1)
+  g.fillRect(x, y, 1, h)
   g.fillStyle = '#8a8e96'
-  g.fillRect(x, 29, w, 1)
-  g.fillRect(x + w - 1, 3, 1, 27)
+  g.fillRect(x, y + h - 1, w, 1)
+  g.fillRect(x + w - 1, y, 1, h)
 }
 
 /**
@@ -1062,8 +1099,9 @@ function inset(g, x, w) {
  * st: { ammo, hp, armor, weapon, owned[3], keys[3], bullets, shells, maxBullets, maxShells,
  *       hurt (0..1), time (seconds), dead }
  */
-export function drawStatusBar(g, st) {
-  if (!barBase) barBase = steelPanel()
+export function drawStatusBar(g, st, width = BAR_W) {
+  if (width < BAR_W) return drawCompactBar(g, st, width)
+  if (!barBase) barBase = steelPanel(BAR_W, BAR_H)
   g.drawImage(barBase, 0, 0)
   for (const k in BOXES) inset(g, BOXES[k][0], BOXES[k][1])
   const label = (str, box) => {
@@ -1120,6 +1158,83 @@ export function drawStatusBar(g, st) {
 
   // Helmet
   drawHelmet(g, BOXES.face[0] + 15, 17, st)
+}
+
+const visorColor = (st) => (st.dead ? [40, 10, 8] : st.hp > 60 ? [40, 230, 90] : st.hp > 25 ? [240, 210, 40] : [240, 50, 30])
+
+/**
+ * The narrow layout, COMPACT_W wide at its widest and centered in `width`: a row of three
+ * big numbers on top, and a row of keys, ARMS, a visor lamp and the ammo table below.
+ */
+function drawCompactBar(g, st, width) {
+  const h = COMPACT_H
+  if (!compactBase || compactBase.width !== width) compactBase = steelPanel(width, h)
+  g.drawImage(compactBase, 0, 0)
+  const ox = (width - COMPACT_W) >> 1
+  const A = { y: 3, h: 24 }
+  const B = { y: 28, h: 16 }
+  const top = { ammo: [2, 44], health: [48, 56], armor: [106, 52] }
+  const low = { keys: [2, 24], arms: [28, 30], lamp: [60, 16], table: [78, 80] }
+  for (const k in top) inset(g, ox + top[k][0], top[k][1], A.y, A.h)
+  for (const k in low) inset(g, ox + low[k][0], low[k][1], B.y, B.h)
+
+  const number = (str, box, color = '#e8302a', dark = '#8a1010') => {
+    const [x, w] = top[box]
+    bigText(g, str, ox + x + ((w - bigWidth(str, 2)) >> 1), A.y + 1, color, dark, 2)
+  }
+  // Lighter than the full bar's labels, which read poorly at this size.
+  const label = (str, box) => {
+    const [x, w] = top[box]
+    smallText(g, str, ox + x + ((w - smallWidth(str)) >> 1), A.y + 17, '#c4b8a2', 1, false)
+  }
+  number(st.ammo === null ? '' : String(st.ammo), 'ammo')
+  label('AMMO', 'ammo')
+  number(`${st.hp}%`, 'health')
+  label('HEALTH', 'health')
+  number(`${st.armor}%`, 'armor', st.armor > 100 ? '#40a0ff' : '#e8302a', st.armor > 100 ? '#104090' : '#8a1010')
+  label('ARMOR', 'armor')
+
+  // Keys: three small cards side by side.
+  {
+    const x = ox + low.keys[0]
+    const cols = ['#ff3a2a', '#3a7aff', '#ffe040']
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = '#0c0c0e'
+      g.fillRect(x + 3 + i * 7, B.y + 4, 6, 8)
+      if (st.keys[i]) {
+        g.fillStyle = cols[i]
+        g.fillRect(x + 4 + i * 7, B.y + 5, 4, 6)
+      }
+    }
+  }
+  // Weapon slots
+  {
+    const x = ox + low.arms[0]
+    for (let i = 0; i < 3; i++) {
+      const col = st.weapon === i + 1 ? '#ffd040' : st.owned[i] ? '#c8bca8' : '#4a4540'
+      smallText(g, String(i + 1), x + 5 + i * 8, B.y + 5, col, 1, false)
+    }
+  }
+  // Visor lamp, standing in for the helmet: its visor color, white when hit.
+  {
+    const x = ox + low.lamp[0]
+    const v = visorColor(st)
+    const hit = st.hurt > 0.2 && !st.dead
+    const pulse = st.hp < 25 && !st.dead ? 0.5 + 0.5 * Math.sin(st.time * (st.hp < 10 ? 14 : 8)) : 1
+    const k = hit ? 1 : pulse
+    g.fillStyle = hit ? '#ffffff' : `rgb(${(v[0] * k) | 0},${(v[1] * k) | 0},${(v[2] * k) | 0})`
+    g.fillRect(x + 3, B.y + 5, low.lamp[1] - 6, 6)
+  }
+  // Ammo table
+  {
+    const x = ox + low.table[0]
+    const row = (name, have, max, y, on) => {
+      smallText(g, name, x + 3, y, on ? '#ffd040' : '#c4b8a2', 1, false)
+      smallText(g, `${have}/${max}`, x + 18, y, on ? '#ffd040' : '#c8bca8', 1, false)
+    }
+    row('BUL', st.bullets, st.maxBullets, B.y + 3, st.weapon === 2)
+    row('SHL', st.shells, st.maxShells, B.y + 9, st.weapon === 3)
+  }
 }
 
 function drawHelmet(g, cx, cy, st) {

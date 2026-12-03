@@ -1,5 +1,76 @@
 # Infernal: TODO
 
+## 0.3 (extended/)
+
+Version 0.3 was built from 0.2 on one machine on 2026-12-01 and 02, while v3 was started on another, and was only committed afterwards. It's kept whole in `extended/` with its own panel, "Infernal 0.3", so neither v3 nor the 0.2 files it builds on changed. Its plan is `extended/SPEC-v3.md` (0.3's plan, not v3's). Its tests in `infernal-dev/` pass; it hasn't been played in the real panel. Some of it overlaps v3's plans (hounds, the Warden), so it may be dropped or mined for ideas once v3 takes over.
+
+## v3 (started 2026-12-02)
+
+The v3 design (WebGL with a height grid, jump and dash, six weapons, objectives, 20 levels in four acts) is in the "Infernal: Design Plan v3" doc: https://claude.ai/artifact/HuSFB9BGXggtmb1CMF5csK. Decisions made since the doc was first written: the pistol keeps limited ammo (the fist is the fallback, and fist kills always drop 5 bullets), and ammo drops are chances that rise with enemy toughness, never "whatever you're lowest on".
+
+**Phase 1 (the prototype) passed its playtest on 2026-12-02**, after a fix to the sky.
+
+**Phase 2 (the engine core)** was accepted on 2026-12-02 ("phase 3 go ahead").
+
+**Phase 3 (Act 1) is built and waiting for a playtest.** It's the "Infernal v3" panel. The v0.2 game still works as before. The gate: Act 1 is fun from start to finish. `v3/ACT1.md` has the level format and names; `v3/PROTOTYPE.md` the modules.
+
+Checked: Node tests (a bot finishes all four levels on all three difficulties, with enemies removed except in the lockdown), screenshots and simulated input in headless Edge, and a clean load in Tinkr. **Not checked:** whether the fights are fair or fun, the Warden fight played for real, sound and music by ear, FPS in the real panel.
+
+**Playtest 1 (2026-12-02), Matthew:** the shotgun should be found, not handed to you; the Warden was far too easy (strafing dodged its sweeps); the levels were OK but not very interesting; too much loot on the ground made it easy. Not passed yet.
+
+Changes after playtest 1 (waiting for playtest 2):
+
+- **Shotgun.** 1-2 starts with the pistol only. The shotgun is on a raised platform in the bunk hall (jump up for it), and taking it opens the kennels. 1-3 and 1-4 still start with it.
+- **The Warden** (`v3/enemies.js`), redone again after Matthew's second note ("attacks should be indicated, not damage for free"): no hitscan any more. Everything is a visible projectile or a mark on the floor, each with a wind-up and its own answer, and a hint the first time:
+  - **Volley:** red glow on the raised rifle (0.7 s), then salvos of red bolts in fans (3, then 5 from phase 2); the first salvo at you, the rest leading you. Strafe between them.
+  - **Rake:** a line of rune stones on the floor marks where a stream of bolts starts (and a short one where it ends) while a white glow builds (1.1 s), then 22 bolts sweep 100 degrees. A dash passes through bolts; a pillar stops them.
+  - **Stomp:** orange glow at its feet and a roar (0.8 s), then a ring of fire along the ground (two in phase 3). Jump it. Always when you crowd it; from phase 2 at any range.
+  - **Brands** (phase 2 on): 3 (then 5) rune circles, one under you, that pulse faster and erupt after 1.4 s. Step out.
+  - **Shield** after 4 attacks (3 when enraged): orbs, a fan of three from phase 2. A punched-back orb breaks it and stuns the Warden; an unbroken shield drops by itself after 12 s so nobody is stuck.
+  - 1000 health, three phases (above 60%, above 30%, enraged: faster and quicker to attack), hounds at each new phase.
+  - Headless (`boss.test.mjs`): standing still for 45 s takes 290 / 367 / 450 damage in phases 1 / 2 / 3; a bot that reacts only to what's visible takes 14 / 43 / 132 (most of the last is orbs it doesn't punch). A bot with the level's ammo wins on all three difficulties. **Not seen in the real panel yet**: the bolt and rune sprites and the rake line need a look.
+- **Less loot.** About a third of the placed health and ammo is gone, the loadouts are smaller, the secrets hold magazines instead of ammo boxes, and enemy ammo drops are rarer (cultists and hounds 15%, fiends 30%).
+- **Set pieces.** 1-1: barrels beside the yard guards; the red keycard on a watchtower in the yard (height 3, climbed by jumping two crates, with a sniper on top), so the closets it opens are fought from above; and two closets that open behind you at the top of the exit stair. 1-2: the shotgun platform, and a balcony (height 2) along the lockdown arena's east wall where the waves' cultists appear, with shells on it for anyone who jumps up. 1-3: more barrels on the casting floor.
+- **Matthew on the telegraphed Warden (2026-12-02):** "that's better".
+- **Playtest 3 (2026-12-02), Matthew:** good improvements; loves the music ramping up when the lockdown starts ("a really awesome moment"); wants enemy attacks telegraphed a little more; the hound's face looked strange; keep fleshing out the maps; secret placement felt odd. Changes:
+  - **Hound redrawn** (`drawHound` in `art3.js`): a sooty hellhound with a wolf's head, bone horns, slit eyes, a jagged mane, ember cracks and long clawed forelegs. Its wind-up crouches, bristles the mane red, opens the jaw and glows. New death frames (rearing, collapsing, a smouldering heap).
+  - **Longer wind-ups**: cultists 0.45 to 0.65 s with a rising charge whine (`rifleCharge`) and a visor glow that brightens as the shot nears; fiends 0.45 to 0.65 s with a crackle (`fireCharge`) and a fireball glow in the hand; hounds 0.33 to 0.48 s with a growl (`growl`) and a low red glow. Damage unchanged.
+  - **Secrets moved** to places with a reason to look: 1-1 a supply cache at the end of the mess hall's high ledge (past the armor bonus); 1-3 a control room off the north end of the middle catwalk, by a torch (no more wading through lava); 1-4 a dead-end passage west of the way in, lit by a lamp. 1-2's (end of the walkway, by a torch) stays.
+  - **Maps**: wooden crates in the mess hall (`tagDefs[g].step` now gives a tag group its own step texture; the renderer uses the higher cell's), brick pillars and crates in the exit hall, a torch on the watchtower so it reads from the yard, and a new `ash` floor for Hell Gate (dark basalt, no glowing veins) so only lava glows on the ground. Bolts and the rake's warning runes were made bigger after screenshots.
+  - Screenshots: `%TEMP%\infernal-v3-test\play.html` mounts the real game with a stand-in API (`game-shot.sh out.png "level=1&x=..&y=..&yaw=..&pitch=..&setup=hounds|warden"`), and `sprites.html` with `shot.sh` draws sprites. Both use headless Edge with SwiftShader.
+- **Playtest 4 (2026-12-02), Matthew:** "pretty good", but the maps "make no sense really": wants each act to have a theme, longer maps, more scenery and detail rather than random geometry; closet doors should look different from doors. Changes:
+  - **Act 1's theme is "Breach"**: a remote military outpost over a rift in the red badlands, taken by the cult at dawn. Each level is now a place with a purpose, about twice as big, in the order you'd go through it:
+    - 1-1 Outpost (56x38): the road outside the wire, the gate yard (sandbags, lamp posts, the watchtower), the command building (lobby, mess room, infirmary, comms room where the red keycard sits in a ring of candles, commander's office, storage shutters that roll up), the ritual courtyard (altar, banners, stakes, candles, braziers), the lift house. The motor pool garage is optional, with the secret vent cache on its high shelf and a back door to the courtyard.
+    - 1-2 Barracks (56x40): the lift, a sandbagged checkpoint, the central hall, the mess hall and tiled kitchen, the officers' wing (red keycard, fiend), the dormitory (low wooden bunks, lockers) and showers (secret behind a cracked tile), the armory (shotgun on the rack; the kennel cages in its walls open), the parade hall lockdown with the balcony, the freight lift.
+    - 1-3 Foundry (60x30): the freight lift, the ore dock (ore heaps, crates, barrels), the smelting hall (the dash pits, now with chains and crucibles), the control room secret, the foreman's office (blue), the casting floor (yellow), and an outdoor gate road marked with the cult's stakes and banners.
+    - 1-4 Hell Gate (34x56): the canyon at the end of the gate road, the excavation tunnel (timber, chains, dead miners), the cult's camp cavern split by a lava stream with two bridges, the gate hall (a checkpoint, so dying to the Warden doesn't send you back through the caves) and the Warden's court in cult stone.
+  - **Scenery**: `v3/props.js` (what each prop is: size, whether it blocks, its light) and `v3/props-art.js` (19 prop sprites: lamp post, sandbags, terminal, locker, table, banner, corpse, blood, candles, brazier, skulls, stake, pipes, generator, crucible, chains, dead tree, boulder, barricade). Lit props are baked into the room's light; candles, braziers and crucibles flicker as moving lights. Levels list them with `m.prop(x, y, kind)`; the checker walks around blocking ones.
+  - **Textures**: seven v3 walls after the shared eleven (closet shutter 11, concrete 12, corrugated 13, cave 14, cult stone with the eye sigil 15, pipes 16, white tile 17), floors concrete and mud (7, 8), ceilings concrete, beams and pipes (3 to 5). The painter's `wtex`, `ftex`, `ctex` and `stex` set them per cell (grids `wallTex`, `floorTex`, `ceilTex`, `stepTexMap` in the level).
+  - **Closets** are rusty roll-down shutters with hazard bars and a slot, so they can't be mistaken for doors (any `D` door whose tag is a closet).
+  - Painter fix: `walls` and `block` now win over an earlier `wtex`.
+- **Playtest 5 (2026-12-02), Matthew:** the wall above doors doesn't match; the music "gets really old after like 30 seconds". Changes:
+  - **Walls have two sides.** `wtex` over open cells now sets what that room sees on its walls (`world.sideTex`), so a wall between a concrete hall and a metal armory is concrete from one side and metal from the other, and so is the wall above the door between them (and a secret door). Free-standing walls and blocks (`walls`, `block`; `world.fixedWall`) look the same from everywhere. A doorway takes the floor and ceiling of the room beside it instead of the level's defaults. Also fixed: a base material (`# B M T R W`) painted after a v3 one was ignored.
+  - **Music** (`v3/music3.js`, played by `../audio.js` when given a `score`): the old calm arrangement looped one 2-bar riff (about 3.5 s). Each track now has five riffs, four chord bars, a breakdown, five progressions, its own scale and drum styles. The score strings them into 4-bar sections (calm: groove, shift, drone with a quiet generated melody, build; heavy: an opening hit, verse, chorus with a generated lead, solo, breakdown, blast at Hell Gate), eight sections to a form, a new form every cycle, with fills and crashes. Tested: 200 bars (5 to 7 minutes) give 127 to 153 different bars, and calm music doesn't repeat a 4-bar stretch for over 100 bars. Without a score, ../audio.js plays v0.2's tracks note for note as before (tested against the old file). New drums for the score only: `t` and `T` toms, `o` open hat. Not heard by ear yet.
+- **Playtest 6 (2026-12-02), Matthew:** the generated music "sounds really bad... randomly pitched... doesn't play like an actual soundtrack"; also "it's not responding" (not reproduced: the game loop runs at 55 to 95 fps with music in headless Edge and game steps take under 0.1 ms; waiting on details). The generative score is gone. `v3/music3.js` is now three composed tracks, every note written, nothing random:
+  - Outpost: D minor, 138 bpm. Intro, gallop verse, pre-chorus (Bb C Gm A), chorus (Dm Bb C A) with its melody, breakdown, written solo, pre-chorus, chorus; loops from the verse. 48 bars, 83 s.
+  - Foundry: C minor, 112 bpm. Intro, verse, chorus (Cm Ab Fm G / Cm Ab Db G) with melody, breakdown, slow solo, verse, chorus. 48 bars, 103 s.
+  - Hell Gate: B phrygian dominant, 162 bpm. Intro, thrash verse, chorus (B C Em Am) with melody, blast section, fast solo, breakdown, chorus. 44 bars, 65 s.
+  - Exploring plays the calm arrangement of the same chords: arpeggios, bass, a palm-mute on beats 1 and 3, light drums, the chorus melody softly over the second half of the chorus chords, and four bars of bass alone. 36 bars. It plays at 45% of a fight's level (the score sets a per-bar level through its own gain node in ../audio.js).
+  - `%TEMP%\infernal-v3-test\music2.test.mjs` checks every melody note on beats 1 and 3 is a chord tone. Previews (20 s calm, then a fight): `infernal-dev/music/v3-trackN-preview.wav`, rendered with `render.html` (an OfflineAudioContext behind the real engine).
+- **Lava** (brought forward from later acts). Any tag group with `tagDefs[g].lava` is lava: its own glowing floor texture (`lavaTexture()` in `art3.js`, floor layer `LAVA_TEX` in `world.js`), light baked around it, 6 damage every 0.4 s while your feet are in it, and enemies path around it. Nothing kills outright. 1-3's two pits are molten, each with a cool rim to climb out along, and a lava channel splits the casting floor (jump it to reach the yellow keycard; the lower hound closet moved to y 22 so it isn't cut off). 1-4 has a lava moat around the Warden's dais with a bridge on each side.
+- **Boss resupply.** In a boss fight, 12 s after the last ammo on the floor is gone, a magazine (20) and shells (6) drop in at a hound spot, so the fight can't be lost to an empty gun. Without it the Hard bot ran dry at 160 health once the moat kept the Warden at range.
+
+Tests rewritten in `%TEMP%\infernal-v3-test\`: `boss.test.mjs`, `pickups.mjs`, `check-levels.mjs`, `lava.mjs` (maps of the lava, burn damage), `split.mjs` (Warden damage by attack). The installed copy in `~/.config/tinkr/plugins/infernal` is separate from this repo: copy changed files there and reload.
+
+Left out of phase 3 on purpose:
+
+- Redrawn weapons (issue 15), animated textures and per-act music beyond the calm and heavy arrangements. They're with phase 6's art pass unless you want them sooner.
+- Debug tools behind a hidden setting. The test hook can already load any level.
+- Idle enemies face a direction for sight, but their picture always faces you, so you can't see which way they look.
+- Deleting the v0.2 game. Make v3 the main panel when Matthew says so.
+
+Tests are in `%TEMP%\infernal-v3-test\`: `sim.test.mjs`, `core.test.mjs` (rules), `levels.test.mjs` (maps and the bot), `audio.test.mjs` (needs `phase3-backup\audio.js` to compare with), `input.html` with `input.sh` (controls and saving), `play.html` with `shoot.sh` (screenshots) and `sprites.html`. Windows can clear that folder, so they may need rewriting.
+
 This file holds the plan for Infernal's second version, so the work can be picked up again without redoing any planning.
 
 ## Status (2026-12-01)
@@ -7,6 +78,7 @@ This file holds the plan for Infernal's second version, so the work can be picke
 Steps 1 to 5 and 7 are done: `art.js`, `audio.js`, the new `index.js`, `plugin.json` 0.2.0 and the README. It passes the fake-browser test in Node (every run under "Testing", plus checks of shooting, auto-switching, armor and pathfinding) and loads in Tinkr with no errors. Still left:
 
 - **Try it in the real panel**: how it looks, the sound and music, and the Esc menu with real pointer lock. Then try it narrow and docked along the bottom (step 6).
+- **Layout, checked on 2026-12-02** in headless Edge with a stand-in for Tinkr's API (not in Tinkr): every screen at 640x400, 320x400, 960x200 and 100x100. The title screen ran off the bottom of the 960x200 panel, which is fixed. The rest fits, though text can't be read at 100x100, and the status bar's small labels are hard to read at 320x400.
 - **Sound**: the synthesized effects described below were replaced by 25 ZzFX designs picked by ear (`sfx.js`, `zzfx.js`). The music is as planned.
 
 The notes below describe the plan as it was before that work.

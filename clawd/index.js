@@ -1,14 +1,15 @@
 // Claw'd, a pet that lives in Tinkr's panes, mostly around the message box. This file
 // decides what Claw'd is doing and where; world.js is the physics and art.js draws it.
 
-import { drawBarrier, drawClawd, drawDoor, drawGlow, drawLadder, drawPortal, MOODS } from './art.js'
+import { drawBarrier, drawClawd, drawDoor, drawGlow, drawPortal, HURT_SECONDS, MOODS } from './art.js'
 import {
   canChute, covers, diveFrom, diveThrough, glowPath, DOOR_SECONDS, doorFrame, FLING_WINDOW, floorOf, holdArea, jumpTo, ledgeInTheWay, neighbours, reachable, route, stacked, stepBody, throughWalls, thrownAs, throwSpeed, wayDown, waysFrom,
 } from './world.js'
 import { drawEgg, paneEgg, paneEggDue, themeEgg, themeEggDue } from './eggs.js'
-/** Seconds for a ladder to rise, and to fade once climbed. */
-const LADDER_RAISE = 0.6
-const LADDER_FADE = 0.5
+import { drawOutfit, madeEggs } from './madeEggs.js'
+import { climbPoint, GEAR, gearChoices, pickGear } from './gear.js'
+import { PASTIMES, pickCanopy, pickPastime } from './pastimes.js'
+import { sceneryLedges } from './scenery.js'
 /** Seconds for the hop that takes Claw'd down through a divider. */
 const DROP_HOP = 0.5
 
@@ -29,6 +30,8 @@ const VISIT_CHANCE = 0.12
  * reach, or to parachute off one. */
 const LADDER_CHANCE = 0.3
 const LEAP_CHANCE = 0.2
+/** On an idle decision: how often to take up a pastime (pastimes.js). */
+const PASTIME_CHANCE = 0.35
 /** Higher than this above Claw'd, a jump won't do it (pixels). */
 const JUMP_HEIGHT = 200
 /** Coming down further than this, Claw'd parachutes instead of leaping (pixels). */
@@ -63,6 +66,8 @@ export function activate(api) {
   let pettedUntil = 0
   let squashUntil = 0
   let dazedUntil = 0
+  /** When a big fall laid Claw'd out, until they've brushed themselves off; or null. */
+  let hurtSince = null
   let winceUntil = 0
   let workingSince = null
   let reaction = null // { mood, until }
@@ -98,6 +103,8 @@ export function activate(api) {
   let decideAt = 2
   /** While the mouse has hold of Claw'd. */
   let drag = null
+  /** What Claw'd is doing for fun (pastimes.js), or null. Shared by two in a social one. */
+  let pastime = null
   let input = null
 
   const unit = () => SIZES[api.settings.get('size')] ?? SIZES.medium
@@ -107,16 +114,27 @@ export function activate(api) {
 
   // ---- Petting and throwing ----
 
-  // An invisible button over Claw'd: click to pet, drag to pick up and throw.
-  const hit = document.createElement('div')
-  hit.className = 'clawd-hit'
-  hit.addEventListener('mousedown', (e) => e.preventDefault()) // keep focus in the message box
+  // An invisible button over each Claw'd: click to pet, drag to pick up and throw. The
+  // handlers below work on the Claw'd loaded into the variables (see `withPet`).
+  let hit = null
+  /** A handle for one Claw'd, whose events run with that Claw'd loaded. */
+  function makeHandle(pet) {
+    const el = document.createElement('div')
+    el.className = 'clawd-hit'
+    el.addEventListener('mousedown', (e) => e.preventDefault()) // keep focus in the message box
+    el.addEventListener('pointerdown', (e) => withPet(pet, () => grab(e)))
+    el.addEventListener('pointermove', (e) => withPet(pet, () => carry(e)))
+    el.addEventListener('pointerup', (e) => withPet(pet, () => letGo(e)))
+    el.addEventListener('pointercancel', (e) => withPet(pet, () => letGo(e)))
+    overlay.el.append(el)
+    return el
+  }
 
   const inOverlay = (e) => {
     const box = overlay.el.getBoundingClientRect()
     return { x: e.clientX - box.left, y: e.clientY - box.top }
   }
-  hit.addEventListener('pointerdown', (e) => {
+  function grab(e) {
     if (e.button !== 0 || !body) return
     hit.setPointerCapture(e.pointerId)
     // Taken out of a doorway or off a ladder: whatever is underneath decides.
@@ -126,8 +144,8 @@ export function activate(api) {
     const at = inOverlay(e)
     drag = { start: at, at, samples: [{ ...at, time: e.timeStamp }], dx: body.x - at.x, dy: body.y - at.y, moved: false, hold: null }
     lastBusy = now
-  })
-  hit.addEventListener('pointermove', (e) => {
+  }
+  function carry(e) {
     if (!drag) return
     const at = inOverlay(e)
     if (!drag.moved && Math.hypot(at.x - drag.start.x, at.y - drag.start.y) < 5) return
@@ -153,7 +171,7 @@ export function activate(api) {
     showBarrier(place.blocked)
     // Once, as the drag starts: if it's refused or lost, carry on without.
     if (first) takeHold()
-  })
+  }
 
   /** Add where the hand is now, and give its speed ({ x, y }, pixels a second). */
   function handSpeed(sample) {
@@ -185,6 +203,8 @@ export function activate(api) {
     const hold = overlay.confinePointer(holdArea(pane, drag, room()))
     if (!hold) return
     const held = drag
+    // These come later, so they load this Claw'd again.
+    const pet = current
     Object.assign(held, {
       hold,
       // How far past the pointer the mouse has pushed.
@@ -192,15 +212,15 @@ export function activate(api) {
       // Where the hand would be if nothing stopped it, for measuring speed.
       hand: { ...held.at },
     })
-    hold.onPush((push) => drag === held && held.hold === hold && pushed(push))
-    hold.onRelease((reason) => {
+    hold.onPush((push) => withPet(pet, () => drag === held && held.hold === hold && pushed(push)))
+    hold.onRelease((reason) => withPet(pet, () => {
       // Letting go of the button ends the drag itself; keep what's needed for the throw.
       if (reason === 'buttonUp' || drag !== held) return
       // Escape, a card for you, and so on: carry on as without a hold.
       held.hold = null
       held.hand = null
       held.samples = [{ ...held.at, time: performance.now() }]
-    })
+    }))
   }
 
   /** The mouse tried to move by (dx, dy), whether or not the pointer could. */
@@ -238,7 +258,7 @@ export function activate(api) {
     if (result.crossed && !api.app.reducedMotion()) portals.push({ ...result.crossed, born: now })
     return result
   }
-  const letGo = (e) => {
+  function letGo(e) {
     if (!drag) return
     if (!drag.moved) pettedUntil = now + PET_HOLD
     else {
@@ -257,9 +277,6 @@ export function activate(api) {
     decideAt = now + 3
     lastBusy = now
   }
-  hit.addEventListener('pointerup', letGo)
-  hit.addEventListener('pointercancel', letGo)
-  overlay.el.append(hit)
 
   api.styles.add(`
     .clawd-hit { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: grab; touch-action: none; }
@@ -270,6 +287,10 @@ export function activate(api) {
     .clawd-card { margin: 0; padding: 8px; text-align: center; border-radius: 10px;
       background: var(--tk-surface-2); border: 1px solid var(--tk-border); color: var(--tk-text); }
     .clawd-card canvas { display: block; margin: 0 auto 6px; max-width: 100%; }
+    .clawd-card-wide { grid-column: 1 / -1; }
+    .clawd-showcase { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; padding: 0 12px 12px; color: var(--tk-text); }
+    .clawd-showcase h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 600; }
+    .clawd-showcase .clawd-wardrobe { height: auto; overflow: visible; padding: 0; }
   `)
 
   // ---- Looking around ----
@@ -353,26 +374,31 @@ export function activate(api) {
     }
   }
 
-  /** The corner rounding of the ledge underfoot, looked up once per ledge. */
-  let rounded = { key: null, radius: 0 }
+  /** The corner rounding of each ledge stood on, looked up once per ledge (until the next survey). */
+  let rounded = new Map()
 
   /** Light up the edge Claw'd stands on, where it might not be easy to see. */
   function glowUnderfoot(ctx) {
-    const ledge = !trip && !drag?.moved && platforms.find((p) => p.key === body.on)
+    if (!trip && !drag?.moved) glowUnder(ctx, body)
+  }
+
+  /** The same for any Claw'd's `feet` ({ x, on }). */
+  function glowUnder(ctx, feet) {
+    const ledge = feet.on !== null && platforms.find((p) => p.key === feet.on)
     // Floors and the things around the message box (`step`) are plain enough already.
     if (!ledge || ledge.step || ledge.key === 'bottom') return
-    if (rounded.key !== ledge.key) {
-      let radius = 0
-      let height = 0
+    let shape = rounded.get(ledge.key)
+    if (!shape) {
+      shape = { radius: 0, height: 0 }
       if (ledge.key instanceof Element) {
-        height = ledge.key.getBoundingClientRect().height
+        shape.height = ledge.key.getBoundingClientRect().height
         // A pill's radius is given as something huge: it can't be more than half its height.
-        radius = Math.min(parseFloat(getComputedStyle(ledge.key).borderTopLeftRadius) || 0, height / 2)
+        shape.radius = Math.min(parseFloat(getComputedStyle(ledge.key).borderTopLeftRadius) || 0, shape.height / 2)
       }
-      rounded = { key: ledge.key, radius, height }
+      rounded.set(ledge.key, shape)
     }
     const pane = panes.find((p) => p.id === ledge.pane)
-    drawGlow(ctx, glowPath(body.x, ledge, pane, rounded.radius, 22 * unit(), rounded.height), api.themes.token('accent'))
+    drawGlow(ctx, glowPath(feet.x, ledge, pane, shape.radius, 22 * unit(), shape.height), api.themes.token('accent'))
   }
 
   function survey() {
@@ -380,6 +406,7 @@ export function activate(api) {
     // Stay out of the way of the "/" list.
     covered = !!overlay.rect('chat.slashMenu')
     platforms = []
+    rounded.clear()
 
     const headroom = 12 * unit()
     panes = api.ui
@@ -406,6 +433,13 @@ export function activate(api) {
     if (shelf?.isConnected) for (const el of solidThings(shelf)) add(el, overlay.rect(el), { step: true })
     for (const part of ['chat.changes', 'chat.queue']) for (const el of api.ui.findAll(part)) add(el, overlay.rect(el))
     addPanelLedges(add)
+    // Panels that draw on a canvas have their ledges listed in scenery.js instead.
+    if (climbs('panels')) {
+      for (const l of sceneryLedges(api.ui.findAll('panel'), overlay.el.getBoundingClientRect())) {
+        const pane = panes.find((p) => p.id.contains(l.panel))
+        if (pane) add(`${l.panel.dataset.tkPanel}:${l.name}`, l, { pane: pane.id })
+      }
+    }
 
     const messages = overlay.rect('chat.messages')
     if (messages && climbs('chat')) {
@@ -481,8 +515,10 @@ export function activate(api) {
   })
 
   /** The most important thing going on wins. */
-  /** The easter egg showing now (see eggs.js), looked at once a second. */
+  /** The easter egg showing now, looked at once a second: an id from eggs.js, or an
+   * outfit Claude designed (madeEggs.js). */
   let egg = null
+  const designed = madeEggs(api)
   let eggPane = null
   let arrived = 0
   let eggChecked = 0
@@ -496,7 +532,11 @@ export function activate(api) {
     const panel = homePane?.dataset?.tkPanel
     // Only these two need the words on screen.
     const reads = panel === 'weather.panel' || panel === 'flight-deck.deck'
-    const here = paneEgg(panel, reads ? overlay.textRects(homePane).map((box) => box.text) : [])
+    let here = paneEgg(panel, reads ? overlay.textRects(homePane).map((box) => box.text) : [])
+    // Another plugin's panel with nothing hand-made: an outfit Claude designed, once
+    // there is one (asking for it starts the design). Tourist until then.
+    // Which of the panel's outfits: a different pick for each Claw'd and each visit.
+    if (here === 'tourist' && !reads) here = designed.egg(panel, arrived * 7 + current.index) ?? here
     if (here) egg = paneEggDue(now - arrived) ? here : null
     else if (themeEggDue(now)) egg = themeEgg(api.themes.current())
   }
@@ -507,22 +547,38 @@ export function activate(api) {
     return !trip && !!body && body.on !== null && !!homePane?.dataset?.tkPanel?.startsWith('infernal.')
   }
 
+  /** Does the "Come when you type" setting call this Claw'd to the message box? */
+  function comesWhenCalled() {
+    const who = api.settings.get('comeWhenTyping')
+    return who === 'all' || (who === 'first' && current.index === 0)
+  }
+
+  /** Does the "Match what Claude is doing" setting have this Claw'd dress for Claude's work? */
+  function followsClaude() {
+    return api.settings.get('mirrorClaude') === 'all' || current.index === 0
+  }
+
   function currentMood() {
     const { kind, tool } = api.app.activity()
     if (drag?.moved) return 'held'
+    if (hurtSince !== null) return 'hurt'
     if (now < dazedUntil) return 'stopped'
-    if (kind === 'waiting') return 'waiting'
-    // Standing in an Infernal pane beats everything but you: typing still calls Claw'd home.
-    if (now >= typingUntil && api.settings.get('eggs') && inInfernal()) return 'hunting'
-    if (kind !== 'idle' && now < winceUntil) return 'oops'
-    if (kind === 'tool') return moodForTool(tool)
-    if (kind === 'thinking' || kind === 'replying') {
-      return lastTool && now < lastTool.until ? lastTool.mood : kind
+    // What Claude is doing: only for those the "Match what Claude is doing" setting picks.
+    // The rest carry on exploring and amusing themselves.
+    if (followsClaude()) {
+      if (kind === 'waiting') return 'waiting'
+      if (kind !== 'idle' && now < winceUntil) return 'oops'
+      if (kind === 'tool') return moodForTool(tool)
+      if (kind === 'thinking' || kind === 'replying') {
+        return lastTool && now < lastTool.until ? lastTool.mood : kind
+      }
+      if (reaction && now < reaction.until) return reaction.mood
     }
-    if (reaction && now < reaction.until) return reaction.mood
-    if (now < typingUntil) return 'listening'
+    if (now < typingUntil && comesWhenCalled()) return 'listening'
     if (now - lastBusy > api.settings.get('sleepAfter')) return 'sleeping'
     // Eggs only fill quiet moments: never over work, typing or a question for you.
+    // The Infernal pane's easter egg: a hunt now and then in quiet moments, like any other.
+    if (api.settings.get('eggs') && inInfernal() && paneEggDue(now - arrived)) return 'hunting'
     if (egg && body?.on !== null) return 'egg'
     return 'idle'
   }
@@ -574,7 +630,7 @@ export function activate(api) {
     const here = body && platforms.find((p) => p.key === body.on)
     const home = panes.find((p) => p.id === homePane)
     const target = panes.find((p) => p.id === paneId)
-    if (!here || !home || !target || home === target) return false
+    if (!here || !home || !target || home === target || hurtSince !== null) return false
     // The first step of the shortest route, so a long trip never runs into a dead end.
     const way = route(home, target, panes)?.[0]
     if (!way) return false
@@ -586,6 +642,8 @@ export function activate(api) {
     const stand = 12 * unit()
     trip = {
       kind: way.kind,
+      // Only a climb up to the pane above uses it.
+      gear: pickGear(api.settings.get('gear'), floorOf(home) - floorOf(way.pane)),
       from: home.id,
       to: way.pane.id,
       floor: floorOf(home),
@@ -640,6 +698,15 @@ export function activate(api) {
     return { ok: true, message: `Claw'd is on the way to ${panel}, ${path.length} pane${path.length === 1 ? '' : 's'} away.` }
   }
 
+  /** Send every Claw'd to a panel; each goes its own way. */
+  function sendAll(panel) {
+    const results = eachPet(() => sendToPanel(panel))
+    const going = results.filter((r) => r.ok)
+    if (!going.length) return results[0]
+    if (pets.length === 1) return going[0]
+    return { ok: true, message: `${going.length} of ${pets.length} Claw'ds are going to ${panel} (or already there).` }
+  }
+
   // Claude can send Claw'd somewhere, on a Tinkr that lets plugins offer tools (0.7.0)
   // and with the permission. Without either, everything else works as before.
   if (typeof api.agent?.registerTool === 'function') {
@@ -648,7 +715,22 @@ export function activate(api) {
         name: 'send_to_panel',
         description: "Send Claw'd, the user's pet, to a panel. They travel there by door, ladder or parachute, one pane at a time. Use it when the user asks for Claw'd to go somewhere.",
         input: { panel: { type: 'string', description: 'A panel id from list_panels, such as "chats"', maxLength: 100 } },
-        run: ({ panel }) => sendToPanel(panel),
+        run: ({ panel }) => sendAll(panel),
+      })
+      api.agent.registerTool({
+        name: 'fling_all',
+        description: "Throw every Claw'd (the user's pets, including the extra ones from the Number of Claw'ds setting) up into the air in random directions. Use it when the user asks to fling or throw the Claw'ds.",
+        input: {},
+        run: () => flingAll(),
+      })
+      api.agent.registerTool({
+        name: 'show_wardrobe',
+        description: "Open Claw'd's wardrobe: a viewer showing, animated, every outfit of the user's pet Claw'd, each climbing gear, each pastime and each way of floating down. Use it when the user asks to see Claw'd's outfits, tricks or gear.",
+        input: { section: { type: 'string', enum: ['outfits', 'gear', 'pastimes', 'down'], description: 'Which part to scroll to', optional: true } },
+        run: ({ section }) => {
+          showWardrobe(section)
+          return { ok: true, message: "Opened Claw'd's wardrobe." }
+        },
       })
     } catch (e) {
       api.log.warn(`Claude can't send Claw'd places: ${e.message}`)
@@ -661,34 +743,58 @@ export function activate(api) {
   }
 
   /**
-   * Put up a ladder to a box in this pane that's too high to jump to. False if there's
-   * no such box.
+   * Climb up to a box in this pane that's too high to jump to, with whatever gear can reach
+   * one (gear.js). False if there's no such box.
    */
   function climbSomething() {
     const here = body && platforms.find((p) => p.key === body.on)
-    if (!here || !here.pane || !climbsIn(here.pane)) return false
+    if (!here || !here.pane || !climbsIn(here.pane) || hurtSince !== null) return false
     const stand = 6 * unit()
-    const choices = platforms
-      .filter((p) => p.pane === here.pane && p !== here && here.y - p.y > JUMP_HEIGHT)
-      .map((p) => ({ p, from: Math.max(p.x, here.x) + stand, to: Math.min(p.x + p.width, here.x + here.width) - stand }))
-      .filter((c) => c.from <= c.to)
-    if (!choices.length) return false
-    const { p, from, to } = choices[Math.floor(Math.random() * choices.length)]
-    trip = {
-      kind: 'ledge',
-      from: here.pane,
-      to: here.pane,
-      base: here.key,
-      onTop: p.key,
-      floor: here.y,
-      toFloor: p.y,
-      startX: Math.max(from, Math.min(body.x, to)),
-      phase: 'approach',
-      t: 0,
+    const [baseFrom, baseTo] = [here.x + stand, here.x + here.width - stand]
+    // Try the gear in a random order (gear.js) and use the first that can reach something:
+    // some only go straight up, some reach off to the side (`angle`), some not so high.
+    for (const gearName of gearChoices(api.settings.get('gear'))) {
+      const gear = GEAR[gearName]
+      const slope = Math.tan(((gear.angle ?? 0) * Math.PI) / 180)
+      const choices = []
+      for (const p of platforms) {
+        const height = here.y - p.y
+        if (p.pane !== here.pane || p === here || height <= JUMP_HEIGHT || height > (gear.maxHeight ?? Infinity)) continue
+        const [topFrom, topTo] = [p.x + stand, p.x + p.width - stand]
+        const reach = slope * height
+        // Where on this ledge Claw'd can stand and still reach some of that one.
+        const from = Math.max(baseFrom, topFrom - reach)
+        const to = Math.min(baseTo, topTo + reach)
+        if (from <= to && topFrom <= topTo) choices.push({ p, from, to, topFrom, topTo, reach })
+      }
+      if (!choices.length) continue
+      const { p, from, to, topFrom, topTo, reach } = choices[Math.floor(Math.random() * choices.length)]
+      const startX = Math.max(from, Math.min(body.x, to))
+      // Anywhere on the top ledge within reach of the spot, so some climbs go at an angle.
+      const lo = Math.max(topFrom, startX - reach)
+      const hi = Math.min(topTo, startX + reach)
+      trip = {
+        kind: 'ledge',
+        gear: gearName,
+        from: here.pane,
+        to: here.pane,
+        base: here.key,
+        onTop: p.key,
+        floor: here.y,
+        toFloor: p.y,
+        startX,
+        topX: lo + Math.random() * (hi - lo),
+        phase: 'approach',
+        t: 0,
+      }
+      goal = null
+      return true
     }
-    goal = null
-    return true
+    return false
   }
+
+  /** The climbing gear a trip uses (see gear.js). */
+  const gearOf = (t) => GEAR[t.gear] ?? GEAR.ladder
 
   /** Step off whatever Claw'd is on and float down. */
   function stepOff() {
@@ -708,8 +814,8 @@ export function activate(api) {
     if (!from) return false
     if (trip.kind === 'ledge') {
       // Both ends of the ladder still where they were (a panel may redraw or scroll).
-      const still = (key, y) => platforms.some((p) => p.key === key && Math.abs(p.y - y) < 6 && covers(p, trip.startX))
-      return still(trip.base, trip.floor) && still(trip.onTop, trip.toFloor)
+      const still = (key, y, x) => platforms.some((p) => p.key === key && Math.abs(p.y - y) < 6 && covers(p, x))
+      return still(trip.base, trip.floor, trip.startX) && still(trip.onTop, trip.toFloor, trip.topX ?? trip.startX)
     }
     if (trip.kind === 'door') {
       return neighbours(from, panes).some((d) => d.pane.id === trip.to && Math.abs(d.divider - trip.divider) < 2)
@@ -772,18 +878,27 @@ export function activate(api) {
     } else if (trip.phase === 'closing') {
       if (trip.t >= DOOR_SECONDS) endTrip()
     } else if (trip.phase === 'raise') {
-      if (trip.t >= LADDER_RAISE) next('climb')
+      // The climbing gear (gear.js) decides how long each part of a climb takes, and may
+      // hold Claw'd off the floor while getting ready (bouncing on a trampoline).
+      const gear = gearOf(trip)
+      body.y = trip.floor - (gear.lift ? gear.lift(trip.t, unit()) : 0)
+      const topX = trip.topX ?? trip.startX
+      if (topX !== trip.startX) dir = topX < trip.startX ? -1 : 1
+      if (trip.t >= gear.raise) next('climb')
     } else if (trip.phase === 'climb') {
-      // Tall panes are climbed faster, so it never takes more than a few seconds.
-      body.y -= Math.max(speed * 2.5, (trip.floor - trip.toFloor) / 5) * seconds
-      body.on = null
-      if (body.y <= trip.toFloor) {
+      // Up along the gear's path, which may slant (`angle`) or curve (`path`).
+      const gear = gearOf(trip)
+      const rise = Math.max(1, trip.floor - trip.toFloor)
+      trip.k = Math.min(1, (trip.t * gear.climbSpeed(rise, speed)) / rise)
+      const at = climbPoint(gear, { x: trip.startX, y: trip.floor }, { x: trip.topX ?? trip.startX, y: trip.toFloor }, trip.k)
+      Object.assign(body, { x: at.x, y: at.y, on: null })
+      if (trip.k >= 1) {
         homePane = trip.to
-        Object.assign(body, { y: trip.toFloor, vx: 0, vy: 0, on: trip.onTop ?? trip.to })
+        Object.assign(body, { x: trip.topX ?? body.x, y: trip.toFloor, vx: 0, vy: 0, on: trip.onTop ?? trip.to })
         next('stepOff')
       }
     } else if (trip.phase === 'stepOff') {
-      if (trip.t >= LADDER_FADE) endTrip()
+      if (trip.t >= gearOf(trip).fade) endTrip()
     } else if (trip.phase === 'hop') {
       // Up a little, then down through the divider and out of the top of the pane below.
       const k = Math.min(1, trip.t / DROP_HOP)
@@ -836,7 +951,8 @@ export function activate(api) {
     }
 
     // Your answer is wanted, or you're typing: come back to the message box.
-    const wanted = mood === 'listening' || mood === 'waiting'
+    // Only those the "Come when you type" setting calls; the rest stay where they are.
+    const wanted = (mood === 'listening' || mood === 'waiting') && comesWhenCalled()
     if (wanted && chatPane && here.pane !== chatPane && visit(chatPane)) return
     if (wanted && composer && here.pane === chatPane && body.y < composer.y - 26 * unit()) {
       if (composer.y - body.y > HOP_DOWN) return stepOff()
@@ -864,9 +980,11 @@ export function activate(api) {
     } else if (mood === 'listening') {
       goal = null
       const caret = caretX()
-      // Stand a little to the right of the cursor, looking back at it.
-      if (caret !== null && walk(Math.max(from, Math.min(caret + 14 * unit(), to)), speed * 3, seconds)) dir = -1
+      // Stand by the cursor (each Claw'd at a spot of its own), looking back at it.
+      const spot = caret === null ? null : Math.max(from, Math.min(caret + (14 + current.near * 60) * unit(), to))
+      if (spot !== null && walk(spot, speed * 3, seconds)) dir = caret < body.x ? -1 : 1
     } else if (mood === 'idle') {
+      if (pastime) return doPastime(seconds, here, from, to)
       if (goal === null && now >= decideAt) {
         if (api.settings.get('roam') && Math.random() < VISIT_CHANCE && visitSomewhere()) return
         if (Math.random() < LADDER_CHANCE && climbSomething()) return
@@ -876,6 +994,7 @@ export function activate(api) {
           stepOff()
           return
         }
+        if (api.settings.get('pastimes') && Math.random() < PASTIME_CHANCE && startPastime(here, from, to)) return
         if (here.low || Math.random() < 0.75) goal = wander(here)
         else dir = -dir
         decideAt = now + 3 + Math.random() * 5
@@ -896,6 +1015,98 @@ export function activate(api) {
     }
   }
 
+  // ---- Pastimes (pastimes.js) ----
+
+  /** Another idle Claw'd on the same ledge, near enough to do something together. */
+  function partnerFor(here) {
+    return pets.find(
+      (o) => o !== current && o.mood === 'idle' && !o.trip && !o.errand && !o.pastime && !o.drag && o.body?.on === here.key && Math.abs(o.body.x - body.x) < 260,
+    )
+  }
+
+  /** Take up a pastime that suits where Claw'd is. False if none does. */
+  function startPastime(here, from, to) {
+    const u = unit()
+    const partner = partnerFor(here)
+    const fits = Object.keys(PASTIMES).filter((name) => {
+      const p = PASTIMES[name]
+      // The end of a real ledge: not a floor, and not the message box.
+      if (p.spot === 'edge' && (here.step || here.low || here.solid)) return false
+      if (p.rides && to - from < 40 * u) return false
+      if (p.social && !partner) return false
+      return true
+    })
+    const name = pickPastime(fits)
+    if (!name) return false
+    const p = PASTIMES[name]
+    const [shortest, longest] = p.seconds
+    pastime = {
+      name,
+      since: now,
+      // How long it goes on once under way; walking to the spot comes first.
+      length: shortest + Math.random() * (longest - shortest),
+      until: Infinity,
+      ready: !p.spot && !p.social,
+    }
+    if (pastime.ready) pastime.until = now + pastime.length
+    if (p.social) {
+      pastime.with = [current, partner]
+      partner.pastime = pastime
+      partner.goal = null
+    }
+    goal = null
+    return true
+  }
+
+  /** Stop the pastime (for both, in a social one), and decide again soon. */
+  function endPastime() {
+    for (const other of pastime?.with ?? []) if (other !== current && other.pastime === pastime) other.pastime = null
+    pastime = null
+    decideAt = now + 2 + Math.random() * 3
+  }
+
+  function doPastime(seconds, here, from, to) {
+    const p = PASTIMES[pastime.name]
+    // Over, or it's taking too long to get going (the spot can't be reached, say).
+    if (!p || now >= pastime.until || (!pastime.ready && now - pastime.since > 10)) return endPastime()
+    const speed = api.settings.get('speed')
+    const start = () => {
+      pastime.ready = true
+      pastime.until = now + pastime.length
+      pastime.since = now
+    }
+    if (p.social) {
+      const other = pastime.with.find((o) => o !== current)
+      if (!other || other.pastime !== pastime || other.body?.on !== here.key) return endPastime()
+      const side = other.body.x >= body.x ? 1 : -1
+      // The one who asked walks over; the other waits. Then they face each other.
+      if (current === pastime.with[0] && !pastime.ready) {
+        const spot = Math.max(from, Math.min(other.body.x - side * 16 * unit(), to))
+        if (walk(spot, speed * 1.5, seconds)) start()
+      }
+      if (!walking) dir = side
+      return
+    }
+    if (p.spot === 'edge' && !pastime.ready) {
+      // To whichever end is nearer, then look out over it.
+      pastime.end ??= body.x - from < to - body.x ? -1 : 1
+      if (walk(pastime.end < 0 ? from : to, speed, seconds)) {
+        dir = pastime.end
+        start()
+      }
+      return
+    }
+    if (p.rides) {
+      // Along the ledge and back, turning at the ends.
+      body.x += dir * speed * p.rides * seconds
+      if (body.x >= to) dir = -1
+      if (body.x <= from) dir = 1
+      body.x = Math.max(from, Math.min(body.x, to))
+      return
+    }
+    body.x = Math.max(from, Math.min(body.x, to))
+  }
+
   /** Idle and listening Claw'd watches the mouse when it comes close. */
   function lookAtMouse(cx, cy) {
     const mouse = overlay.pointer()
@@ -906,6 +1117,95 @@ export function activate(api) {
     return { x: Math.abs(dx) < 30 ? 0 : Math.sign(dx), y: Math.abs(dy) < 30 ? 0 : Math.sign(dy) }
   }
 
+  // ---- Every Claw'd ----
+  // There can be several Claw'ds ("Number of Claw'ds"), and each can do everything. The
+  // variables at the top of activate (body, trip, mood, drag...) hold whichever Claw'd is
+  // loaded; `withPet` loads one, runs some code, and saves it again. Everything else
+  // (the ledges, the panes, what Claude is doing, your typing) is shared.
+
+  /** A new Claw'd's own state. The first is the original; the others drop in. */
+  const freshPet = (index) => ({
+    index,
+    pettedUntil: 0, squashUntil: 0, dazedUntil: 0, hurtSince: null,
+    trip: null, errand: null, chuteSince: null, barrier: null, homePane: null,
+    body: null, dir: index % 2 ? -1 : 1, walking: false, mood: 'idle', moodSince: 0,
+    goal: null, decideAt: 2 + index * 0.6, drag: null, hit: null, pastime: null,
+    egg: null, eggPane: null, arrived: 0, eggChecked: -index / 20,
+    // So they don't all move in step, and don't all stand on the same spot by the cursor.
+    lag: index ? Math.random() * 5 : 0,
+    near: index ? Math.random() * 2 - 1 : 0,
+  })
+  /** The Claw'd in the variables now. */
+  let current = null
+  function save(p) {
+    Object.assign(p, { pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, egg, eggPane, arrived, eggChecked })
+  }
+  function load(p) {
+    ;({ pettedUntil, squashUntil, dazedUntil, hurtSince, trip, errand, chuteSince, barrier, homePane, body, dir, walking, mood, moodSince, goal, decideAt, drag, hit, pastime, egg, eggPane, arrived, eggChecked } = p)
+    current = p
+  }
+  /** Run `fn` with Claw'd `p` loaded, then put back whichever was loaded before. */
+  function withPet(p, fn) {
+    if (current === p) return fn()
+    const before = current
+    if (before) save(before)
+    load(p)
+    try {
+      return fn()
+    } finally {
+      save(p)
+      if (before) load(before)
+    }
+  }
+  /** Do `fn` for every Claw'd in turn. */
+  const eachPet = (fn) => pets.map((p) => withPet(p, fn))
+
+  const pets = [freshPet(0)]
+  load(pets[0])
+  hit = makeHandle(pets[0])
+  save(pets[0])
+
+  /** As many Claw'ds as the setting says. The original is never the one taken away. */
+  function syncPets() {
+    const want = Math.max(1, Math.round(api.settings.get('clawds') ?? 1))
+    while (pets.length < want) {
+      const p = freshPet(pets.length)
+      p.hit = makeHandle(p)
+      pets.push(p)
+    }
+    for (const gone of pets.splice(want)) {
+      gone.drag?.hold?.release()
+      gone.hit.remove()
+    }
+  }
+
+  /** Throw every Claw'd into the air at random. Not with reduced motion on. */
+  function flingAll() {
+    if (api.app.reducedMotion()) return { ok: false, message: "Reduced motion is on, so the Claw'ds stay where they are." }
+    const toss = () => {
+      // A random direction between 10 and 60 degrees off straight up, either way, a bit
+      // faster the wider it goes so wide throws still get some height. About two in three
+      // get a parachute, which opens on the way down (and slows the sideways drift).
+      const chute = Math.random() < 0.65
+      const angle = ((10 + Math.random() * 50) * Math.PI) / 180
+      const speed = (1000 + Math.random() * 500) * (1 + (angle / Math.PI) * 1.2)
+      const vx = (Math.random() < 0.5 ? -1 : 1) * Math.sin(angle) * speed
+      const vy = -Math.cos(angle) * speed
+      return { vx, vy, on: null, thrown: true, chute, open: false, fell: 0, dive: null }
+    }
+    const count = eachPet(() => {
+      if (drag || !body) return 0
+      // Whatever trip or errand it was on ends here.
+      trip = errand = goal = hurtSince = null
+      Object.assign(body, toss())
+      decideAt = now + 3
+      return 1
+    }).reduce((a, b) => a + b, 0)
+    lastBusy = now
+    if (!count) return { ok: false, message: "No Claw'd is on screen to fling." }
+    return { ok: true, message: `Flung ${count} Claw'd${count === 1 ? '' : 's'}.` }
+  }
+
   overlay.onFrame((seconds) => {
     now += seconds
     const ctx = overlay.canvas()
@@ -914,31 +1214,82 @@ export function activate(api) {
     const busy = api.app.activity().kind !== 'idle'
     workingSince = busy ? (workingSince ?? now) : null
 
+    syncPets()
+    // A viewer of Claw'd's is open: everyone waits out of sight (and out of the way).
+    if (viewing) {
+      for (const p of pets) p.hit.style.display = 'none'
+      return
+    }
+    // The portals torn through dividers, by any Claw'd.
+    portals = portals.filter((p) => now - p.born < PORTAL_SECONDS)
+    for (const p of portals) drawPortal(ctx, { ...p, unit: unit(), age: (now - p.born) / PORTAL_SECONDS })
+    // The original last, so it stands in front.
+    for (let i = pets.length - 1; i >= 0; i--) withPet(pets[i], () => petFrame(ctx, seconds))
+  })
+
+  /** One Claw'd's frame, with it loaded: what it's doing, moving it, and drawing it. */
+  function petFrame(ctx, seconds) {
+    // Over the fall.
+    if (hurtSince !== null && now - hurtSince >= HURT_SECONDS) {
+      hurtSince = null
+      decideAt = now + 2
+    }
     lookForEgg()
     const next = currentMood()
     if (next !== mood) {
       mood = next
       moodSince = now
       goal = null
+      if (pastime) endPastime()
       decideAt = now + 2
     }
 
     const u = unit()
     const still = api.app.reducedMotion()
-    if (!body && composer) body = { x: composer.x + composer.width - 20 * u, y: composer.y, vx: 0, vy: 0, on: 'composer' }
+    if (!body && composer) {
+      // The original starts at the right of the message box; the others drop in along it.
+      body = current.index === 0
+        ? { x: composer.x + composer.width - 20 * u, y: composer.y, vx: 0, vy: 0, on: 'composer' }
+        : { x: composer.x + 20 * u + Math.random() * Math.max(0, composer.width - 40 * u), y: composer.y - (20 + Math.random() * 40) * u, vx: 0, vy: 0, on: null }
+    }
     // The "/" list only gets in the way of a Claw'd in the chat.
     const hidden = !body || !panes.length || (covered && paneAt(body.x, body.y - 6 * u) === chatPane)
 
     hit.style.display = !hidden && api.settings.get('clickable') ? '' : 'none'
     if (hidden) return
+    // Picked up: that's the end of lying there.
+    if (drag?.moved) hurtSince = null
+    // Off on a trip, picked up, or knocked off the ledge: the pastime is over.
+    if (pastime && (trip || errand || drag || body.on === null || !api.settings.get('pastimes'))) endPastime()
 
     if (still) trip = errand = null
+    // `peak` is the highest point since Claw'd last stood on something (or had hold of
+    // something): how far there is to fall.
+    if (trip || drag?.moved) body.peak = null
     if (trip) travel(seconds)
     else if (!drag?.moved) {
-      move(seconds)
-      const impact = stepBody(body, platforms, seconds, { width: overlay.width, ceiling: 10 * u, still })
+      // Laid out or brushing off: going nowhere.
+      if (hurtSince === null) move(seconds)
+      else walking = false
+      if (body.on === null) body.peak = Math.min(body.peak ?? body.y, body.y)
+      // From this high up, Claw'd flops where they land: no bouncing.
+      const splat = api.settings.get('fallHurt') ? api.settings.get('fallHurtHeight') : Infinity
+      const impact = stepBody(body, platforms, seconds, { width: overlay.width, ceiling: 10 * u, still, splat })
       if (impact > 250) squashUntil = now + 0.15
       if (impact > HARD_LANDING) dazedUntil = now + 1.5
+      // A parachute (or the like) makes it a soft landing from wherever it is.
+      if (body.open) body.peak = body.y
+      // Knocked into the air again: no more lying about.
+      if (body.on === null) hurtSince = null
+      else if (body.peak != null) {
+        // Landed for good. Too far down?
+        if (!still && body.y - body.peak >= splat) {
+          hurtSince = now
+          dazedUntil = 0
+          goal = null
+        }
+        body.peak = null
+      }
       if (body.vx) dir = body.vx < 0 ? -1 : 1
       // Reaching the divider below: through it, with a portal.
       const through = body.dive && diveThrough(body, panes)
@@ -971,26 +1322,23 @@ export function activate(api) {
     const mouse = overlay.pointer()
     if (mood === 'sleeping' && mouse && Math.hypot(mouse.x - body.x, mouse.y - body.y) < 60) lastBusy = now
 
-    // Dividers: the portals torn through them, or the push back when too slow.
-    portals = portals.filter((p) => now - p.born < PORTAL_SECONDS)
-    for (const p of portals) drawPortal(ctx, { ...p, unit: u, age: (now - p.born) / PORTAL_SECONDS })
+    // A divider pushing back, when dragged at it too slowly.
     if (drag?.moved && barrier) drawBarrier(ctx, { ...barrier, unit: u, t: now })
 
     glowUnderfoot(ctx)
 
-    // The ladder: rising, being climbed, then fading away behind.
-    if (trip && ['raise', 'climb', 'stepOff'].includes(trip.phase)) {
-      drawLadder(ctx, {
-        x: trip.startX,
-        bottom: trip.floor,
-        top: trip.toFloor,
-        unit: u,
-        grow: trip.phase === 'raise' ? Math.min(1, trip.t / LADDER_RAISE) : 1,
-        alpha: trip.phase === 'stepOff' ? Math.max(0, 1 - trip.t / LADDER_FADE) : 1,
-      })
+    // The climbing gear (see gear.js): set up, climbed, then put away, behind Claw'd.
+    const gear = trip && ['raise', 'climb', 'stepOff'].includes(trip.phase) ? gearOf(trip) : null
+    if (gear) {
+      const k = trip.phase === 'raise' ? 0 : trip.phase === 'climb' ? (trip.k ?? 0) : 1
+      gear.draw(ctx, { x: trip.startX, topX: trip.topX ?? trip.startX, bottom: trip.floor, top: trip.toFloor, feet: body.y, feetX: body.x, dir, unit: u, phase: trip.phase, t: trip.t, k, still })
     }
+    const climbPose = gear && trip.phase === 'climb' ? (gear.pose ?? 'climbing') : null
 
     chuteSince = body.open && !drag?.moved ? (chuteSince ?? now) : null
+    // Each fall picks what to float down on (pastimes.js): parachute, umbrella or balloons.
+    if (body.open && !body.canopy) body.canopy = pickCanopy()
+    if (body.on !== null) body.canopy = null
     const chute = chuteSince === null ? 0 : Math.min(1, 0.3 + (now - chuteSince) * 4)
     // A parachute swings a little from side to side.
     const sway = chute ? Math.round(Math.sin(now * 3) * 2) * u : 0
@@ -1003,30 +1351,37 @@ export function activate(api) {
     const arena = (mood === 'hunting' || mood === 'egg') && panes.find((p) => p.id === homePane)
     if (arena) dir = body.x < arena.x + arena.width / 2 ? 1 : -1
 
-
+    // A pastime under way (pastimes.js) poses the arms, lifts the body and adds props.
+    const fun = pastime?.ready && mood === 'idle' ? PASTIMES[pastime.name] : null
+    const f = fun && { t: (now - pastime.since) * (still ? 0.25 : 1), still, role: Math.max(0, pastime.with?.indexOf(current) ?? 0) }
     drawClawd(ctx, {
       x: body.x + sway,
       floor: body.y,
       unit: u,
       mood,
-      extra: mood === 'egg' ? (kit) => drawEgg(egg, kit) : undefined,
-      t: (now - moodSince) * (still ? 0.25 : 1),
+      extra:
+        mood === 'egg'
+          ? (kit) => (typeof egg === 'string' ? drawEgg(egg, kit) : drawOutfit(egg, kit))
+          : fun?.draw
+            ? (kit) => fun.draw(kit, f)
+            : undefined,
+      // Getting over a fall is timed from the landing itself.
+      t: mood === 'hurt' ? now - (hurtSince ?? now) : (now - moodSince + current.lag) * (still ? 0.25 : 1),
       dir,
-      walking,
-      petted: now < pettedUntil,
+      walking: walking && !fun?.rides,
+      petted: now < pettedUntil && mood !== 'hurt',
       still,
-      air: body.on === null && !chute && trip?.phase !== 'through' && trip?.phase !== 'climb',
+      air: body.on === null && !chute && trip?.phase !== 'through' && climbPose !== 'climbing',
       chute,
-      climbing: trip?.phase === 'climb',
+      canopy: body.canopy,
+      climbing: climbPose === 'climbing',
       squash: now < squashUntil,
-      tired: workingSince !== null && now - workingSince > TIRED_AFTER,
-      look: lookAtMouse(body.x, body.y - 6 * u),
+      tired: workingSince !== null && now - workingSince > TIRED_AFTER && followsClaude(),
+      look: fun?.look ?? lookAtMouse(body.x, body.y - 6 * u),
+      arms: fun?.arms?.(f.t, f),
+      bounce: fun?.bounce?.(f.t, f) ?? 0,
     })
     if (doorway) drawDoor(ctx, { ...doorway, layer: 'front' })
-
-
-
-
     // Only touch the page when something moved.
     const place = `translate(${Math.round(body.x - 7 * u)}px, ${Math.round(body.y - 11 * u)}px)`
     if (hit.style.transform !== place) hit.style.transform = place
@@ -1037,61 +1392,217 @@ export function activate(api) {
     }
     const title = `Claw'd is ${MOODS[mood] ?? 'up to something'}. Click to pet, drag to move.`
     if (hit.title !== title) hit.title = title
-  })
+  }
 
-  /** Every outfit side by side, for looking at without waiting for it to happen. */
-  function showWardrobe() {
+  /** Is the wardrobe open? The Claw'ds hide meanwhile, so they don't walk over it. */
+  let viewing = 0
+
+  /**
+   * The wardrobe: everything Claw'd can wear and get up to, side by side. The outfits,
+   * each climbing gear (live, then stopped at four moments of a climb), each pastime, and
+   * each thing to float down on. `start` scrolls to a part: outfits, gear, pastimes, down.
+   */
+  function showWardrobe(start) {
     api.ui.showViewer({
       title: "Claw'd's wardrobe",
       mount(el) {
-        const grid = document.createElement('div')
-        grid.className = 'clawd-wardrobe'
+        const root = document.createElement('div')
+        root.className = 'clawd-showcase'
         const ratio = window.devicePixelRatio || 1
-        const cards = Object.entries(MOODS).filter(([name]) => name !== 'hunting').map(([name, label]) => {
-          const card = document.createElement('figure')
-          card.className = 'clawd-card'
+        const cards = []
+        const section = (title, key) => {
+          const h = document.createElement('h3')
+          h.textContent = title
+          h.dataset.section = key
+          const grid = document.createElement('div')
+          grid.className = 'clawd-wardrobe'
+          root.append(h, grid)
+          return grid
+        }
+        const card = (grid, label, width, height, draw, wide) => {
+          const fig = document.createElement('figure')
+          fig.className = 'clawd-card' + (wide ? ' clawd-card-wide' : '')
           const canvas = document.createElement('canvas')
-          canvas.width = 156 * ratio
-          canvas.height = 104 * ratio
-          canvas.style.width = '156px'
+          canvas.width = width * ratio
+          canvas.height = height * ratio
+          canvas.style.width = `${width}px`
           const caption = document.createElement('figcaption')
           caption.textContent = label
-          card.append(canvas, caption)
-          grid.append(card)
-          return { name, ctx: canvas.getContext('2d') }
-        })
-        el.append(grid)
+          fig.append(canvas, caption)
+          grid.append(fig)
+          cards.push({ ctx: canvas.getContext('2d'), width, height, draw })
+        }
+        const ink = getComputedStyle(el).color
+        const U = 3
+        const ground = (ctx, x, y, w) => {
+          ctx.fillStyle = '#8a93a0'
+          ctx.fillRect(x, y, w, 3)
+        }
 
+        // ---- Outfits: one for each mood (the Infernal one is a secret) ----
+        const outfits = section('Outfits', 'outfits')
+        for (const [name, label] of Object.entries(MOODS)) {
+          if (name === 'hunting') continue
+          card(outfits, label, 156, 104, (ctx, s, still) => {
+            // Delegating has helpers behind it, so it stands further right.
+            drawClawd(ctx, { x: name === 'delegating' ? 108 : 72, floor: 100, unit: 4, mood: name, t: s, dir: 1, walking: false, petted: false, still })
+          })
+        }
+
+        // ---- Climbing gear: a live climb, then four moments of one ----
+        const FRAME = 150
+        const H = 196
+        const gearScene = (ctx, name, phase, tt, k, still) => {
+          const g = GEAR[name]
+          const floor = 186
+          const top = 66
+          const x = 40
+          const topX = x + Math.tan(((g.angle ?? 0) * Math.PI) / 180) * (floor - top) * 0.6
+          ground(ctx, 0, floor, FRAME)
+          ground(ctx, topX - 28, top, 56)
+          const feet =
+            phase === 'raise'
+              ? { x, y: floor - (g.lift ? g.lift(tt, U) : 0) }
+              : phase === 'climb'
+                ? climbPoint(g, { x, y: floor }, { x: topX, y: top }, k)
+                : { x: topX, y: top }
+          const d = topX < x ? -1 : 1
+          g.draw(ctx, { x, topX, bottom: floor, top, feetX: feet.x, feet: feet.y, dir: d, unit: U, phase, t: tt, k: phase === 'raise' ? 0 : phase === 'climb' ? k : 1, still })
+          drawClawd(ctx, {
+            x: feet.x, floor: feet.y, unit: U, mood: 'idle', t: tt, dir: d, walking: false, petted: false, still,
+            air: phase === 'climb' && g.pose === 'held', climbing: phase === 'climb' && g.pose === 'climbing',
+          })
+        }
+        const gears = section('Climbing gear', 'gear')
+        for (const name of Object.keys(GEAR)) {
+          const g = GEAR[name]
+          const rise = 120
+          const climb = rise / g.climbSpeed(rise, api.settings.get('speed'))
+          const moments = [
+            ['getting ready', 'raise', g.raise * 0.7, 0],
+            ['on the way', 'climb', climb * 0.35, 0.35],
+            ['nearly there', 'climb', climb * 0.75, 0.75],
+            ['up!', 'stepOff', g.fade * 0.3, 1],
+          ]
+          card(gears, `${g.label}${g.angle ? ` (reaches ${g.angle}° to the side)` : ''}`, FRAME * 5, H, (ctx, s, still) => {
+            const frames = [['live'], ...moments]
+            frames.forEach(([label, phase, tt, k], i) => {
+              ctx.save()
+              ctx.translate(i * FRAME, 0)
+              ctx.beginPath()
+              ctx.rect(0, 0, FRAME, H)
+              ctx.clip()
+              if (i === 0) {
+                // The whole climb, over and over, with a pause at the end.
+                const cycle = g.raise + climb + g.fade + 0.8
+                const c = s % cycle
+                if (c < g.raise) gearScene(ctx, name, 'raise', c, 0, still)
+                else if (c < g.raise + climb) gearScene(ctx, name, 'climb', c - g.raise, (c - g.raise) / climb, still)
+                else gearScene(ctx, name, 'stepOff', Math.min(c - g.raise - climb, g.fade), 1, still)
+              } else gearScene(ctx, name, phase, tt, k, still)
+              ctx.fillStyle = ink
+              ctx.font = '11px sans-serif'
+              ctx.fillText(label, 6, 14)
+              if (i) {
+                ctx.fillStyle = '#8a93a0'
+                ctx.fillRect(0, 22, 1, H - 30)
+              }
+              ctx.restore()
+            })
+          }, true)
+        }
+
+        // ---- Pastimes ----
+        const fun = section('Pastimes', 'pastimes')
+        for (const [name, p] of Object.entries(PASTIMES)) {
+          card(fun, p.label, 220, 210, (ctx, s, still) => {
+            const f = (role) => ({ t: s, still, role })
+            const pose = (x, floorY, d, role) => ({
+              x, floor: floorY, unit: U, mood: 'idle', t: s, dir: d, walking: false, petted: false, still,
+              look: p.look, arms: p.arms?.(s, f(role)), bounce: p.bounce?.(s, f(role)) ?? 0,
+              extra: p.draw ? (kit) => p.draw(kit, f(role)) : undefined,
+            })
+            if (p.social) {
+              ground(ctx, 0, 150, 220)
+              drawClawd(ctx, pose(86, 150, 1, 0))
+              drawClawd(ctx, pose(134, 150, -1, 1))
+            } else if (p.spot === 'edge') {
+              // Out over the end of a ledge, line dangling below.
+              ground(ctx, 0, 90, 118)
+              drawClawd(ctx, pose(100, 90, 1, 0))
+            } else if (p.rides) {
+              ground(ctx, 0, 150, 220)
+              const k = still ? 0 : Math.sin(s * 1.2)
+              drawClawd(ctx, pose(110 + k * 70, 150, Math.cos(s * 1.2) >= 0 ? 1 : -1, 0))
+            } else {
+              ground(ctx, 0, 150, 220)
+              drawClawd(ctx, pose(110, 150, 1, 0))
+            }
+          })
+        }
+
+        // ---- Ways down ----
+        const down = section('Ways down', 'down')
+        for (const [canopy, label] of [['parachute', 'Parachute'], ['umbrella', 'Umbrella'], ['balloons', 'Balloons']]) {
+          card(down, label, 160, 160, (ctx, s, still) => {
+            const sway = still ? 0 : Math.round(Math.sin(s * 3) * 2) * U
+            const fall = still ? 0 : (s * 18) % 30
+            drawClawd(ctx, { x: 80 + sway, floor: 128 + fall, unit: U, mood: 'idle', t: s, dir: 1, walking: false, petted: false, still, chute: 1, canopy })
+          })
+        }
+
+        el.append(root)
+        if (start) root.querySelector(`[data-section="${start}"]`)?.scrollIntoView()
+        viewing++
         let frame = 0
         const draw = (ms) => {
           const still = api.app.reducedMotion()
-          for (const { name, ctx } of cards) {
-            ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-            ctx.clearRect(0, 0, 156, 104)
-            // Delegating has helpers behind it, so it stands further right.
-            const cx = name === 'delegating' ? 108 : 72
-            drawClawd(ctx, { x: cx, floor: 100, unit: 4, mood: name, t: (ms / 1000) * (still ? 0.25 : 1), dir: 1, walking: false, petted: false, still })
+          const s = (ms / 1000) * (still ? 0.25 : 1)
+          for (const c of cards) {
+            c.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+            c.ctx.clearRect(0, 0, c.width, c.height)
+            c.draw(c.ctx, s, still)
           }
           frame = requestAnimationFrame(draw)
         }
         frame = requestAnimationFrame(draw)
         return () => {
           cancelAnimationFrame(frame)
-          grid.remove()
+          root.remove()
+          viewing--
         }
       },
     })
   }
 
-  api.commands.register({ id: 'wardrobe',title: "Claw'd: show wardrobe", run: showWardrobe })
-  api.slashCommands.register({ name: 'clawd', description: "See all of Claw'd's outfits", run: showWardrobe })
+  api.commands.register({ id: 'wardrobe', title: "Claw'd: show wardrobe (outfits, climbing gear, pastimes)", run: () => showWardrobe() })
+  /** Have Claude design the outfit for a panel again (default: the one Claw'd is in). */
+  function redesign(panel = homePane?.dataset?.tkPanel) {
+    const problem = designed.redesign(panel)
+    api.notifications.info(problem ?? "Claw'd is having new outfits designed. The old ones stay on until they're ready.")
+  }
+  api.commands.register({ id: 'redesign', title: "Claw'd: Redesign this panel's easter egg", run: () => redesign() })
+  api.slashCommands.register({
+    name: 'clawd',
+    description: "See all of Claw'd's outfits, \"tricks\" for the climbing gear and pastimes, or \"redesign\" the outfit for the panel Claw'd is in",
+    argumentHint: '[tricks | redesign [panel id]]',
+    run: (args) => {
+      const [word, panel] = args.trim().split(/\s+/)
+      if (word === 'redesign') redesign(panel || undefined)
+      else if (word === 'tricks' || word === 'gear') showWardrobe('gear')
+      else showWardrobe()
+    },
+  })
   api.commands.register({
     id: 'visit',
     title: "Claw'd: visit another pane",
     run: () => {
       lastBusy = now
-      const here = body && platforms.find((p) => p.key === body.on)
-      if (api.app.reducedMotion() || !here || !visitSomewhere()) {
+      const went = eachPet(() => {
+        const here = body && platforms.find((p) => p.key === body.on)
+        return !api.app.reducedMotion() && !!here && !trip && visitSomewhere()
+      })
+      if (!went.some(Boolean)) {
         api.notifications.info("Claw'd can't take a door right now: it needs a pane next to this one, and motion turned on.")
       }
     },
@@ -1101,16 +1612,49 @@ export function activate(api) {
     title: "Claw'd: climb something",
     run: () => {
       lastBusy = now
-      if (api.app.reducedMotion() || trip || !climbSomething()) {
+      const climbed = eachPet(() => !api.app.reducedMotion() && !trip && climbSomething())
+      if (!climbed.some(Boolean)) {
         api.notifications.info("Nothing to put a ladder to: Claw'd needs something high above, in a place the Climb around setting allows.")
       }
+    },
+  })
+  // A button in the title bar that flings everyone, when the setting is on.
+  let flingButton = null
+  const showFlingButton = () => {
+    const want = !!api.settings.get('flingButton')
+    if (want === !!flingButton) return
+    if (want) {
+      flingButton = api.actions.register({
+        id: 'fling',
+        slot: 'titlebar',
+        title: "Fling the Claw'ds",
+        // A throw: an arc with an arrowhead at the end.
+        icon: 'M4 20C6 12 11 7 19 6M14 3l5 3-3 5',
+        run: () => {
+          const { ok, message } = flingAll()
+          if (!ok) api.notifications.info(message)
+        },
+      })
+    } else {
+      flingButton.dispose()
+      flingButton = null
+    }
+  }
+  showFlingButton()
+  api.settings.onDidChange(showFlingButton)
+  api.commands.register({
+    id: 'fling',
+    title: "Claw'd: fling everyone",
+    run: () => {
+      const { ok, message } = flingAll()
+      if (!ok) api.notifications.info(message)
     },
   })
   api.commands.register({
     id: 'pet',
     title: "Claw'd: pet",
     run: () => {
-      pettedUntil = now + PET_HOLD
+      eachPet(() => (pettedUntil = now + PET_HOLD))
       lastBusy = now
     },
   })
