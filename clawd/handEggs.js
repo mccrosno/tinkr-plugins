@@ -93,8 +93,8 @@ export function handEggs(api) {
     packs: () => packs,
     /** Does a hand-made egg belong to this panel? */
     has: (panel) => claimed(panel).length > 0,
-    /** The names of the panel's hand-made eggs. */
-    names: (panel) => claimed(panel).map((egg) => egg.name),
+    /** The names of the hand-made eggs of a panel, or of a theme. */
+    names: (id) => all().filter((egg) => claims(egg, id) || egg.theme === id).map((egg) => egg.name),
     /** Where a panel's designed outfits are kept. Panels that share hand-made eggs
      * ("<plugin>.") share one set of designs too. */
     designPanel(panel) {

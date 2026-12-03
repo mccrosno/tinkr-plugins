@@ -1,5 +1,6 @@
-// Easter eggs Claude designs for plugin panels: all of a panel's outfits, or, where it has
-// hand-made ones, enough more to make up the number.
+// Easter eggs Claude designs for plugins' panels and themes: all of the outfits, or, where
+// there are hand-made ones, enough more to make up the number. A theme works as a panel
+// does below, under its theme id.
 //
 // When Claw'd stands in another plugin's panel, it starts the "egg" background task
 // (declared in plugin.json): Claude reads that plugin and answers with an outfit. The
@@ -120,12 +121,12 @@ function savedOutfits(text, warn) {
   return out
 }
 
-function prompt(panel, plugin, count, have) {
+function prompt(panel, plugin, count, have, theme) {
   const { minX, maxX, minY, maxY } = BOUNDS
   const others = have.length ? ` It already has ${have.map((name) => `"${name}"`).join(', ')}: make the new ones different ideas.` : ''
   return [
-    `Claw'd is a small pixel-art pet: an orange (#d97757) block 12 units wide and 8 tall, with two black eyes, little arms and four short legs. It is visiting the panel "${panel}" of the plugin "${plugin.displayName}" (folder: this one).`,
-    `Read this plugin's files (start with plugin.json, then the code that draws the panel "${panel}") to see what the panel is about. Then design ${count} different outfit${count === 1 ? '' : 's'} for Claw'd that fit it: a hat, a prop to hold, a costume, something going on in the air around it. Each should be its own idea, playful and recognisable at a tiny size.${others}`,
+    `Claw'd is a small pixel-art pet: an orange (#d97757) block 12 units wide and 8 tall, with two black eyes, little arms and four short legs. ${theme ? `The app is wearing the color theme "${panel}"` : `It is visiting the panel "${panel}"`} of the plugin "${plugin.displayName}" (folder: this one).`,
+    `Read this plugin's files (start with plugin.json, then ${theme ? 'the theme\'s colors, pictures and styles) to see what the theme looks and feels like' : `the code that draws the panel "${panel}") to see what the panel is about`}. Then design ${count} different outfit${count === 1 ? '' : 's'} for Claw'd that fit it: a hat, a prop to hold, a costume, something going on in the air around it. Each should be its own idea, playful and recognisable at a tiny size.${others}`,
     `Coordinates are in units, relative to the top-left of Claw'd's head: x = 0 is the middle of the body, which spans x -6..6 and y 0..8; the eyes are at about x -3 and x 3, y 1..3; arms at x -8 and x 6, y 3..5; legs y 8..10. Negative y is above the head. Every rectangle [x, y, w, h, "#rrggbb"] must stay inside x ${minX}..${maxX} and y ${minY}..${maxY}, with whole numbers and w, h >= 1. Rectangles are drawn in order over Claw'd, so later ones cover earlier ones. Don't cover the eyes.`,
     `Give each outfit 1 to ${MAX_FRAMES} frames (at most ${MAX_RECTS} rectangles each) for a small loop of animation (steam rising, a blink of light, a wobble), and frameMs for how long each shows. Don't write any files: just answer with the outfits.`,
   ].join('\n\n')
@@ -141,7 +142,7 @@ function prompt(panel, plugin, count, have) {
  */
 export function madeEggs(api, taken = () => []) {
   const background = api.agent?.background
-  /** panel id -> { outfits, loaded, loading, busy, job, failures, retryAt, stopped } */
+  /** panel or theme id -> { theme, outfits, loaded, loading, busy, job, failures, retryAt, stopped } */
   const known = new Map()
   const entryFor = (panel) => {
     if (!known.has(panel)) known.set(panel, { outfits: [], loaded: false, loading: false, busy: false, job: null, failures: 0, retryAt: 0, stopped: false })
@@ -157,12 +158,13 @@ export function madeEggs(api, taken = () => []) {
     return list.length ? list[Math.abs(Math.floor(seed)) % list.length] : null
   }
 
-  function egg(panel, seed = 0) {
+  function egg(panel, seed = 0, theme = false) {
     if (!panel || !wanted(panel)) return null
     if (!usable()) return known.has(panel) ? pick(panel, known.get(panel), seed) : null
     const plugin = ownerOf(panel, api.plugins.list())
     if (!plugin) return null
     const entry = entryFor(panel)
+    entry.theme = theme
     if (!entry.loaded && !entry.loading) load(panel, plugin, entry)
     else if (entry.loaded && !entry.busy && !entry.stopped && entry.outfits.length < wanted(panel)) {
       // Fewer than asked for (the setting went up, or a run failed): design the rest. After
@@ -218,7 +220,7 @@ export function madeEggs(api, taken = () => []) {
     if (count <= 0) return null
     const have = [...taken(panel), ...keep.map((o) => o.name)]
     try {
-      entry.job = await background.run('egg', { plugin: plugin.name, prompt: prompt(panel, plugin, count, have), schema: schemaFor(count) })
+      entry.job = await background.run('egg', { plugin: plugin.name, prompt: prompt(panel, plugin, count, have, entry.theme), schema: schemaFor(count) })
     } catch (err) {
       return err?.message ?? String(err)
     }
@@ -247,17 +249,17 @@ export function madeEggs(api, taken = () => []) {
   }
 
   /** Design the panel's outfits again; the old ones are worn until the new ones are ready. */
-  function redesign(panel) {
+  function redesign(panel, theme = false) {
     if (!background) return "This version of Tinkr can't run background tasks."
     const status = background.status('egg')
     if (status !== 'allowed') return `Claw'd's "egg" task isn't allowed (${status}). You can allow it in the Plugins panel.`
     const plugin = panel && ownerOf(panel, api.plugins.list())
-    if (!plugin) return "That isn't another plugin's panel: only plugin panels get designed outfits."
-    if (!wanted(panel)) return `${plugin.displayName} has enough hand-made eggs for this panel already.`
+    if (!plugin) return "That isn't another plugin's panel or theme: only plugins' panels and themes get designed outfits."
+    if (!wanted(panel)) return `${plugin.displayName} has enough hand-made eggs here already.`
     const entry = entryFor(panel)
     if (entry.busy) return `Claw'd is already designing outfits for ${plugin.displayName}.`
     // Asked for by name: forget earlier failures and stops.
-    Object.assign(entry, { failures: 0, stopped: false })
+    Object.assign(entry, { theme, failures: 0, stopped: false })
     design(panel, plugin, entry, { loud: true, fresh: true })
     return null
   }
