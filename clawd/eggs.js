@@ -23,7 +23,7 @@ const CYAN = '#4de8ff'
 const PURPLE = '#c46bff'
 
 /** Tinkr's own panels that have an egg of their own. */
-const BUILT_IN = ['console', 'terminal', 'files', 'editor', 'chats', 'tasks']
+const BUILT_IN = ['console', 'terminal', 'files', 'editor', 'chats', 'tasks', 'plugins', 'settings', 'appearance']
 
 /** Every egg drawn here, grouped by the panel it turns up in,
  * for the wardrobe's Easter eggs tab. `when` says what else it takes, if anything. */
@@ -34,6 +34,9 @@ export const EGG_GROUPS = [
   { panel: 'Editor', eggs: [{ id: 'editor', name: 'Bricklayer' }, { id: 'editor-2', name: 'Spaghetti chef' }, { id: 'editor-3', name: 'Proofreader' }] },
   { panel: 'Chats', eggs: [{ id: 'chats', name: 'Mail carrier' }, { id: 'chats-2', name: 'Tin can phone' }, { id: 'chats-3', name: 'Pigeon keeper' }] },
   { panel: 'Tasks', eggs: [{ id: 'tasks', name: 'Supervisor' }, { id: 'tasks-2', name: 'Referee' }, { id: 'tasks-3', name: 'Finish line' }] },
+  { panel: 'Plugins', eggs: [{ id: 'plugins', name: 'Electrician' }, { id: 'plugins-2', name: 'Block builder' }, { id: 'plugins-3', name: 'Unboxing' }] },
+  { panel: 'Settings', eggs: [{ id: 'settings', name: 'Mechanic' }, { id: 'settings-2', name: 'Big dial' }, { id: 'settings-3', name: 'Switchboard' }] },
+  { panel: 'Appearance', eggs: [{ id: 'appearance', name: 'House painter' }, { id: 'appearance-2', name: 'Hat parade' }, { id: 'appearance-3', name: 'Colour wheel' }] },
   { panel: "Other plugins' panels", eggs: [{ id: 'tourist', name: 'Tourist' }] },
 ]
 
@@ -338,6 +341,160 @@ const EGGS = {
       const fall = (i * 5.3 + (still ? 0 : t * 8)) % 20
       r(((i * 11) % 28) - 14, Math.round(top - 14 + fall), 1, 1, colors[i % colors.length])
     }
+  },
+
+  plugins({ r, t, top, still }) {
+    // Electrician: the plug goes in, and the lights come on.
+    r(-5, top - 3, 10, 3, YELLOW)
+    r(-7, top - 1, 14, 1, YELLOW)
+    r(19, -10, 4, 10, GREY)
+    r(20, -8, 1, 2, INK)
+    r(20, -5, 1, 2, INK)
+    const p = still ? 2 : t % 3
+    const x = p < 1.5 ? 9 + Math.round((p / 1.5) * 5) : 14
+    for (let i = 7; i < x; i++) r(i, top + 4 + (i % 4 < 2 ? 0 : 1), 1, 1, '#7a8291')
+    r(x, top + 2, 3, 5, '#59606e')
+    r(x + 3, top + 3, 2, 1, GREY)
+    r(x + 3, top + 5, 2, 1, GREY)
+    if (p >= 1.5 && cycle(t, 8, 2)) for (const [dx, dy] of [[18, -13], [21, -14], [23, -11], [17, 1]]) r(dx, dy, 1, 1, YELLOW)
+  },
+
+  'plugins-2'({ r, t, top, still }) {
+    // Snapping new blocks onto the stack.
+    r(-5, top - 2, 10, 2, RED)
+    r(-8, top - 1, 3, 1, RED)
+    const placed = still ? 3 : cycle(t, 1.2, 5)
+    const colors = [RED, BLUE, GREEN, YELLOW]
+    const block = (y, color) => {
+      r(10, y, 9, 3, color)
+      r(11, y - 1, 2, 1, color)
+      r(16, y - 1, 2, 1, color)
+    }
+    for (let i = 0; i < Math.min(placed, 4); i++) block(-3 - i * 4, colors[i])
+    if (placed < 4) block(-6 - placed * 4 - (still ? 0 : 2 - cycle(t, 5, 3)), colors[placed])
+  },
+
+  'plugins-3'({ r, t, top, still }) {
+    // Unboxing a delivery: something springs out.
+    r(-3, top - 2, 6, 2, PINK)
+    r(-1, top - 3, 2, 1, PINK)
+    const p = still ? 2 : t % 4
+    r(9, -8, 12, 8, TAN)
+    r(14, -8, 2, 8, BROWN)
+    if (p < 1) {
+      r(8, -10, 14, 2, TAN)
+      r(14, -10, 2, 2, BROWN)
+    } else {
+      const up = Math.min(7, Math.round((p - 1) * 14))
+      r(6, -9, 3, 1, TAN)
+      r(21, -9, 3, 1, TAN)
+      for (let i = 0; i < up; i++) r(14 + (i % 2), -9 - i, 2, 1, GREY)
+      r(12, -13 - up, 6, 5, PURPLE)
+      r(13, -12 - up, 1, 1, WHITE)
+      r(16, -12 - up, 1, 1, WHITE)
+    }
+  },
+
+  settings({ r, t, top, still }) {
+    // Mechanic, tightening a very stubborn bolt.
+    r(-5, top - 3, 10, 3, BLUE)
+    r(4, top - 1, 4, 1, BLUE)
+    const turn = still ? 0 : cycle(t, 3, 3)
+    r(15, top + 1, 5, 5, '#59606e')
+    r(16, top, 3, 7, '#59606e')
+    r(16, top + 2, 3, 3, GREY)
+    for (let i = 0; i < 8; i++) r(8 + i, top + 3 + Math.round(((turn - 1) * (8 - i)) / 3), 1, 2, GREY)
+    r(15, top + 2, 2, 1, GREY)
+    r(15, top + 4, 2, 1, GREY)
+    if (turn === 2) {
+      r(20, top - 2, 1, 1, YELLOW)
+      r(22, top, 1, 1, YELLOW)
+    }
+  },
+
+  'settings-2'({ r, t, top, still }) {
+    // Cranking one enormous dial, all the way up.
+    r(-6, top - 1, 12, 1, DARK)
+    r(-7, top, 2, 4, DARK)
+    r(5, top, 2, 4, DARK)
+    r(11, -14, 10, 12, GREY)
+    r(10, -12, 12, 8, GREY)
+    r(12, -12, 8, 8, DARK)
+    const step = still ? 5 : cycle(t, 2, 8)
+    const marks = [[-4, 3], [-5, 0], [-4, -3], [-2, -5], [0, -5], [2, -4], [4, -2], [4, 1]]
+    const [dx, dy] = marks[step]
+    for (let i = 1; i <= 4; i++) r(16 + Math.round((dx * i) / 5), -8 + Math.round((dy * i) / 5), 1, 1, step > 5 ? RED : WHITE)
+    for (let i = 0; i <= step; i++) r(9 + i * 2, -17, 1, 2, i > 5 ? RED : i > 3 ? YELLOW : GREEN)
+  },
+
+  'settings-3'({ r, t, top, still }) {
+    // Flipping every switch to see what happens.
+    r(-5, top - 2, 10, 2, GREEN)
+    r(-1, top - 3, 2, 1, GREEN)
+    r(9, -15, 13, 15, DARK)
+    const beat = still ? 2 : cycle(t, 2, 8)
+    for (let i = 0; i < 4; i++) {
+      const on = ((beat >> (i % 3)) & 1) === 1
+      const y = -13 + i * 3
+      r(11, y, 6, 2, on ? GREEN : GREY)
+      r(on ? 15 : 11, y, 2, 2, WHITE)
+      r(19, y, 2, 2, on ? YELLOW : '#59606e')
+    }
+    r(7, top + 3 - (beat % 2), 3, 2, '#d97757')
+  },
+
+  appearance({ r, t, top, still }) {
+    // Painting the wall, one coat at a time.
+    r(-5, top - 3, 10, 3, WHITE)
+    r(-7, top - 1, 5, 1, WHITE)
+    r(1, top - 3, 2, 2, PINK)
+    const p = still ? 0.6 : (t % 3) / 3
+    const coat = [CYAN, PINK, YELLOW][still ? 0 : cycle(t, 1 / 3, 3)]
+    const height = Math.round(p * 16)
+    r(14, -height, 9, height, coat)
+    r(13, -height - 2, 11, 3, coat)
+    r(13, -height - 2, 11, 1, GREY)
+    for (let i = 0; i < 6; i++) r(8 + i, Math.round(top + 4 + ((-height - 1 - (top + 4)) * i) / 6), 1, 1, BROWN)
+  },
+
+  'appearance-2'({ r, t, top, still }) {
+    // Trying on hats, and checking the mirror.
+    const hat = still ? 0 : cycle(t, 0.8, 3)
+    if (hat === 0) {
+      r(-4, top - 7, 8, 7, DARK)
+      r(-6, top - 1, 12, 1, DARK)
+      r(-4, top - 3, 8, 1, RED)
+    } else if (hat === 1) {
+      r(-6, top - 3, 12, 3, YELLOW)
+      for (const x of [-6, -1, 4]) r(x, top - 5, 2, 2, YELLOW)
+      r(-1, top - 2, 2, 1, RED)
+    } else {
+      r(-8, top - 1, 16, 1, PINK)
+      r(-4, top - 3, 8, 2, PINK)
+      r(3, top - 6, 2, 4, GREEN)
+    }
+    r(12, -17, 9, 14, BROWN)
+    r(13, -16, 7, 12, CYAN)
+    r(14, -15, 1, 4, WHITE)
+    r(16, -3, 1, 3, BROWN)
+    if (!still && t % 1.25 < 0.4) {
+      r(9, top - 4, 1, 3, WHITE)
+      r(8, top - 3, 3, 1, WHITE)
+    }
+  },
+
+  'appearance-3'({ r, t, top, still }) {
+    // Spinning a colour wheel to pick a theme.
+    r(-5, top - 2, 11, 2, PURPLE)
+    r(1, top - 3, 1, 1, PURPLE)
+    const spin = still ? 0 : cycle(t, 6, 6)
+    const colors = [RED, ORANGE, YELLOW, GREEN, BLUE, PURPLE]
+    const slices = [[14, -15], [18, -13], [18, -8], [14, -6], [10, -8], [10, -13]]
+    slices.forEach(([x, y], i) => r(x, y, 4, 4, colors[(i + spin) % 6]))
+    r(14, -11, 4, 4, WHITE)
+    r(15, -2, 2, 2, GREY)
+    r(15, -17, 2, 2, INK)
+    r(6, top + 3, 4, 2, TAN)
   },
 
   tourist({ r, t, top, still }) {
