@@ -1,0 +1,2513 @@
+// Voxel Valley: rendering, player, input and HUD for one panel.
+import {
+  CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
+  CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
+  GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
+  GRILLED, TOOL_IDS, heightOf,
+  DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
+  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV,
+} from './world.js'
+import { Sfx } from './audio.js'
+import { Creatures } from './creatures.js'
+import { Weather } from './weather.js'
+import { Survival, breakTime, canHarvest, damageOf, toolOf, dropOf, rollLoot } from './survival.js'
+import { Inventory } from './inventory.js'
+import { Crawlers } from './crawlers.js'
+import { Fishing } from './fishing.js'
+import { Drops } from './drops.js'
+import { Ambient } from './ambient.js'
+import { Folk, PROFESSIONS } from './folk.js'
+import { Warden } from './warden.js'
+import { Wisps } from './wisps.js'
+import { Journal } from './journal.js'
+import { MapView } from './map.js'
+import { Menu } from './menu.js'
+
+const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
+/** What cooks into what on a campfire. */
+const COOKS = { [VENISON]: ROAST, [TROUT]: GRILLED, [EEL]: GRILLED }
+const DAY_LENGTH = 600 // seconds for a full day
+const REACH = 6
+const PW = 0.3, PH = 1.8, EYE = 1.62
+const CLOUD_Y = 92
+const STRIDE = FLOATS * 4
+
+// ---------- matrices (column-major) ----------
+function mul4(a, b) {
+  const o = new Float32Array(16)
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++)
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]
+  return o
+}
+const mulAll = (...ms) => ms.reduce((a, b) => mul4(a, b))
+function perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2)
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0])
+}
+const translate = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1])
+const scale = (s) => new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1])
+function rotX(a) {
+  const c = Math.cos(a), s = Math.sin(a)
+  return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1])
+}
+function rotY(a) {
+  const c = Math.cos(a), s = Math.sin(a)
+  return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1])
+}
+const viewMatrix = (eye, yaw, pitch) => mulAll(rotX(-pitch), rotY(-yaw), translate(-eye[0], -eye[1], -eye[2]))
+
+// ---------- shaders ----------
+const VS = `
+attribute vec3 aPos; attribute vec2 aUV; attribute float aShade; attribute vec2 aLight;
+uniform mat4 uMVP; uniform vec3 uEye; uniform float uFogNear; uniform float uFogFar; uniform float uTime; uniform float uWave;
+varying vec2 vUV; varying float vShade; varying vec2 vLight; varying float vFog;
+void main() {
+  vec3 p = aPos;
+  if (uWave > 0.5 && fract(p.y) > 0.5) p.y += sin(uTime * 1.7 + p.x * 0.9 + p.z * 0.7) * 0.045 - 0.04;
+  // the tops of grass and flowers sway in the wind
+  if (aShade > 0.9205 && aShade < 0.9215) {
+    float w = uTime * 1.9 + aPos.x * 0.45 + aPos.z * 0.3;
+    p.x += sin(w) * 0.09 + sin(w * 2.3) * 0.03;
+    p.z += cos(w * 0.8) * 0.06;
+  }
+  gl_Position = uMVP * vec4(p, 1.0);
+  vUV = aUV; vShade = aShade; vLight = aLight;
+  vFog = clamp((length(p - uEye) - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
+}`
+const FS = `
+precision mediump float;
+uniform sampler2D uTex; uniform vec3 uFog; uniform float uDay; uniform vec3 uSkyTint; uniform float uAlpha; uniform float uCut;
+varying vec2 vUV; varying float vShade; varying vec2 vLight; varying float vFog;
+void main() {
+  vec4 t = texture2D(uTex, vUV);
+  if (t.a < uCut) discard;
+  vec3 light;
+  if (vShade > 1.5) light = vec3(vShade - 1.0); // glowing: 2 is full brightness
+  else {
+    vec3 sky = uSkyTint * (vLight.x * vLight.x) * uDay;
+    vec3 lamp = vec3(1.0, 0.8, 0.56) * (vLight.y * vLight.y) * 1.2;
+    light = (max(sky, lamp) + 0.035) * vShade;
+  }
+  gl_FragColor = vec4(mix(t.rgb * light, uFog, vFog), uAlpha);
+}`
+const SKY_VS = `attribute vec2 aPos; varying vec2 vNdc; void main() { vNdc = aPos; gl_Position = vec4(aPos, 0.9999, 1.0); }`
+const SKY_FS = `
+precision highp float;
+uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunCol;
+uniform float uNight; uniform float uTanX; uniform float uTanY; uniform float uYaw; uniform float uPitch;
+varying vec2 vNdc;
+void main() {
+  vec3 v = normalize(vec3(vNdc.x * uTanX, vNdc.y * uTanY, -1.0));
+  float cp = cos(uPitch), sp = sin(uPitch);
+  vec3 a = vec3(v.x, v.y * cp - v.z * sp, v.y * sp + v.z * cp);
+  float cy = cos(uYaw), sy = sin(uYaw);
+  vec3 d = vec3(a.x * cy + a.z * sy, a.y, -a.x * sy + a.z * cy);
+  float up = max(d.y, 0.0);
+  vec3 col = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, up));
+  float sd = dot(d, uSunDir);
+  col += uSunCol * (smoothstep(0.9990, 0.9994, sd) * 1.6 + pow(max(sd, 0.0), 48.0) * 0.4 + pow(max(sd, 0.0), 6.0) * 0.12);
+  float md = dot(d, -uSunDir);
+  float moon = smoothstep(0.9993, 0.9996, md);
+  vec3 q = d * 160.0; vec3 cell = floor(q);
+  float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float star = step(0.9975, h) * step(length(fract(q) - 0.5), 0.3) * smoothstep(0.0, 0.2, d.y);
+  col += uNight * (vec3(0.85, 0.88, 1.0) * moon * (0.8 + 0.2 * step(0.35, fract(sin(dot(floor(d * 3000.0), vec3(1.7, 9.2, 3.1))) * 91.7)))
+    + vec3(0.9, 0.92, 1.0) * star * (1.0 - moon));
+  gl_FragColor = vec4(col, 1.0);
+}`
+const CLOUD_VS = `
+attribute vec2 aPos; uniform mat4 uMVP; uniform vec3 uCenter; uniform float uSize; uniform float uY;
+varying vec2 vXZ;
+void main() { vXZ = uCenter.xz + aPos * uSize; gl_Position = uMVP * vec4(vXZ.x, uY, vXZ.y, 1.0); }`
+const CLOUD_FS = `
+precision highp float;
+uniform float uTime; uniform vec3 uCol; uniform vec3 uEye; uniform float uFar; uniform float uCover;
+varying vec2 vXZ;
+float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float nn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main() {
+  vec2 p = vXZ * 0.018 + vec2(uTime * 0.012, uTime * 0.004);
+  float v = nn(p) * 0.55 + nn(p * 2.1 + 3.7) * 0.3 + nn(p * 4.3 + 7.1) * 0.15;
+  float a = smoothstep(0.5 - uCover * 0.24, 0.64 - uCover * 0.2, v);
+  a *= 1.0 - smoothstep(uFar * 0.55, uFar, length(vXZ - uEye.xz));
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(uCol * (0.82 + 0.18 * smoothstep(0.5, 0.75, v)), a * 0.8);
+}`
+const LINE_VS = `attribute vec3 aPos; uniform mat4 uMVP; void main() { gl_Position = uMVP * vec4(aPos, 1.0); }`
+const LINE_FS = `precision mediump float; uniform vec4 uColor; void main() { gl_FragColor = uColor; }`
+
+function compile(gl, vs, fs) {
+  const p = gl.createProgram()
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type)
+    gl.shaderSource(s, src)
+    gl.compileShader(s)
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s))
+    gl.attachShader(p, s)
+  }
+  gl.linkProgram(p)
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
+  const loc = {}
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)
+  for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p, i); loc[u.name] = gl.getUniformLocation(p, u.name) }
+  const m = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES)
+  for (let i = 0; i < m; i++) { const a = gl.getActiveAttrib(p, i); loc[a.name] = gl.getAttribLocation(p, a.name) }
+  return { p, loc }
+}
+
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+const clamp01 = (v) => Math.max(0, Math.min(1, v))
+
+/** Draws a block as a small 3D icon (or a flat picture for plants) on a 32x32 canvas. */
+const root_card = (cover) => cover.querySelector('.vv-card')
+
+function drawIcon(canvas, atlas, id) {
+  const g = canvas.getContext('2d')
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  g.clearRect(0, 0, 32, 32)
+  g.imageSmoothingEnabled = false
+  const B = BLOCKS[id]
+  if (!B?.tiles) return // an empty slot
+  const src = (tile) => [(tile % ATLAS_COLS) * 16, Math.floor(tile / ATLAS_COLS) * 16]
+  if (B.plant || B.item) {
+    const [sx, sy] = src(B.tiles[0])
+    g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
+    return
+  }
+  const face = (tile, m, dark) => {
+    const [sx, sy] = src(tile)
+    g.setTransform(...m)
+    g.drawImage(atlas, sx, sy, 16, 16, 0, 0, 16, 16)
+    if (dark) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(0, 0, 16, 16) }
+  }
+  face(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9], 0)
+  face(B.tiles[1], [0.875, 0.4375, 0, 0.875, 2, 9], 0.22)
+  face(B.tiles[1], [0.875, -0.4375, 0, 0.875, 16, 16], 0.4)
+  g.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+export class Game {
+  /**
+   * @param {HTMLElement} host
+   * @param {{ seed: string, renderDistance: number, sensitivity: number, fov: number, volume: number,
+   *   load(key: string): any, save(key: string, value: any): void, log: any }} opts
+   */
+  constructor(host, opts) {
+    this.opts = opts
+    this.visible = false
+    this.playing = false
+    this.paletteOpen = false
+    this.fallbackLook = false
+    this.keys = new Set()
+    this.mouse = { left: false, right: false, repeat: 0 }
+    this.slot = 0
+    this.hotbar = HOTBAR.slice()
+    this.lastSpace = 0
+    this.time = 0
+    this.fpsAcc = 0
+    this.fpsFrames = 0
+    this.fps = 0
+    this.lastRender = 0
+    this.unloadTick = 0
+    this.particles = []
+    this.swing = 0
+    this.walk = 0
+    this.stepDist = 0
+    this.wasInWater = false
+    this.disposers = []
+    this.sfx = new Sfx()
+    this.sfx.setVolume((opts.volume ?? 50) / 100)
+
+    this.buildDom(host)
+    this.applyScale()
+    this.survival = new Survival(this.root)
+    this.inv = new Inventory(this.root, {
+      survival: this.survival,
+      icon: (c, id) => drawIcon(c, this.atlas, id),
+      dropAtFeet: (id, n, wear) => { const p = this.player.pos, f = this.forward(); this.drops.spawn(id, n, p[0] + f[0] * 0.8, p[1] + 1.2, p[2] + f[2] * 0.8, f, 1.5, wear) },
+      crafted: (id) => this.crafted(id),
+      sound: (k, m) => this.sfx.play(k, m),
+      changed: () => this.drawHotbar(),
+      slot: () => this.slot,
+    })
+    this.map = new MapView(this.root)
+    this.journal = new Journal(this.root, this.sfx)
+    this.journal.onChange(() => this.drawJournal())
+    this.sleepEl = document.createElement('div')
+    this.sleepEl.className = 'vv-sleep'
+    this.root.append(this.sleepEl)
+    this.mining = null
+    this.atlas = makeAtlas()
+    this.tileCols = tileColors(this.atlas)
+    this.survival.setAtlas(this.atlas)
+    this.initGL()
+    this.loadWorld()
+    this.menu = new Menu(root_card(this.cover), {
+      paused: () => this.started,
+      play: () => this.playOrWake(),
+      dead: () => this.deathInfo(),
+      worlds: () => this.worlds,
+      current: () => this.worldEntry(),
+      playWorld: (id) => this.switchWorld(id),
+      createWorld: (o) => this.createWorld(o),
+      resetWorld: (id) => this.resetWorld(id),
+      deleteWorld: (id) => this.deleteWorld(id),
+      setMode: (m) => this.setMode(m),
+      mode: () => this.survival.mode,
+      renderNotes: (el) => this.journal.render(el),
+      notesCount: () => `${this.journal.done.size} of ${this.journal.total}`,
+      openSettings: opts.openSettings,
+      message: () => this.msg.textContent,
+    })
+    this.menu.show('main')
+    this.drawHotbar()
+    this.buildPalette()
+    this.bindInput()
+
+    this.ro = new ResizeObserver(() => this.resize())
+    this.ro.observe(this.root)
+    // Whether the panel is really on screen: Tinkr's own signal can miss a change around a reload.
+    this.onScreen = false
+    this.io = new IntersectionObserver((entries) => {
+      this.onScreen = entries[entries.length - 1].isIntersecting
+      this.applyVisible()
+    })
+    this.io.observe(this.root)
+    this.resize()
+
+    // Saving goes through Tinkr's settings, which can take the mouse away, so only save while not playing.
+    this.saveTimer = setInterval(() => { if (!this.playing) this.save() }, 5000)
+    this.frame = this.frame.bind(this)
+  }
+
+  // ---------- setup ----------
+
+  buildDom(host) {
+    const root = document.createElement('div')
+    root.className = 'vv-root'
+    root.tabIndex = 0
+    root.innerHTML = `
+      <canvas class="vv-canvas"></canvas>
+      <div class="vv-water"></div>
+      <div class="vv-flashlight"></div>
+      <div class="vv-bossbar" hidden><b>The Ember Warden</b><div class="vv-bosshp"><i></i></div></div>
+      <div class="vv-cross"></div>
+      <div class="vv-info"></div>
+      <div class="vv-name"></div>
+      <div class="vv-hotbar"></div>
+      <div class="vv-palette" hidden>
+        <div class="vv-card">
+          <div class="vv-ptitle">Choose a block for this slot</div>
+          <div class="vv-grid"></div>
+          <div class="vv-bagwrap"></div>
+          <div class="vv-craft"></div>
+          <div class="vv-talk"></div>
+        </div>
+      </div>
+      <div class="vv-cover">
+        <div class="vv-card vv-menucard"></div>
+      </div>`
+    host.append(root)
+    this.root = root
+    this.canvas = root.querySelector('.vv-canvas')
+    this.waterEl = root.querySelector('.vv-water')
+    this.info = root.querySelector('.vv-info')
+    this.nameEl = root.querySelector('.vv-name')
+    this.hotbarEl = root.querySelector('.vv-hotbar')
+    this.paletteEl = root.querySelector('.vv-palette')
+    this.cover = root.querySelector('.vv-cover')
+    this.msg = document.createElement('div') // problems to tell the player about, shown on the menu
+  }
+
+  initGL() {
+    const gl = this.canvas.getContext('webgl', { antialias: false, alpha: false })
+    if (!gl) {
+      this.msg.textContent = 'WebGL is not available here, so the world cannot be drawn.'
+      this.gl = null
+      return
+    }
+    this.gl = gl
+    this.msg.textContent = ''
+    this.opts.log.info(`Graphics: ${gl.getParameter(gl.VERSION)}, lost=${gl.isContextLost()}`)
+    this.prog = compile(gl, VS, FS)
+    this.skyProg = compile(gl, SKY_VS, SKY_FS)
+    this.cloudProg = compile(gl, CLOUD_VS, CLOUD_FS)
+    this.lineProg = compile(gl, LINE_VS, LINE_FS)
+    this.tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, this.tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    this.quadBuf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW)
+    this.lineBuf = gl.createBuffer()
+    this.dynBuf = gl.createBuffer()
+    if (this.world) for (const c of this.world.chunks.values()) { c.buf = c.wbuf = null; c.dirty = true }
+  }
+
+  /** The list of worlds, made from the old single "seed" setting the first time. */
+  loadWorldList() {
+    const list = this.opts.load('worlds')
+    this.worlds = Array.isArray(list) ? list.filter((w) => w && typeof w.id === 'string' && typeof w.seed === 'string') : []
+    if (!this.worlds.length) {
+      const seed = String(this.opts.seed || 'valley')
+      const p = this.opts.load(`save.player.${seed}`)
+      this.worlds = [{ id: seed, name: seed === 'valley' ? 'The Valley' : seed, seed, mode: p?.survival?.mode === 'survival' ? 'survival' : 'creative', created: Date.now(), played: Date.now() }]
+    }
+    const cur = this.opts.load('currentWorld')
+    this.worldId = this.worlds.some((w) => w.id === cur) ? cur : this.worlds[0].id
+  }
+
+  worldEntry() {
+    return this.worlds.find((w) => w.id === this.worldId) || this.worlds[0]
+  }
+
+  saveWorldList() {
+    this.opts.save('worlds', this.worlds)
+    this.opts.save('currentWorld', this.worldId)
+  }
+
+  switchWorld(id) {
+    if (id === this.worldId) return
+    this.save()
+    this.worldId = id
+    this.started = false
+    this.loadWorld()
+  }
+
+  createWorld({ name, seed, mode }) {
+    const id = 'w' + Date.now().toString(36)
+    this.worlds.push({ id, name: String(name).slice(0, 40), seed: String(seed).slice(0, 40), mode: mode === 'creative' ? 'creative' : 'survival', created: Date.now(), played: 0 })
+    this.switchWorld(id)
+  }
+
+  /** Back to how the land was made: building, bag and progress all gone. */
+  resetWorld(id) {
+    this.opts.save(`save.edits.${id}`, null)
+    this.opts.save(`save.player.${id}`, null)
+    if (id !== this.worldId) return
+    this.started = false
+    this.loadWorld(true)
+  }
+
+  deleteWorld(id) {
+    this.opts.save(`save.edits.${id}`, null)
+    this.opts.save(`save.player.${id}`, null)
+    this.worlds = this.worlds.filter((w) => w.id !== id)
+    if (!this.worlds.length) this.worlds.push({ id: 'w' + Date.now().toString(36), name: 'World 1', seed: Math.random().toString(36).slice(2, 8), mode: 'survival', created: Date.now(), played: 0 })
+    if (id === this.worldId) { this.worldId = this.worlds[0].id; this.started = false; this.loadWorld(true) }
+    else this.saveWorldList()
+  }
+
+  /** Loads the current world. `fresh`: its saves were just wiped, so ignore anything held in memory. */
+  loadWorld(fresh) {
+    if (!this.worlds) this.loadWorldList()
+    if (this.world) this.dropAllChunks()
+    const entry = this.worldEntry()
+    this.worldId = entry.id
+    entry.played = Date.now()
+    this.saveWorldList()
+    this.seedText = entry.id // what its saves are filed under
+    this.lastSavedPlayer = null
+    this.world = new World(seedFromText(entry.seed), fresh ? null : this.opts.load(`save.edits.${this.seedText}`))
+    this.editsDirty = false
+    this.offsets = null
+    this.particles = []
+    this.creatures = new Creatures(this.world, this.sfx)
+    this.wisps = new Wisps(this.world, this.sfx)
+    this.ambient = new Ambient(this.world, this.sfx)
+    this.folk = new Folk(this.world, this.sfx)
+    this.warden = new Warden(this.world, this.sfx)
+    this.crawlers = new Crawlers(this.world, this.sfx)
+    this.fishing = new Fishing(this.world, this.sfx)
+    this.drops = new Drops(this.world, this.sfx)
+    this.dead = false
+    this.eating = null
+    this.nightOutside = false
+    this.weather = new Weather()
+    this.storm = 0
+    const p = fresh ? null : this.opts.load(`save.player.${this.seedText}`)
+    this.weather.restore(p?.weather)
+    this.survival.restore(p?.survival || { mode: entry.mode })
+    this.survival.revive()
+    if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0 }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
+    this.journal.restore(p?.journal)
+    // planted saplings: "x,y,z" -> game time planted
+    this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2) : [])
+    this.folk.restore(p?.folk)
+    this.warden.restore(p?.wardens)
+    this.petPending = p?.companion || null
+    this.drops.restore(p?.drops)
+    this.deathPos = Array.isArray(p?.deathPos) ? p.deathPos : null
+    this.map.mark = this.deathPos
+    this.cooking = []
+    this.scented = new Set()
+    this.drawJournal()
+    this.fallTop = null
+    this.player = { pos: [0, 0, 0], vel: [0, 0, 0], yaw: 0, pitch: 0, fly: false, onGround: false }
+    if (p && Array.isArray(p.pos) && p.pos.length >= 3 && p.pos.every(Number.isFinite)) {
+      Object.assign(this.player, { pos: p.pos.slice(0, 3), yaw: +p.yaw || 0, pitch: +p.pitch || 0, fly: !!p.fly })
+      this.time = +p.time || 0
+      if (Array.isArray(p.hotbar) && p.hotbar.length === 9 && p.hotbar.every((id) => BLOCKS[id] && id !== AIR && id !== WATER)) this.hotbar = p.hotbar.slice()
+    } else {
+      this.time = DAY_LENGTH * 0.04
+      this.spawn()
+    }
+    if (this.slotEls) this.drawHotbar()
+  }
+
+  spawn() {
+    const w = this.world
+    let sx = 8, sz = 8
+    search: for (let r = 0; r < 240; r += 4) {
+      for (let a = 0; a < 8; a++) {
+        const x = Math.round(Math.cos((a / 8) * Math.PI * 2) * r), z = Math.round(Math.sin((a / 8) * Math.PI * 2) * r)
+        if (w.heightAt(x, z) > SEA + 1) { sx = x; sz = z; break search }
+      }
+    }
+    const cx = Math.floor(sx / CS), cz = Math.floor(sz / CS)
+    if (!w.getChunk(cx, cz)) w.generate(cx, cz)
+    let y = H - 1
+    while (y > 0 && !solid(w.get(sx, y, sz)) && w.get(sx, y, sz) !== WATER) y--
+    Object.assign(this.player, { pos: [sx + 0.5, y + 1, sz + 0.5], vel: [0, 0, 0] })
+  }
+
+  dropAllChunks() {
+    const gl = this.gl
+    for (const c of this.world.chunks.values()) {
+      if (gl && c.buf) gl.deleteBuffer(c.buf)
+      if (gl && c.wbuf) gl.deleteBuffer(c.wbuf)
+    }
+    this.world.chunks.clear()
+  }
+
+  applyScale() {
+    const s = Number(this.opts.uiScale)
+    this.root.style.setProperty('--s', String(Number.isFinite(s) && s > 0 ? Math.min(2.5, Math.max(0.8, s)) : 1.4))
+  }
+
+  setOptions(opts) {
+    this.opts = opts
+    this.applyScale()
+    this.offsets = null
+    this.sfx.setVolume((opts.volume ?? 50) / 100)
+  }
+
+  save() {
+    if (!this.world) return
+    if (this.editsDirty) {
+      this.opts.save(`save.edits.${this.seedText}`, this.world.serializeEdits())
+      this.editsDirty = false
+    }
+    const p = this.player
+    const pos = p.pos.map((v) => Math.round(v * 100) / 100)
+    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos }
+    const json = JSON.stringify(state)
+    if (json !== this.lastSavedPlayer) {
+      this.lastSavedPlayer = json
+      this.opts.save(`save.player.${this.seedText}`, state)
+    }
+  }
+
+  // ---------- input ----------
+
+  on(target, type, fn, options) {
+    target.addEventListener(type, fn, options)
+    this.disposers.push(() => target.removeEventListener(type, fn, options))
+  }
+
+  bindInput() {
+    const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyE', 'KeyM', 'KeyQ', 'KeyR',
+      'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
+
+    this.on(this.cover, 'mousedown', (e) => { if (!e.target.closest('input')) e.preventDefault() })
+    this.on(this.paletteEl, 'mousedown', (e) => {
+      // a click outside the grid closes it
+      if (e.target === this.paletteEl) { e.preventDefault(); this.closePalette(true) }
+    })
+    this.on(this.root, 'mousedown', (e) => {
+      if (e.target !== this.canvas) return // the canvas can be replaced, so listen on the root
+      e.preventDefault()
+      if (!this.playing) { this.begin(); return }
+      this.root.focus({ preventScroll: true })
+      if (e.button === 0) { this.mouse.left = true; this.mouse.repeat = 0.25; this.act('dig') }
+      else if (e.button === 2) { this.mouse.right = true; this.mouse.repeat = 0.25; this.act('place') }
+      else if (e.button === 1) this.act('pick')
+    })
+    this.on(window, 'mouseup', (e) => {
+      if (e.button === 0) this.mouse.left = false
+      if (e.button === 2) this.mouse.right = false
+    })
+    this.on(this.root, 'contextmenu', (e) => e.preventDefault())
+    this.on(document, 'mousemove', (e) => {
+      const locked = document.pointerLockElement === this.canvas
+      if (!this.playing || this.paletteOpen || !(locked || (this.fallbackLook && e.target === this.canvas))) return
+      const s = 0.0022 * (this.opts.sensitivity || 1)
+      const p = this.player
+      p.yaw -= e.movementX * s
+      p.pitch = Math.max(-1.55, Math.min(1.55, p.pitch - e.movementY * s))
+    })
+    this.on(this.root, 'wheel', (e) => {
+      if (!this.playing || this.paletteOpen) return
+      e.preventDefault()
+      this.selectSlot((this.slot + (e.deltaY > 0 ? 1 : -1) + 9) % 9)
+    }, { passive: false })
+    this.on(this.root, 'keydown', (e) => {
+      if (!this.playing) {
+        if (e.code === 'Enter' && (this.menu.screen === 'main' || this.menu.screen === 'dead')) { e.preventDefault(); this.playOrWake() }
+        if (e.code === 'Escape' && this.menu.screen !== 'main') { e.preventDefault(); this.menu.show('main') }
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (this.paletteOpen) {
+        if (this.inv.open && this.inv.key(e)) { e.preventDefault(); e.stopPropagation(); return }
+        if (e.code === 'Escape' || e.code === 'KeyE') { e.preventDefault(); e.stopPropagation(); this.closePalette(true) }
+        return
+      }
+      if (e.code === 'Escape') { this.end('Escape pressed'); return }
+      const digit = /^Digit([1-9])$/.exec(e.code)
+      if (digit) { e.preventDefault(); e.stopPropagation(); this.selectSlot(+digit[1] - 1); return }
+      if (!GAME_KEYS.has(e.code)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
+      if (e.code === 'KeyE') { this.openPalette(); return }
+      if (e.code === 'KeyM') { this.map.toggle(); return }
+      if (e.code === 'KeyQ') { this.dropSelected(e.shiftKey); return }
+      if (e.code === 'KeyR') { this.fishAction(); return }
+      if (e.code === 'KeyF') this.toggleFly()
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        const now = performance.now()
+        if (now - (this.lastForward || 0) < 300) {
+          this.sprintLatch = true
+          if (this.survival.on && this.survival.faint) this.flash('Too hungry to sprint: eat something')
+        }
+        this.lastForward = now
+      }
+      if (e.code === 'Space') {
+        const now = performance.now()
+        if (now - this.lastSpace < 280) { this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
+      }
+      this.keys.add(e.code)
+    })
+    this.on(this.root, 'keyup', (e) => {
+      this.keys.delete(e.code)
+      if (GAME_KEYS.has(e.code)) e.preventDefault()
+    })
+    this.on(this.root, 'focusout', (e) => {
+      if (this.root.contains(e.relatedTarget)) return
+      this.keys.clear()
+      if (this.fallbackLook && this.playing) this.end('focus left the game')
+    })
+    this.on(document, 'pointerlockchange', () => {
+      if (document.pointerLockElement === this.canvas) return
+      if (this.playing && !this.fallbackLook && !this.paletteOpen) this.end('mouse released')
+    })
+    this.watchContext(this.canvas)
+  }
+
+  /** If the browser drops the 3D context, wait briefly for it to come back, else start over on a new canvas. */
+  watchContext(canvas) {
+    this.on(canvas, 'webglcontextlost', (e) => {
+      if (canvas !== this.canvas) return
+      e.preventDefault()
+      this.gl = null
+      this.opts.log.warn('Graphics context lost; recovering')
+      clearTimeout(this.lostTimer)
+      this.lostTimer = setTimeout(() => { if (!this.gl && !this.disposed) this.recreateCanvas() }, 1000)
+    })
+    this.on(canvas, 'webglcontextrestored', () => {
+      if (canvas !== this.canvas || this.disposed) return
+      clearTimeout(this.lostTimer)
+      this.initGL()
+      this.kick()
+    })
+  }
+
+  recreateCanvas() {
+    const old = this.canvas
+    if (document.pointerLockElement === old) document.exitPointerLock()
+    const c = document.createElement('canvas')
+    c.className = 'vv-canvas'
+    old.replaceWith(c)
+    this.canvas = c
+    this.watchContext(c)
+    for (const ch of this.world.chunks.values()) { ch.buf = ch.wbuf = null; ch.dirty = true }
+    this.initGL()
+    this.resize()
+    if (this.playing) this.end('graphics rebuilt')
+    this.opts.log.info(this.gl ? 'Graphics recovered on a new canvas' : 'Could not get graphics back')
+  }
+
+  lockPointer() {
+    this.fallbackLook = false
+    try {
+      const r = this.canvas.requestPointerLock()
+      if (r && typeof r.catch === 'function') r.catch(() => { if (this.playing) this.fallbackLook = true })
+    } catch {
+      this.fallbackLook = true
+    }
+  }
+
+  begin() {
+    if (!this.gl) return
+    this.sfx.ensure()
+    this.playing = true
+    this.started = true
+    this.cover.hidden = true
+    this.root.focus({ preventScroll: true })
+    this.lockPointer()
+    this.kick()
+  }
+
+  end(reason = '') {
+    if (this.playing && reason) this.opts.log.info(`play stopped: ${reason}`)
+    this.playing = false
+    this.inv.hide()
+    this.paletteOpen = false
+    this.paletteEl.hidden = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.cover.hidden = false
+    this.msg.textContent = this.fallbackLook ? 'This window could not hold the mouse: move it over the view to look around.' : this.msg.textContent
+    this.menu.show('main')
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.save()
+  }
+
+  buildPalette() {
+    const grid = this.paletteEl.querySelector('.vv-grid')
+    BLOCKS.forEach((B, id) => {
+      if (id === AIR || id === WATER) return
+      const b = document.createElement('button')
+      b.className = 'vv-pick'
+      b.title = B.name
+      const c = document.createElement('canvas')
+      c.width = c.height = 32
+      drawIcon(c, this.atlas, id)
+      const label = document.createElement('span')
+      label.textContent = B.name
+      b.append(c, label)
+      b.addEventListener('mousedown', (e) => e.preventDefault())
+      b.addEventListener('click', () => {
+        this.hotbar[this.slot] = id
+        this.drawHotbar()
+        this.flash(B.name)
+        this.closePalette(true)
+      })
+      grid.append(b)
+    })
+  }
+
+  /** The inventory screen, with a 2x2 crafting grid (or 3x3 at a crafting table). */
+  openInventory(size = 2) {
+    this.inv.show(size)
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    this.eating = null
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+  }
+
+  /** What the player just crafted, for the field notes. */
+  crafted(id) {
+    const t = toolOf(id)
+    if (t?.kind === 'pick') this.journal.add('pick')
+    if (t?.kind === 'pick' && t.tier === 4) this.journal.add('sunpick')
+    if (t?.kind === 'blade') this.journal.add('blade')
+    if (id === LAMP) this.journal.add('lamp')
+    if (id === GLOWGOURD) this.journal.add('glowgourd')
+  }
+
+  openPalette(villager) {
+    // Creative: pick any block. Survival: the inventory. Or: talk to a villager.
+    if (this.survival.on && !villager) { this.openInventory(2); return }
+    const craft = false
+    this.paletteEl.querySelector('.vv-ptitle').textContent = villager
+      ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
+      : craft ? 'Crafting: click a recipe to make it' : 'Choose a block for this slot'
+    this.paletteEl.querySelector('.vv-grid').hidden = craft || !!villager
+    this.paletteEl.querySelector('.vv-craft').hidden = !craft
+    this.paletteEl.querySelector('.vv-bagwrap').hidden = !craft
+    this.paletteEl.querySelector('.vv-talk').hidden = !villager
+    if (villager) { this.talkingTo = villager; this.drawTalk(villager, true) }
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    this.paletteEl.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+  }
+
+  /** A villager's chat, trades and request. */
+  drawTalk(v, greet) {
+    const el = this.paletteEl.querySelector('.vv-talk')
+    const prof = PROFESSIONS[v.prof]
+    const surv = this.survival.on
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+    const icon = (id, n, have) => {
+      const w = mk('span', 'vv-ing' + (have === undefined || have >= n ? '' : ' vv-short'))
+      const c = document.createElement('canvas')
+      c.width = c.height = 32
+      drawIcon(c, this.atlas, id)
+      w.title = BLOCKS[id].name + (have === undefined ? '' : ` (you have ${have})`)
+      w.append(c, mk('b', null, have === undefined ? `×${n}` : `${n}`))
+      return w
+    }
+    if (greet) this.talkLine = prof.lines[Math.floor(Math.random() * prof.lines.length)]
+    const parts = [mk('p', 'vv-say', `“${this.talkLine}”`)]
+    if (!surv) {
+      parts.push(mk('p', 'vv-note', 'Trading and requests work in Survival, where you have a bag to trade from.'))
+      el.replaceChildren(...parts)
+      return
+    }
+    // trades
+    parts.push(mk('div', 'vv-cgroup', 'Trades'))
+    const trades = mk('div', 'vv-craft')
+    for (const tr of prof.trades) {
+      const ok = tr.give.every(([id, n]) => this.survival.count(id) >= n)
+      const b = mk('button', 'vv-recipe' + (ok ? '' : ' vv-cant'))
+      const ins = mk('span', 'vv-ins')
+      tr.give.forEach(([id, n], i) => { if (i) ins.append('+'); ins.append(icon(id, n, this.survival.count(id))) })
+      b.append(ins, mk('span', 'vv-arrow', '→'), icon(tr.get[0], tr.get[1]), mk('span', 'vv-rname', BLOCKS[tr.get[0]].name))
+      b.addEventListener('mousedown', (e) => e.preventDefault())
+      b.addEventListener('click', () => {
+        if (!tr.give.every(([id, n]) => this.survival.count(id) >= n)) { this.flash('Not enough to trade'); return }
+        const before = this.survival.bag.map((s) => ({ ...s }))
+        for (const [id, n] of tr.give) this.survival.remove(id, n)
+        for (let i = 0; i < tr.get[1]; i++) if (!this.survival.add(tr.get[0])) { this.survival.bag = before; this.flash('Your bag is full'); return }
+        this.sfx.play('trade')
+        this.journal.add('trade')
+        this.talkLine = 'Pleasure doing business!'
+        this.drawHotbar()
+        this.drawTalk(v)
+      })
+      trades.append(b)
+    }
+    parts.push(trades)
+    // the request
+    const q = this.folk.quest(v)
+    const have = this.survival.count(q.want)
+    parts.push(mk('div', 'vv-cgroup', 'A favour'))
+    const row = mk('div', 'vv-quest')
+    row.append(icon(q.want, q.n, have), mk('span', 'vv-rname', `Could you bring me ${q.n} ${BLOCKS[q.want].name}? I'll make it worth your while.`))
+    const give = mk('button', 'tk-button' + (have >= q.n ? ' primary' : ''), have >= q.n ? 'Hand over' : `${have} of ${q.n}`)
+    give.disabled = have < q.n
+    give.addEventListener('mousedown', (e) => e.preventDefault())
+    give.addEventListener('click', () => {
+      if (this.survival.count(q.want) < q.n) return
+      this.survival.remove(q.want, q.n)
+      const loot = rollLoot()
+      const got = []
+      for (const [id, n] of loot) { let k = 0; for (; k < n; k++) if (!this.survival.add(id)) break; if (k) got.push(`${k} ${BLOCKS[id].name}`) }
+      this.folk.finishQuest(v)
+      this.sfx.play('treasure')
+      this.journal.add('quest')
+      this.journal.add('quests')
+      this.journal.toast(`${v.name} thanks you`, got.join(', ') || 'Your bag was too full for the reward', true)
+      this.talkLine = 'You\'re a true friend of the valley!'
+      this.drawHotbar()
+      this.drawTalk(v)
+    })
+    row.append(give)
+    parts.push(row)
+    el.replaceChildren(...parts)
+  }
+
+  closePalette(resume) {
+    this.inv.hide()
+    this.paletteOpen = false
+    this.paletteEl.hidden = true
+    this.root.focus({ preventScroll: true })
+    if (resume && this.playing && !this.fallbackLook) this.lockPointer()
+  }
+
+  setMode(mode) {
+    if (mode === this.survival.mode) return
+    this.survival.setMode(mode)
+    if (this.survival.on) { this.player.fly = false; this.survival.revive() }
+    this.mining = null
+    this.fallTop = null
+    this.wisps.clear()
+    this.warden.clear()
+    this.crawlers.clear()
+    this.fishing.cancel()
+    this.nightOutside = false
+    this.worldEntry().mode = mode
+    this.saveWorldList()
+    this.drawHotbar()
+    this.flash(this.survival.on ? 'Survival' : 'Creative')
+  }
+
+  drawJournal() {
+    if (this.menu && !this.cover.hidden && this.menu.screen === 'notes') this.menu.show('notes')
+  }
+
+  get night() {
+    const s = Math.sin(((this.time / DAY_LENGTH) % 1) * Math.PI * 2)
+    return s < -0.05
+  }
+
+  /** A bed takes two blocks: the foot where you aim, the head beyond it, the way you're facing. */
+  placeBed(x, y, z) {
+    const w = this.world, f = this.forward()
+    const [dx, dz] = Math.abs(f[0]) > Math.abs(f[2]) ? [Math.sign(f[0]), 0] : [0, Math.sign(f[2])]
+    const free = (a, b) => { const id = w.get(a, y, b); return id === AIR || plant(id) }
+    const p = this.player.pos
+    const inMe = (a, b) => a + 1 > p[0] - PW && a < p[0] + PW && y + 1 > p[1] && y < p[1] + PH && b + 1 > p[2] - PW && b < p[2] + PW
+    if (!free(x, z) || !free(x + dx, z + dz) || !solid(w.get(x + dx, y - 1, z + dz)) || inMe(x, z) || inMe(x + dx, z + dz)) {
+      this.flash('A bed needs two clear blocks of floor')
+      return
+    }
+    this.applyChange(w.set(x, y, z, COT))
+    this.applyChange(w.set(x + dx, y, z + dz, BED_HEAD))
+    this.sfx.play('place', 'wood')
+    this.swing = 1
+    if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+    this.journal.add('build')
+  }
+
+  /** Lay raw food on a campfire; it pops off cooked after a little while. */
+  cookOn(hit) {
+    const here = this.cooking.filter((c) => c.x === hit.x && c.y === hit.y && c.z === hit.z)
+    if (here.length >= 4) { this.flash('The fire is full'); return }
+    const id = this.selectedId()
+    this.survival.take(this.slot)
+    const spots = [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]
+    const [ox, oz] = spots.find(([a, b]) => !here.some((c) => c.ox === a && c.oz === b))
+    const d = { id, count: 1, pos: [hit.x + ox, hit.y + 1.02, hit.z + oz], vel: [0, 0, 0], age: 0, wait: 0, spin: Math.random() * 6, fixed: true }
+    this.drops.list.push(d)
+    this.cooking.push({ x: hit.x, y: hit.y, z: hit.z, ox, oz, id, t: 0, d })
+    this.sfx.play('place', 'soft')
+    this.swing = 1
+    this.drawHotbar()
+    this.flash(`Cooking the ${BLOCKS[id].name.toLowerCase()}…`)
+  }
+
+  tickCooking(dt) {
+    for (const c of this.cooking) {
+      c.t += dt
+      if (Math.random() < dt * 3) this.burstSmoke(c.x + c.ox, c.y + 1.2, c.z + c.oz)
+      if (this.world.get(c.x, c.y, c.z) !== CAMPFIRE) { c.d.fixed = false; c.done = true; continue }
+      if (c.t < 8) continue
+      c.done = true
+      this.drops.list = this.drops.list.filter((d) => d !== c.d)
+      this.drops.spawn(COOKS[c.id], 1, c.x + 0.5, c.y + 1.2, c.z + 0.5)
+      this.sfx.play('pickup')
+    }
+    this.cooking = this.cooking.filter((c) => !c.done)
+  }
+
+  burstSmoke(x, y, z) {
+    const t = tileUV(46) // ash
+    this.particles.push({ p: [x, y, z], v: [(Math.random() - 0.5) * 0.3, 0.8, (Math.random() - 0.5) * 0.3], life: 1.4, size: 0.06, g: -0.2,
+      tu: t.u0, tv: t.v0, du: t.du / 4, dv: t.dv / 4, glow: false })
+  }
+
+  /** Right-click on a cot: sleep through the night, and wake here next time. */
+  useCot(hit) {
+    if (this.survival.on) {
+      this.survival.spawnPoint = [hit.x + 0.5, hit.y + 1, hit.z + 0.5]
+    }
+    if (!this.night) {
+      this.flash(this.survival.on ? 'You can only sleep at night. You will wake here now.' : 'You can only sleep at night')
+      return
+    }
+    if (this.sleeping) return
+    this.sleeping = true
+    this.sfx.play('yawn')
+    this.sleepEl.classList.add('vv-on')
+    setTimeout(() => {
+      if (this.disposed) return
+      // to just after the next sunrise
+      const day = Math.floor(this.time / DAY_LENGTH)
+      const phase = (this.time / DAY_LENGTH) % 1
+      this.time = (phase > 0.5 ? day + 1 : day) * DAY_LENGTH + DAY_LENGTH * 0.03
+      this.wisps.clear()
+      this.nightOutside = false
+      this.journal.add('sleep')
+      if (this.survival.on) this.survival.revive()
+      this.sleepEl.classList.remove('vv-on')
+      this.sleeping = false
+      this.flash('Good morning')
+    }, 1600)
+  }
+
+  /** An attack connects: hurt, and a shove away from it. */
+  hurtBy(amount, from, push = 7, cause) {
+    if (!this.survival.on || this.dead) return
+    if (cause) this.lastCause = cause
+    this.survival.hurt(amount)
+    const p = this.player
+    const dx = p.pos[0] - from[0], dz = p.pos[2] - from[2]
+    const len = Math.hypot(dx, dz) || 1
+    p.vel[0] = (dx / len) * push
+    p.vel[2] = (dz / len) * push
+    p.vel[1] = 5
+  }
+
+  /** The Warden falls: its ember heart and a share of its hoard. */
+  wardenReward(site, pos) {
+    const loot = [[52, 1], [41, 3], [CRYSTAL, 3]] // ember heart, sunstone, crystal
+    const got = [this.give(loot)]
+    for (let i = 0; i < 6; i++) this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1] + i * 0.5), Math.floor(pos[2]), 52)
+    this.journal.add('warden')
+    this.journal.toast('The Ember Warden is defeated!', got.join(', ') || 'Your bag was too full to carry its heart', false)
+    this.drawHotbar()
+  }
+
+  /**
+   * Right click with food: start eating it (hold the button). Returns true when that's what the click did.
+   * Foods you can also plant (berries, grain, gourds) are planted instead when you're full.
+   */
+  startEat() {
+    const id = this.selectedId(), B = BLOCKS[id]
+    if (!this.survival.on || !B?.food) return false
+    if (!this.survival.hungry && !this.survival.hurtAtAll) {
+      if (B.item) this.flash('You\'re full')
+      return !!B.item
+    }
+    this.eating = { t: 0, slot: this.slot, id, tick: 0 }
+    return true
+  }
+
+  /** While the button is held: munch, and finish after a moment. */
+  tickEat(dt) {
+    const e = this.eating
+    if (!e) return
+    if (!this.mouse.right || this.slot !== e.slot || this.selectedId() !== e.id) { this.eating = null; return }
+    e.t += dt
+    e.tick -= dt
+    this.swing = 0.35 + Math.abs(Math.sin(e.t * 9)) * 0.3
+    if (e.tick <= 0) {
+      e.tick = 0.24
+      this.sfx.play('munch')
+      const eye = this.eye(), f = this.forward()
+      this.burstParticles(Math.floor(eye[0] + f[0] * 0.7), Math.floor(eye[1] - 0.5), Math.floor(eye[2] + f[2] * 0.7), e.id)
+    }
+    if (e.t < 1.1) return
+    const food = BLOCKS[e.id].food
+    this.survival.take(this.slot)
+    this.survival.feed(food * 2)
+    this.survival.heal(Math.ceil(food / 3))
+    this.journal.add('eat')
+    this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}`)
+    this.eating = null
+    this.drawHotbar()
+  }
+
+  /** Q: throw one of what you hold (Shift+Q: the whole stack). */
+  dropSelected(all) {
+    if (!this.survival.on) { this.flash('Dropping things works in Survival'); return }
+    const s = this.survival.bag[this.slot]
+    if (!s.count) return
+    const id = s.id, n = all ? s.count : 1, wear = s.wear || 0
+    s.count -= n
+    if (!s.count) { s.id = AIR; s.wear = 0 }
+    const e = this.eye(), f = this.forward()
+    this.drops.spawn(id, n, e[0] + f[0] * 0.6, e[1] - 0.35, e[2] + f[2] * 0.6, f, 1.5, wear)
+    this.sfx.play('place', 'leaf')
+    this.swing = 0.6
+    this.drawHotbar()
+  }
+
+  /** Scatters things into the world at a spot (they're picked up by walking over them). */
+  spill(list, x, y, z) {
+    for (const [id, n] of list) if (n > 0) this.drops.spawn(id, n, x, y, z)
+  }
+
+  /** Whether a block of this kind is within `r` of you (for cooking by a campfire). */
+  blockNear(id, r) {
+    const p = this.player.pos
+    for (let dy = -r; dy <= r; dy++)
+      for (let dz = -r; dz <= r; dz++)
+        for (let dx = -r; dx <= r; dx++) if (this.world.get(Math.floor(p[0]) + dx, Math.floor(p[1]) + dy, Math.floor(p[2]) + dz) === id) return true
+    return false
+  }
+
+  /** A cell of this kind that your body is touching (pressed right up against counts), or null. */
+  touching(id) {
+    const p = this.player.pos, m = 0.08
+    for (let y = Math.floor(p[1] - 0.05); y <= Math.floor(p[1] + PH); y++)
+      for (let z = Math.floor(p[2] - PW - m); z <= Math.floor(p[2] + PW + m); z++)
+        for (let x = Math.floor(p[0] - PW - m); x <= Math.floor(p[0] + PW + m); x++) if (this.world.get(x, y, z) === id) return [x, y, z]
+    return null
+  }
+
+  /** Gives blocks to the bag; returns "3 Planks"-style text of what fitted. */
+  give(list) {
+    const got = []
+    const p = this.player.pos
+    for (const [id, n] of list) {
+      const k = this.survival.addN(id, n)
+      if (k < n) this.drops.spawn(id, n - k, p[0], p[1] + 0.5, p[2])
+      got.push(`${n} ${BLOCKS[id].name}`)
+    }
+    this.drawHotbar()
+    return got.join(', ')
+  }
+
+  // ---------- fishing ----------
+
+  /** R (or a click with the line out): cast, or reel in. */
+  fishAction() {
+    if (this.fishing.active) {
+      const r = this.fishing.reel()
+      this.swing = 1
+      if (r === 'catch') this.landCatch()
+      else if (r === 'early') this.flash('Too soon! The fish darted off')
+      return
+    }
+    if (this.heldTool()?.kind !== 'rod') { this.flash('Hold a fishing rod to fish (sticks and reeds, at a crafting table)'); return }
+    this.fishing.cast(this.eye(), this.forward())
+    this.swing = 1
+  }
+
+  tickFishing(dt, eye) {
+    const b = this.fishing.b
+    const ev = this.fishing.update(dt, eye)
+    if (ev === 'bite') {
+      this.flash('A bite! Reel in now')
+      this.burstParticles(Math.floor(b.pos[0]), Math.floor(b.pos[1] - 0.5), Math.floor(b.pos[2]), WATER)
+    } else if (ev === 'escaped') this.flash('It got away…')
+    else if (ev === 'dry') this.flash('Cast onto water to fish')
+    else if (ev === 'far') this.flash('You walked off, and the line came in')
+  }
+
+  /** What's on the hook: mostly fish, sometimes a little treasure or something soggy. */
+  landCatch() {
+    this.useTool(1)
+    const p = this.player.pos
+    const biome = this.world.biomeAt(Math.floor(p[0]), Math.floor(p[2]))
+    const r = Math.random()
+    let list, title
+    if (r < 0.1) { list = [rollLoot()[0]]; title = 'Something glints on the hook!' }
+    else if (r < 0.17) { list = [[[REEDS, LILY, PLANKS][Math.floor(Math.random() * 3)], 1]]; title = 'Just some soggy weeds' }
+    else {
+      const id = this.night && Math.random() < 0.45 ? GLOWFIN : biome === MIRE && Math.random() < 0.6 ? EEL : TROUT
+      list = [[id, 1]]
+      title = `Caught a ${BLOCKS[id].name}!`
+      this.journal.add('fish')
+      this.journal.add('fishes')
+      if (id === GLOWFIN) this.journal.add('glowfin')
+    }
+    this.sfx.play('catch')
+    const e = this.eye(), f = this.forward()
+    this.burstParticles(Math.floor(e[0] + f[0] * 1.5), Math.floor(e[1] - 0.3), Math.floor(e[2] + f[2] * 1.5), list[0][0])
+    if (!this.survival.on) { this.flash(title); return }
+    const got = this.give(list)
+    this.journal.toast(title, got || 'Your bag is full', true)
+  }
+
+  // ---------- companions ----------
+
+  /** Right-click a creature: offer it what's in your hand. */
+  feedCreature(c) {
+    const id = this.selectedId()
+    const wasTame = !!c.tame
+    const res = this.creatures.feed(c, id)
+    if (res === 'wrong') {
+      this.creatures.poke(c, this.eye())
+      this.flash(`${c.sp.name}s love ${BLOCKS[c.sp.food].name.toLowerCase()}`)
+      return
+    }
+    if (!wasTame && this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+    if (res === 'tamed') {
+      this.petPending = null
+      this.journal.add('tame')
+      this.journal.toast(`${c.tame.name} the ${c.sp.name} is your companion!`, 'It follows you, and sniffs out treasure nearby')
+    } else if (!wasTame) this.flash(`The ${c.sp.name} liked that. A little more…`)
+    else this.flash(`${c.tame.name} is happy to see you`)
+  }
+
+  /** Brings a saved companion back, and has it sniff for treasure caches every few seconds. */
+  tickPet(dt) {
+    if (this.petPending && !this.creatures.pet && this.creatures.restorePet(this.petPending, this.player.pos)) this.petPending = null
+    const pet = this.creatures.pet
+    if (!pet) return
+    this.sniffWait = (this.sniffWait || 0) - dt
+    if (this.sniffWait > 0) return
+    this.sniffWait = 4
+    const w = this.world
+    if (pet.sniff && w.get(...pet.sniff) !== CACHE) { pet.sniff = null; pet.pointing = false }
+    if (pet.sniff) return
+    // the nearest cache in the loaded ground around it
+    const pcx = Math.floor(pet.pos[0] / CS), pcz = Math.floor(pet.pos[2] / CS)
+    let best = null, bestD = 40
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const c = w.getChunk(pcx + dx, pcz + dz)
+        if (!c) continue
+        const d = c.data
+        for (let i = 0; i < d.length; i++) {
+          if (d[i] !== CACHE) continue
+          const x = (pcx + dx) * CS + (i % CS), z = (pcz + dz) * CS + (Math.floor(i / CS) % CS), y = Math.floor(i / (CS * CS))
+          const dist = Math.hypot(x - pet.pos[0], z - pet.pos[2])
+          if (dist < bestD) { bestD = dist; best = [x, y, z] }
+        }
+      }
+    if (!best) return
+    pet.sniff = best
+    const key = best.join(',')
+    if (!this.scented.has(key)) {
+      this.scented.add(key)
+      this.sfx.play('sniff')
+      const below = best[1] < pet.pos[1] - 2
+      this.journal.toast(`${pet.tame.name} caught a scent!`, below ? 'Treasure buried somewhere under where it waits: dig down' : 'Follow it to the treasure', true)
+    }
+  }
+
+  // ---------- the dark below ----------
+
+  /** Gloom nests still standing in delvings near you. */
+  nestsNear(eye) {
+    if (!this.survival.on) return []
+    const out = []
+    for (const s of this.world.sitesNear(eye[0], eye[2], 30)) {
+      if (s.kind !== 'delving' || !s.nest) continue
+      if (Math.hypot(s.nest[0] - eye[0], s.nest[1] - eye[1], s.nest[2] - eye[2]) > 26) continue
+      if (this.world.get(...s.nest) === NEST) out.push(s.nest)
+    }
+    return out
+  }
+
+  crawlerSlain(pos) {
+    this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1]), Math.floor(pos[2]), NEST)
+    this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1] + 0.4), Math.floor(pos[2]), GLOOMSILK)
+    this.journal.add('crawler')
+    this.journal.add('crawlers')
+    if (!this.survival.on) return
+    this.spill([[GLOOMSILK, Math.random() < 0.35 ? 2 : 1]], pos[0], pos[1] + 0.4, pos[2])
+  }
+
+  breakNest(hit) {
+    this.sfx.play('crawlerdie')
+    this.sfx.play('treasure')
+    for (let i = 0; i < 3; i++) this.burstParticles(hit.x, hit.y, hit.z, NEST)
+    this.journal.add('nest')
+    if (!this.survival.on) { this.flash('The gloom nest crumbles'); return }
+    this.spill([[GLOOMSILK, 4], [SUNSTONE, 1], [CRYSTAL, 2]], hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)
+    this.journal.toast('The gloom nest is broken!', '4 Gloom silk, 1 Sunstone, 2 Crystal')
+  }
+
+  /** Lightning in a heavy rainstorm: a bolt somewhere off in the distance, a flash, and thunder after. */
+  thunder(dt, eye) {
+    if (this.weather.kind !== 'rain' || this.weather.amount < 0.75) { this.bolt = null; return }
+    this.boltWait = (this.boltWait ?? 6) - dt
+    if (this.boltWait > 0) return
+    this.boltWait = 5 + Math.random() * 12
+    const a = Math.random() * Math.PI * 2, d = 25 + Math.random() * 45
+    const x = eye[0] + Math.cos(a) * d, z = eye[2] + Math.sin(a) * d
+    const ground = this.world.heightAt(Math.floor(x), Math.floor(z)) + 1
+    // a jagged line from the clouds down
+    const pts = []
+    let px = x, pz = z
+    for (let y = 92; y > ground; y -= 4 + Math.random() * 4) {
+      pts.push([px, y, pz])
+      px += (Math.random() - 0.5) * 3
+      pz += (Math.random() - 0.5) * 3
+    }
+    pts.push([px, ground, pz])
+    this.bolt = { pts, t: 0.28 }
+    this.lightning = 1
+    this.journal.add('storm')
+    setTimeout(() => this.sfx.play('thunder', 1, Math.max(0.35, 1 - d / 90)), (d / 70) * 1000)
+  }
+
+  /** The tool in your hand, if it's a tool. */
+  heldTool() {
+    return toolOf(this.selectedId())
+  }
+
+  /** How hard you hit right now. */
+  attackDamage() {
+    return this.survival.on ? damageOf(this.heldTool()) : 99
+  }
+
+  /** Using what's in your hand wears it down; a tool that breaks says so. */
+  useTool(n = 1) {
+    if (!this.survival.on || !this.heldTool()) return
+    const name = BLOCKS[this.selectedId()].name
+    if (this.survival.wearOut(this.slot, n)) {
+      this.sfx.play('crawlerhit')
+      this.flash(`Your ${name.toLowerCase()} broke`)
+    }
+    this.drawHotbar()
+  }
+
+  /** The block the player would place now. */
+  selectedId() {
+    return this.survival.on ? this.survival.bag[this.slot].id : this.hotbar[this.slot]
+  }
+
+  toggleFly() {
+    if (this.survival.on) { this.flash('No flying in Survival'); return }
+    const p = this.player
+    p.fly = !p.fly
+    p.vel[1] = 0
+    this.flash(p.fly ? 'Flying' : 'Walking')
+  }
+
+  selectSlot(i) {
+    this.slot = i
+    this.drawHotbar()
+    const id = this.selectedId()
+    this.flash(id === AIR ? 'Empty' : BLOCKS[id].name)
+  }
+
+  flash(text) {
+    this.nameEl.textContent = text
+    this.nameEl.classList.remove('vv-show')
+    void this.nameEl.offsetWidth
+    this.nameEl.classList.add('vv-show')
+  }
+
+  drawHotbar() {
+    if (!this.slotEls) {
+      this.slotEls = this.hotbar.map((_, i) => {
+        const s = document.createElement('div')
+        s.className = 'vv-slot'
+        const c = document.createElement('canvas')
+        c.width = c.height = 32
+        const n = document.createElement('span')
+        n.textContent = String(i + 1)
+        const bar = document.createElement('i')
+        const count = document.createElement('em')
+        s.append(c, n, bar, count)
+        s.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.selectSlot(i) })
+        this.hotbarEl.append(s)
+        return s
+      })
+    }
+    const surv = this.survival.on
+    this.slotEls.forEach((s, i) => {
+      const id = surv ? this.survival.bag[i].id : this.hotbar[i]
+      s.classList.toggle('vv-sel', i === this.slot)
+      if (s.dataset.id !== String(id)) {
+        s.dataset.id = String(id)
+        drawIcon(s.firstChild, this.atlas, id)
+      }
+      const slot = surv ? this.survival.bag[i] : null
+      s.lastChild.textContent = slot && id !== AIR && slot.count > 1 ? String(slot.count) : ''
+      const t = toolOf(id), bar = s.children[2]
+      const left = t && slot?.wear ? 1 - slot.wear / t.uses : 1
+      bar.hidden = !(t && slot?.wear)
+      bar.style.width = `${Math.max(6, left * 84)}%`
+      bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
+      s.title = id === AIR ? 'Empty' : BLOCKS[id].name + (t && slot ? ` (${t.uses - (slot.wear || 0)} uses left)` : '')
+    })
+  }
+
+  // ---------- actions ----------
+
+  eye() {
+    const p = this.player.pos
+    return [p[0], p[1] + EYE, p[2]]
+  }
+
+  forward() {
+    const { yaw, pitch } = this.player
+    return [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)]
+  }
+
+  /** The first block along your view; with `water`, water stops it too (for lily pads). */
+  raycast(water = false) {
+    const o = this.eye(), d = this.forward()
+    let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2])
+    const step = d.map((v) => (v > 0 ? 1 : -1))
+    const tDelta = d.map((v) => (v === 0 ? Infinity : Math.abs(1 / v)))
+    const tMax = d.map((v, i) => {
+      if (v === 0) return Infinity
+      const c = [x, y, z][i]
+      return v > 0 ? (c + 1 - o[i]) / v : (o[i] - c) / -v
+    })
+    let px = x, py = y, pz = z
+    let t = 0
+    while (t <= REACH) {
+      const id = this.world.get(x, y, z)
+      if (id !== AIR && (water || id !== WATER) && y >= 0) return { x, y, z, px, py, pz, id }
+      px = x; py = y; pz = z
+      if (tMax[0] < tMax[1] && tMax[0] < tMax[2]) { x += step[0]; t = tMax[0]; tMax[0] += tDelta[0] }
+      else if (tMax[1] < tMax[2]) { y += step[1]; t = tMax[1]; tMax[1] += tDelta[1] }
+      else { z += step[2]; t = tMax[2]; tMax[2] += tDelta[2] }
+    }
+    return null
+  }
+
+  applyChange(changed) {
+    if (!changed) return false
+    this.editsDirty = true
+    this.remesh(changed.now)
+    return true
+  }
+
+  act(kind) {
+    // with a line out, either button reels it in
+    if (this.fishing.active && kind !== 'pick') { this.fishAction(); return }
+    // aiming a lily pad, the water surface counts as something to place it on
+    const lilyAim = kind === 'place' && this.selectedId() === LILY
+    const hit = this.raycast(lilyAim)
+    // a creature in front of the block aimed at gets startled instead
+    if (kind !== 'pick') {
+      const eye = this.eye()
+      const blockT = hit ? Math.hypot(hit.x + 0.5 - eye[0], hit.y + 0.5 - eye[1], hit.z + 0.5 - eye[2]) - 0.5 : REACH
+      // the Ember Warden takes a hit: harder with a better pick
+      const bh = this.warden.hit(eye, this.forward(), REACH + 1)
+      if (bh && bh.t < blockT + 1) {
+        this.swing = 1
+        const r = this.warden.strike(this.attackDamage())
+        this.useTool(this.heldTool()?.kind === 'blade' ? 1 : 2)
+        if (r) this.burstParticles(Math.floor(eye[0] + this.forward()[0] * bh.t), Math.floor(eye[1] + this.forward()[1] * bh.t), Math.floor(eye[2] + this.forward()[2] * bh.t), 29)
+        return
+      }
+      // gloomcrawlers
+      const kh = this.crawlers.hit(eye, this.forward(), REACH)
+      if (kh && kh.t < blockT) {
+        this.swing = 1
+        const pos = kh.c.pos.slice()
+        this.survival.exert(0.08)
+        const dmg = this.attackDamage()
+        this.useTool(this.heldTool()?.kind === 'blade' ? 1 : 2)
+        if (this.crawlers.strike(kh.c, eye, dmg)) this.crawlerSlain(pos)
+        else this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1]), Math.floor(pos[2]), NEST)
+        return
+      }
+      // villagers: a click is a hello, and right-click opens a chat
+      const fh = this.folk.hit(eye, this.forward(), REACH)
+      if (fh && fh.t < blockT) {
+        this.sfx.play('talk', 0.8 + (fh.v.name.length % 5) * 0.08)
+        if (kind === 'place') this.openPalette(fh.v)
+        else this.flash(`${fh.v.name}: "Oh! Hello there."`)
+        return
+      }
+      // a wisp in the way takes the hit (either button)
+      const wh = this.wisps.hit(eye, this.forward(), REACH)
+      if (wh && wh.t < blockT) {
+        const pos = wh.wp.pos.slice()
+        this.swing = 1
+        const wdmg = this.survival.on ? this.attackDamage() : 6
+        this.useTool(this.heldTool()?.kind === 'blade' ? 1 : 2)
+        if (this.wisps.strike(wh.wp, eye, wdmg)) {
+          this.journal.add('wisp')
+          this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1]), Math.floor(pos[2]), 15)
+          // a dispelled wisp sometimes leaves a crystal behind
+          if (this.survival.on && Math.random() < 0.35 && this.survival.add(CRYSTAL)) {
+            this.flash('The wisp left a crystal behind')
+            this.drawHotbar()
+          }
+        }
+        return
+      }
+      const ch = this.creatures.hit(eye, this.forward(), REACH)
+      if (ch && ch.t < blockT) {
+        if (kind === 'place') this.feedCreature(ch.c)
+        else if (this.survival.on && !ch.c.tame) {
+          const at = ch.c.pos.slice()
+          const got = this.creatures.hurt(ch.c, eye, this.attackDamage())
+          this.useTool(this.heldTool()?.kind === 'blade' ? 1 : 2)
+          this.survival.exert(0.08)
+          if (got) { this.spill(got, at[0], at[1] + 0.4, at[2]); this.burstParticles(Math.floor(at[0]), Math.floor(at[1]), Math.floor(at[2]), 62) }
+        } else this.creatures.poke(ch.c, eye)
+        this.swing = 1
+        return
+      }
+    }
+    if (kind === 'place' && this.heldTool()?.kind === 'rod') { this.fishAction(); return }
+    if (kind === 'place' && (this.eating || this.startEat())) return
+    if (!hit) return
+    const w = this.world
+    if (kind === 'pick') {
+      if (this.survival.on) {
+        const at = this.survival.bag.findIndex((s) => s.id === hit.id)
+        if (at >= 0) this.selectSlot(at)
+        return
+      }
+      const at = this.hotbar.indexOf(hit.id)
+      if (at >= 0) this.selectSlot(at)
+      else { this.hotbar[this.slot] = hit.id; this.selectSlot(this.slot) }
+      return
+    }
+    if (kind === 'dig') {
+      // in Survival most blocks take a while: holding the button works on them in update()
+      if (this.survival.on && breakTime(hit.id, this.heldTool()) > 0) return
+      this.dig(hit)
+      return
+    }
+    // right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook
+    if ((hit.id === COT || hit.id === BED_HEAD) && kind === 'place') { this.useCot(hit); return }
+    if (hit.id === CRAFT_TABLE && kind === 'place') {
+      if (this.survival.on) this.openInventory(3)
+      else this.flash('Crafting is for Survival: in Creative, E has every block')
+      return
+    }
+    if (hit.id === CAMPFIRE && kind === 'place' && COOKS[this.selectedId()] && this.survival.on) { this.cookOn(hit); return }
+    // place: into a plant's own cell, otherwise next to the block aimed at
+    let { px, py, pz } = hit
+    if (plant(hit.id)) { px = hit.x; py = hit.y; pz = hit.z }
+    if (py < 0 || py >= H) return
+    const id = this.selectedId()
+    if (id === AIR) return
+    if (BLOCKS[id].item) { if (!BLOCKS[id].tool) this.flash(BLOCKS[id].food ? 'Hold right click to eat it' : 'That is for crafting, not building'); return }
+    if (id === COT) { this.placeBed(px, py, pz); return }
+    // lily pads float on water; saplings and other plants need ground under them
+    if (id === LILY) { if (w.get(px, py - 1, pz) !== WATER) { this.flash('Lily pads go on water'); return } }
+    else if (plant(id) && !solid(w.get(px, py - 1, pz))) return
+    if (solid(id)) {
+      const p = this.player.pos
+      const overlap = px + 1 > p[0] - PW && px < p[0] + PW && py + 1 > p[1] && py < p[1] + PH && pz + 1 > p[2] - PW && pz < p[2] + PW
+      if (overlap) return
+    }
+    if (this.applyChange(w.set(px, py, pz, id))) {
+      this.sfx.play('place', BLOCKS[id].sound)
+      this.swing = 1
+      if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+      this.journal.add('build')
+      this.journal.add('builder')
+      if (id === SAPLING) { this.saplings.set(`${px},${py},${pz}`, this.time); this.flash('Planted. Give it a few minutes to grow') }
+    }
+  }
+
+  dig(hit, harvest = true) {
+    const w = this.world
+    // a bed comes apart as a whole
+    if (hit.id === COT || hit.id === BED_HEAD) {
+      const other = hit.id === COT ? BED_HEAD : COT
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+        if (w.get(hit.x + dx, hit.y, hit.z + dz) === other) { this.applyChange(w.set(hit.x + dx, hit.y, hit.z + dz, AIR)); break }
+    }
+    // water flows into a dug hole that touches it
+    const wet = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].some(([dx, dy, dz]) => w.get(hit.x + dx, hit.y + dy, hit.z + dz) === WATER)
+    if (!this.applyChange(w.set(hit.x, hit.y, hit.z, wet && hit.y <= SEA ? WATER : AIR))) return
+    this.burstParticles(hit.x, hit.y, hit.z, hit.id)
+    this.sfx.play('dig', BLOCKS[hit.id].sound)
+    this.swing = 1
+    this.journal.add('dig')
+    if (hit.id === CRYSTAL) this.journal.add('crystal')
+    if (hit.id === SUNORE) this.journal.add('sunore')
+    if (hit.id === CACHE) this.openCache(hit)
+    if (hit.id === NEST && harvest) this.breakNest(hit)
+    const got = [hit.id]
+    // plants resting on it fall too
+    const above = w.get(hit.x, hit.y + 1, hit.z)
+    if (plant(above)) {
+      this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
+      this.burstParticles(hit.x, hit.y + 1, hit.z, above)
+      got.push(above)
+    }
+    if (this.survival.on) {
+      for (const id of got) { const d = id === hit.id && !harvest ? AIR : dropOf(id); if (d !== AIR) this.drops.spawn(d, 1, hit.x + 0.5, hit.y + 0.3, hit.z + 0.5) }
+      this.survival.exert(0.03)
+    }
+  }
+
+  /** A treasure cache broke open: in Survival its contents go in your bag. */
+  openCache(hit) {
+    const pet = this.creatures.pet
+    if (pet?.sniff && pet.sniff[0] === hit.x && pet.sniff[1] === hit.y && pet.sniff[2] === hit.z) {
+      pet.sniff = null
+      pet.pointing = false
+      pet.happy = 3
+      this.journal.add('sniff')
+      this.journal.toast(`Good nose, ${pet.tame.name}!`, 'Your companion led you to it', true)
+    }
+    this.sfx.play('treasure')
+    this.journal.add('cache')
+    this.journal.add('caches')
+    for (let i = 0; i < 3; i++) this.burstParticles(hit.x, hit.y, hit.z, 41) // a burst of gold
+    if (!this.survival.on) { this.flash('A treasure cache! (its loot goes to your bag in Survival)'); return }
+    const loot = rollLoot()
+    this.spill(loot, hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)
+    this.journal.toast('Treasure!', loot.map(([id, n]) => `${n} ${BLOCKS[id].name}`).join(', '), true)
+  }
+
+  /** Saplings planted a while ago grow into the tree that suits the land. */
+  growSaplings() {
+    const w = this.world
+    for (const [key, planted] of this.saplings) {
+      const [x, y, z] = key.split(',').map(Number)
+      if (!w.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
+      if (w.get(x, y, z) !== SAPLING) { this.saplings.delete(key); continue }
+      if (this.time - planted < 150) continue
+      this.saplings.delete(key)
+      const touched = new Set()
+      const set = (lx, ly, lz, id, onlyAir) => {
+        const wx = x + lx, wz = z + lz
+        const cur = w.get(wx, ly, wz)
+        if (onlyAir && cur !== AIR && !plant(cur)) return
+        if (cur === CACHE || cur === COT || cur === BED_HEAD || cur === CRAFT_TABLE) return
+        const ch = w.set(wx, ly, wz, id)
+        if (ch) touched.add(ch.now)
+      }
+      const biome = w.biomeAt(x, z), r = Math.random()
+      const h = y - 1
+      if (biome === MIRE) w.mireTree(set, 0, h, 0, r, x, z)
+      else if (biome === ASHLANDS) w.deadTree(set, 0, h, 0, r)
+      else if (biome === GLOWCAP) w.giantMushroom(set, 0, h, 0, r)
+      else if (biome === BLOSSOMS) w.blossomTree(set, 0, h, 0, r, x, z)
+      else if (biome === TUNDRA || y > 41) w.pine(set, 0, h, 0, r)
+      else if (biome === FOREST && r < 0.35) w.paleTree(set, 0, h, 0, r, x, z)
+      else w.roundTree(set, 0, h, 0, r, x, z)
+      this.editsDirty = true
+      for (const c of touched) this.remesh(c)
+      this.sfx.play('grow')
+      this.burstParticles(x, y, z, SAPLING)
+      if (Math.hypot(x - this.player.pos[0], z - this.player.pos[2]) < 40) this.journal.add('grow')
+    }
+  }
+
+  /** Survival: keep working on the block aimed at while the button is held. */
+  mine(dt) {
+    const hit = this.raycast()
+    const m = this.mining
+    if (!hit) { this.mining = null; return }
+    if (!m || m.x !== hit.x || m.y !== hit.y || m.z !== hit.z) {
+      this.mining = { x: hit.x, y: hit.y, z: hit.z, progress: 0, tick: 0 }
+      return
+    }
+    const tool = this.heldTool()
+    const bt = breakTime(hit.id, tool)
+    m.progress += bt > 0 ? dt / bt : 1
+    m.tick -= dt
+    if (m.tick <= 0) {
+      m.tick = 0.25
+      this.sfx.play('step', BLOCKS[hit.id].sound)
+      this.swing = Math.max(this.swing, 0.7)
+    }
+    if (m.progress >= 1) {
+      this.mining = null
+      const harvest = canHarvest(hit.id, tool)
+      this.dig(hit, harvest)
+      if (tool && tool.kind !== 'rod') this.useTool(1)
+      if (!harvest) this.flash(BLOCKS[hit.id].sound === 'hard' && !(tool?.kind === 'pick') ? 'Nothing came of it: stone needs a pick' : 'Nothing came of it: this needs a better pick')
+    }
+  }
+
+  /** Survival: out of health. Wake up back at the start, keeping your bag. */
+  faint() {
+    if (this.dead) return
+    this.dead = true
+    const p = this.player.pos.slice()
+    // everything you carried spills out where you fell
+    for (const s of this.survival.bag) if (s.count) { this.drops.spawn(s.id, s.count, p[0], p[1] + 0.8, p[2], null, 0.35, s.wear || 0); s.id = AIR; s.count = 0; s.wear = 0 }
+    this.deathPos = p.map((v) => Math.round(v * 10) / 10)
+    this.map.mark = this.deathPos
+    this.deathCause = this.lastCause || ''
+    this.mining = null
+    this.eating = null
+    this.wisps.clear()
+    this.warden.clear()
+    this.crawlers.clear()
+    this.fishing.cancel()
+    this.sfx.play('crawlerdie')
+    this.drawHotbar()
+    this.end('fainted')
+    this.menu.show('dead')
+  }
+
+  /** For the "You fainted" screen. */
+  deathInfo() {
+    const p = this.deathPos || this.player.pos
+    const sp = this.survival.spawnPoint
+    return {
+      cause: this.deathCause,
+      where: `${Math.floor(p[0])}, ${Math.floor(p[1])}, ${Math.floor(p[2])}`,
+      wake: sp ? 'by your bed' : 'back where you started',
+    }
+  }
+
+  playOrWake() {
+    if (this.dead) this.respawn()
+    else this.begin()
+  }
+
+  respawn() {
+    this.dead = false
+    this.lastCause = ''
+    this.survival.revive()
+    const sp = this.survival.spawnPoint
+    if (sp) Object.assign(this.player, { pos: sp.slice(), vel: [0, 0, 0] })
+    else this.spawn()
+    this.fallTop = null
+    this.nightOutside = false
+    this.drawHotbar()
+    this.begin()
+    this.flash('Your things are marked on the map (M). Go and fetch them')
+  }
+
+  burstParticles(x, y, z, id) {
+    const B = BLOCKS[id]
+    if (!B.tiles) return
+    const t = tileUV(B.tiles[1])
+    const n = B.plant ? 8 : 16
+    for (let i = 0; i < n; i++) {
+      const sub = Math.floor(Math.random() * 12)
+      this.particles.push({
+        p: [x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.6, z + 0.2 + Math.random() * 0.6],
+        v: [(Math.random() - 0.5) * 4, Math.random() * 4 + 1, (Math.random() - 0.5) * 4],
+        life: 0.5 + Math.random() * 0.5,
+        size: 0.06 + Math.random() * 0.05,
+        tu: t.u0 + ((sub % 4) / 4) * t.du, tv: t.v0 + (Math.floor(sub / 4) / 4) * t.dv,
+        du: t.du / 4, dv: t.dv / 4,
+        glow: !!B.glow,
+      })
+    }
+    if (this.particles.length > 400) this.particles.splice(0, this.particles.length - 400)
+  }
+
+  // ---------- physics ----------
+
+  /** The top of the highest thing your body overlaps, or -Infinity when nothing is in the way. */
+  blockTop(pos) {
+    const x0 = Math.floor(pos[0] - PW), x1 = Math.floor(pos[0] + PW - 1e-7)
+    const y0 = Math.floor(pos[1] - 0.5), y1 = Math.floor(pos[1] + PH - 1e-7)
+    const z0 = Math.floor(pos[2] - PW), z1 = Math.floor(pos[2] + PW - 1e-7)
+    let top = -Infinity
+    for (let y = y0; y <= y1; y++)
+      for (let z = z0; z <= z1; z++)
+        for (let x = x0; x <= x1; x++) {
+          const id = this.world.get(x, y, z)
+          if (!solid(id)) continue
+          const t = y + heightOf(id)
+          if (t > pos[1] && y < pos[1] + PH) top = Math.max(top, t)
+        }
+    return top
+  }
+
+  blocked(pos) {
+    return this.blockTop(pos) > -Infinity
+  }
+
+  moveAxis(axis, amount) {
+    const pos = this.player.pos
+    const before = pos[axis]
+    pos[axis] += amount
+    const top = this.blockTop(pos)
+    if (top === -Infinity) return false
+    if (axis === 1 && amount < 0) {
+      // landing: rest on the top of what's below (a bed is lower than a block)
+      pos[1] = top + 1e-4
+      if (this.blocked(pos)) pos[1] = before
+      return true
+    }
+    if (axis !== 1 && this.stepOK && top - pos[1] <= 0.6) {
+      // a low step (a bed, say): walk up onto it
+      const y = pos[1]
+      pos[1] = top + 1e-4
+      if (!this.blocked(pos)) return false
+      pos[1] = y
+    }
+    const lo = axis === 1 ? 0 : PW, hi = axis === 1 ? PH : PW
+    if (amount > 0) pos[axis] = Math.floor(pos[axis] + hi) - hi - 1e-4
+    else pos[axis] = Math.floor(pos[axis] - lo) + 1 + lo + 1e-4
+    if (this.blocked(pos)) pos[axis] = before
+    return true
+  }
+
+  update(dt) {
+    const p = this.player, k = this.keys, w = this.world
+    if (!w.getChunk(Math.floor(p.pos[0] / CS), Math.floor(p.pos[2] / CS))) return // wait for the ground
+
+    const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0)
+    const side = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0)
+    const shift = k.has('ShiftLeft') || k.has('ShiftRight')
+    const space = k.has('Space')
+    const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw)
+    let wx = -sy * fwd + cy * side, wz = -cy * fwd - sy * side
+    const len = Math.hypot(wx, wz)
+    if (len > 0) { wx /= len; wz /= len }
+
+    const inWater = w.get(Math.floor(p.pos[0]), Math.floor(p.pos[1] + 0.4), Math.floor(p.pos[2])) === WATER
+    // sprinting: hold Shift on foot, or double-tap W (which lasts until you stop going forward, and speeds up flying too)
+    if (fwd <= 0) this.sprintLatch = false
+    const sprint = fwd > 0 && (this.sprintLatch || (shift && !p.fly)) && !(this.survival.on && this.survival.faint)
+    this.sprinting = sprint
+    if (inWater && !this.wasInWater && p.vel[1] < -3) this.sfx.play('splash')
+    this.wasInWater = inWater
+    const v = p.vel
+    if (p.fly) {
+      const speed = sprint ? 22 : shift ? 8 : 12
+      v[0] = wx * speed
+      v[2] = wz * speed
+      v[1] = ((space ? 1 : 0) - (shift ? 1 : 0)) * 9
+    } else {
+      let speed = sprint ? 7.2 : 4.3
+      if (inWater) speed *= sprint ? 0.5 : 0.55
+      const a = Math.min(1, dt * (p.onGround ? 14 : inWater ? 6 : 3))
+      v[0] += (wx * speed - v[0]) * a
+      v[2] += (wz * speed - v[2]) * a
+      if (inWater) {
+        v[1] -= 9 * dt
+        v[1] *= 1 - Math.min(1, 2.5 * dt)
+        if (space) v[1] = Math.min(v[1] + 26 * dt, 3.6)
+      } else {
+        v[1] = Math.max(v[1] - 28 * dt, -50)
+        if (space && p.onGround) { v[1] = 8.6; this.survival.exert(this.sprinting ? 0.1 : 0.05) }
+      }
+    }
+
+    const before = [p.pos[0], p.pos[2]]
+    const steps = Math.max(1, Math.ceil((Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2])) * dt) / 0.4))
+    const h = dt / steps
+    const wasGround = p.onGround
+    this.stepOK = wasGround && !p.fly
+    p.onGround = false
+    for (let i = 0; i < steps; i++) {
+      if (this.moveAxis(0, v[0] * h)) v[0] = 0
+      if (this.moveAxis(2, v[2] * h)) v[2] = 0
+      const vy = v[1]
+      if (this.moveAxis(1, v[1] * h)) {
+        if (vy < 0) {
+          p.onGround = true
+          if (p.fly && !space) p.fly = false
+          if (!wasGround && vy < -6) this.sfx.play('step', this.groundSound())
+        }
+        v[1] = 0
+      }
+    }
+    if (p.pos[1] < -30) this.spawn()
+
+    // footsteps and the held block's bob
+    const moved = Math.hypot(p.pos[0] - before[0], p.pos[2] - before[1])
+    if (p.onGround && !p.fly) {
+      this.walk += moved * 2.2
+      this.stepDist += moved
+      if (this.stepDist > (this.sprinting ? 2.6 : 2.1)) { this.stepDist = 0; this.sfx.play('step', this.groundSound()) }
+    }
+
+    // Survival: effort, spines, falls, drowning and healing
+    if (this.survival.on) {
+      if (sprint && moved > 0.01 && !p.fly) this.survival.exert(0.1 * dt)
+      const spine = this.touching(SPINEPLANT)
+      if (spine) {
+        this.spineT = (this.spineT || 0) - dt
+        if (this.spineT <= 0) { this.spineT = 0.5; this.lastCause = 'Pricked to death by a spineplant'; this.hurtBy(1, [spine[0] + 0.5, p.pos[1], spine[2] + 0.5], 3) }
+      } else this.spineT = 0
+      if (inWater || p.fly) this.fallTop = null
+      else if (!p.onGround) this.fallTop = Math.max(this.fallTop ?? p.pos[1], p.pos[1])
+      else {
+        if (this.fallTop != null) {
+          const drop = this.fallTop - p.pos[1]
+          if (drop > 3.5) { this.lastCause = 'Fell too far'; this.survival.hurt(Math.floor(drop - 3)); this.sfx.play('place', 'soft') }
+        }
+        this.fallTop = null
+      }
+      const eye = this.eye()
+      const headWet = w.get(Math.floor(eye[0]), Math.floor(eye[1]), Math.floor(eye[2])) === WATER
+      if (headWet && this.survival.air <= 0) this.lastCause = 'Drowned'
+      if (this.survival.tick(dt, headWet)) this.faint()
+      this.tickEat(dt)
+      if (this.mouse.left) this.mine(dt)
+      else this.mining = null
+    }
+
+    const repeatDig = this.mouse.left && !this.survival.on
+    if (repeatDig || this.mouse.right) {
+      this.mouse.repeat -= dt
+      if (this.mouse.repeat <= 0) {
+        this.mouse.repeat = 0.22
+        this.act(repeatDig ? 'dig' : 'place')
+      }
+    }
+  }
+
+  /** Stuck inside blocks (a changed world, or a saved spot that's now filled in): rise to open air. */
+  unstick() {
+    const p = this.player
+    if (!this.world.getChunk(Math.floor(p.pos[0] / CS), Math.floor(p.pos[2] / CS))) return
+    if (!this.blocked(p.pos)) return
+    let y = Math.floor(p.pos[1])
+    while (y < H + 2 && this.blocked([p.pos[0], y, p.pos[2]])) y++
+    p.pos[1] = y + 0.001
+    p.vel = [0, 0, 0]
+  }
+
+  groundSound() {
+    const p = this.player.pos
+    const id = this.world.get(Math.floor(p[0]), Math.floor(p[1] - 0.1), Math.floor(p[2]))
+    return BLOCKS[id]?.sound || 'soft'
+  }
+
+  /** Notices progress on the field notes. Cheap checks every frame, the rest twice a second. */
+  watchGoals(dt, eye, biome) {
+    const p = this.player
+    if (this.lastGoalPos) {
+      const moved = Math.hypot(p.pos[0] - this.lastGoalPos[0], p.pos[2] - this.lastGoalPos[1])
+      if (moved < 5) {
+        this.journal.add('walk', moved)
+        if (this.wasInWater && !p.fly) this.journal.add('swim', moved)
+      }
+    }
+    if (p.pos[1] < 4) this.journal.add('deep')
+    this.lastGoalPos = [p.pos[0], p.pos[2]]
+
+    // a night outdoors in Survival: from dusk to dawn without fainting or sleeping
+    const night = this.night
+    if (this.survival.on && night && !this.wasNight) this.nightOutside = true
+    if (!night && this.wasNight && this.nightOutside && this.survival.on) this.journal.add('night')
+    if (!night) this.nightOutside = false
+    this.wasNight = night
+
+    this.goalWait = (this.goalWait || 0) - dt
+    if (this.goalWait > 0) return
+    this.goalWait = 0.5
+    this.journal.see('lands', BIOME_NAMES[biome])
+    for (const c of this.creatures.list)
+      if (Math.hypot(c.pos[0] - eye[0], c.pos[2] - eye[2]) < 7) this.journal.see('critters', c.sp.name)
+    // places found nearby (and being inside a geode)
+    for (const site of this.world.sitesNear(p.pos[0], p.pos[2], 14)) {
+      if (site.kind === 'delving') {
+        if (Math.hypot(p.pos[0] - site.x - 0.5, p.pos[2] - site.z - 0.5) < 7.5 && Math.abs(p.pos[1] - (site.cy - 2)) < 3.5) {
+          this.journal.see('places', 'Old delving')
+          this.journal.add('delving')
+        }
+        continue
+      }
+      if (site.kind === 'geode') {
+        if (Math.hypot(p.pos[0] - site.x - 0.5, p.pos[1] + 1 - site.cy, p.pos[2] - site.z - 0.5) < 3.6) {
+          this.journal.see('places', 'Crystal geode')
+          this.journal.add('geode')
+        }
+        continue
+      }
+      this.journal.see('places', site.kind === 'tower' ? 'Watchtower' : STRUCTS.find((d) => d.kind === site.kind).name)
+    }
+    if (this.ambient.flocks.some((f) => Math.hypot(f.cx - eye[0], f.cz - eye[2]) < 40)) this.journal.add('birds')
+    // standing on a watchtower's roof
+    const rx = Math.floor(p.pos[0] / 80), rz = Math.floor(p.pos[2] / 80)
+    const t = this.world.towerAt(rx, rz)
+    if (t && Math.abs(p.pos[0] - t.x - 0.5) < 3.5 && Math.abs(p.pos[2] - t.z - 0.5) < 3.5 && p.pos[1] >= t.h + t.height + 0.9) this.journal.add('tower')
+  }
+
+  /** Pink petals drifting down in the blossom groves. */
+  petals(dt, eye) {
+    this.petalWait = (this.petalWait || 0) - dt
+    if (this.petalWait > 0) return
+    this.petalWait = 0.12
+    const t = tileUV(37)
+    const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 10
+    this.particles.push({
+      p: [eye[0] + Math.cos(a) * r, eye[1] + 3 + Math.random() * 5, eye[2] + Math.sin(a) * r],
+      v: [0.5 + Math.random() * 0.4, -0.6, 0.2 + Math.random() * 0.3],
+      life: 7, size: 0.05, g: 0, sway: Math.random() * 6,
+      tu: t.u0 + 0.25 * t.du, tv: t.v0 + 0.25 * t.dv, du: t.du / 4, dv: t.dv / 4, glow: false,
+    })
+  }
+
+  updateParticles(dt) {
+    const w = this.world
+    for (const q of this.particles) {
+      q.life -= dt
+      q.v[1] -= (q.g ?? 16) * dt
+      if (q.sway !== undefined) { q.sway += dt * 2; q.v[0] += Math.sin(q.sway) * dt * 0.8 } // petals flutter
+      const nx = q.p[0] + q.v[0] * dt, ny = q.p[1] + q.v[1] * dt, nz = q.p[2] + q.v[2] * dt
+      if (solid(w.get(Math.floor(nx), Math.floor(ny), Math.floor(nz)))) {
+        q.v[0] *= 0.3; q.v[2] *= 0.3; q.v[1] = 0
+      } else { q.p[0] = nx; q.p[1] = ny; q.p[2] = nz }
+    }
+    this.particles = this.particles.filter((q) => q.life > 0)
+  }
+
+  // ---------- chunks ----------
+
+  remesh(c) {
+    const gl = this.gl
+    c.dirty = false
+    c.map = chunkMap(c, this.tileCols)
+    if (!gl) return
+    const { opaque, water } = meshChunk(this.world, c)
+    const upload = (buf, arr) => {
+      if (!arr.length) { if (buf) gl.deleteBuffer(buf); return null }
+      buf = buf || gl.createBuffer()
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW)
+      return buf
+    }
+    c.buf = upload(c.buf, opaque)
+    c.count = opaque.length / FLOATS
+    c.wbuf = upload(c.wbuf, water)
+    c.wcount = water.length / FLOATS
+  }
+
+  manageChunks() {
+    const R = Math.max(2, Math.min(12, Math.round(this.opts.renderDistance || 6)))
+    if (!this.offsets || this.offsetsR !== R) {
+      this.offsetsR = R
+      this.offsets = []
+      for (let dz = -R - 1; dz <= R + 1; dz++)
+        for (let dx = -R - 1; dx <= R + 1; dx++) {
+          const d = Math.hypot(dx, dz)
+          if (d <= R + 1) this.offsets.push([dx, dz, d])
+        }
+      this.offsets.sort((a, b) => a[2] - b[2])
+    }
+    const w = this.world, p = this.player.pos
+    const pcx = Math.floor(p[0] / CS), pcz = Math.floor(p[2] / CS)
+    const start = performance.now()
+    const budget = this.playing ? 7 : 14
+    for (const [dx, dz] of this.offsets) {
+      if (performance.now() - start > budget) break
+      const cx = pcx + dx, cz = pcz + dz
+      if (!w.getChunk(cx, cz)) w.generate(cx, cz)
+    }
+    for (const [dx, dz, d] of this.offsets) {
+      if (d > R) break
+      if (performance.now() - start > budget * 1.6) break
+      const c = w.getChunk(pcx + dx, pcz + dz)
+      if (!c || !c.dirty) continue
+      let ready = true
+      for (let oz = -1; oz <= 1 && ready; oz++) for (let ox = -1; ox <= 1; ox++) if (!w.getChunk(c.cx + ox, c.cz + oz)) { ready = false; break }
+      if (ready) this.remesh(c)
+    }
+    if (++this.unloadTick % 60 === 0) {
+      for (const [key, c] of w.chunks) {
+        if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > R + 3) {
+          if (this.gl && c.buf) this.gl.deleteBuffer(c.buf)
+          if (this.gl && c.wbuf) this.gl.deleteBuffer(c.wbuf)
+          w.chunks.delete(key)
+        }
+      }
+    }
+    return R
+  }
+
+  // ---------- rendering ----------
+
+  resize() {
+    const r = this.root.getBoundingClientRect()
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+    this.canvas.width = Math.max(1, Math.round(r.width * dpr))
+    this.canvas.height = Math.max(1, Math.round(r.height * dpr))
+    this.root.classList.toggle('vv-tiny', r.width < 260 || r.height < 200)
+    this.kick()
+  }
+
+  bindMesh(loc, buf) {
+    const gl = this.gl
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, STRIDE, 0)
+    gl.vertexAttribPointer(loc.aUV, 2, gl.FLOAT, false, STRIDE, 12)
+    gl.vertexAttribPointer(loc.aShade, 1, gl.FLOAT, false, STRIDE, 20)
+    gl.vertexAttribPointer(loc.aLight, 2, gl.FLOAT, false, STRIDE, 24)
+  }
+
+  render(R) {
+    const gl = this.gl
+    if (!gl || gl.isContextLost()) {
+      if (!this.warnedNoGl) {
+        this.warnedNoGl = true
+        this.opts.log.warn(`Not drawing: ${gl ? 'the graphics context is lost' : 'there is no graphics context'}`)
+        this.msg.textContent = 'The graphics stopped working. Restarting Tinkr should bring them back.'
+        if (this.playing) this.end('graphics lost')
+      }
+      return
+    }
+    this.warnedNoGl = false
+    const p = this.player
+    const eye = this.eye()
+    // a shake when the Warden slams the ground
+    if (this.shakeT > 0) {
+      this.shakeT = Math.max(0, this.shakeT - 1 / 60)
+      for (let i = 0; i < 3; i++) eye[i] += (Math.random() - 0.5) * this.shakeT * 0.5
+    }
+    // lightning lights up the sky for a moment
+    this.lightning = Math.max(0, (this.lightning || 0) - 1 / 60 * 3)
+    if (this.bolt && (this.bolt.t -= 1 / 60) <= 0) this.bolt = null
+    this.root.querySelector('.vv-flashlight').style.opacity = String(this.lightning * 0.45)
+    const bar = this.root.querySelector('.vv-bossbar')
+    bar.hidden = !this.warden.active
+    if (this.warden.active) bar.querySelector('i').style.width = `${this.warden.hpFraction * 100}%`
+    const fwd = this.forward()
+
+    // sun, sky and fog colours for this time of day
+    const phase = (this.time / DAY_LENGTH) % 1
+    const ang = phase * Math.PI * 2
+    const sun = Math.sin(ang)
+    const sunDir = [Math.cos(ang), sun, 0.28]
+    const sl = Math.hypot(...sunDir)
+    for (let i = 0; i < 3; i++) sunDir[i] /= sl
+    const dayT = clamp01(sun * 2.4 + 0.4)
+    const dusk = Math.max(0, 1 - Math.abs(sun) * 3.5)
+    let zenith = mix3([0.03, 0.05, 0.13], [0.3, 0.56, 0.9], dayT)
+    let horizon = mix3([0.09, 0.12, 0.24], [0.68, 0.84, 0.95], dayT)
+    horizon = mix3(horizon, [0.98, 0.56, 0.34], dusk * 0.7)
+    zenith = mix3(zenith, [0.38, 0.32, 0.55], dusk * 0.35)
+    let sunCol = mix3([1, 0.97, 0.85], [1, 0.6, 0.3], dusk)
+    // storms grey the sky, hide the sun and pull the fog in
+    const storm = this.storm || 0
+    const grey = [0.42, 0.45, 0.5].map((c) => c * (0.25 + 0.75 * dayT))
+    zenith = mix3(zenith, grey, storm * 0.8)
+    horizon = mix3(horizon, grey, storm * 0.7)
+    sunCol = sunCol.map((c) => c * (1 - storm * 0.85))
+    this.isNight = dayT < 0.3
+    if (this.lightning > 0) { zenith = mix3(zenith, [0.85, 0.88, 1], this.lightning * 0.6); horizon = mix3(horizon, [0.85, 0.88, 1], this.lightning * 0.6) }
+    let fog = horizon
+    let fogNear = R * CS * 0.5 * (1 - storm * 0.45), fogFar = R * CS * 0.95 * (1 - storm * 0.25)
+    const eyeBlock = [Math.floor(eye[0]), Math.floor(eye[1]), Math.floor(eye[2])]
+    const underwater = this.world.get(...eyeBlock) === WATER
+    if (underwater) { fog = mix3([0.05, 0.22, 0.36], horizon, 0.2).map((c) => c * (0.4 + 0.6 * dayT)); fogNear = 0.5; fogFar = 20 }
+    this.waterEl.classList.toggle('vv-on', underwater)
+    // moonlit nights stay readable: about a third of daylight, tinted blue
+    const day = Math.min(1.4, (0.38 + 0.62 * dayT) * (1 - storm * 0.35) + (this.lightning || 0) * 0.9)
+    const skyTint = mix3([0.7, 0.8, 1.0], mix3([1, 1, 1], [1, 0.85, 0.7], dusk * 0.6), dayT)
+
+    this.sprintFov = (this.sprintFov || 0) + ((this.sprinting && this.playing ? 1 : 0) - (this.sprintFov || 0)) * Math.min(1, (1 / 60) * 8)
+    const fov = (((this.opts.fov || 75) + this.sprintFov * 12) * Math.PI) / 180
+    const aspect = this.canvas.width / this.canvas.height
+    const far = Math.max(R * CS * 1.3, 260)
+    const proj = perspective(fov, aspect, 0.06, far)
+    const view = viewMatrix(eye, p.yaw, p.pitch)
+    const mvp = mul4(proj, view)
+
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
+    gl.clearColor(fog[0], fog[1], fog[2], 1)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+
+    // sky
+    if (!underwater) {
+      const sp = this.skyProg
+      gl.disable(gl.DEPTH_TEST)
+      gl.depthMask(false)
+      gl.useProgram(sp.p)
+      gl.uniform3fv(sp.loc.uZenith, zenith)
+      gl.uniform3fv(sp.loc.uHorizon, horizon)
+      gl.uniform3fv(sp.loc.uSunDir, sunDir)
+      gl.uniform3fv(sp.loc.uSunCol, sunCol)
+      gl.uniform1f(sp.loc.uNight, clamp01(1 - dayT * 1.6))
+      gl.uniform1f(sp.loc.uTanY, Math.tan(fov / 2))
+      gl.uniform1f(sp.loc.uTanX, Math.tan(fov / 2) * aspect)
+      gl.uniform1f(sp.loc.uYaw, p.yaw)
+      gl.uniform1f(sp.loc.uPitch, p.pitch)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf)
+      gl.enableVertexAttribArray(sp.loc.aPos)
+      gl.vertexAttribPointer(sp.loc.aPos, 2, gl.FLOAT, false, 0, 0)
+      gl.drawArrays(gl.TRIANGLES, 0, 6)
+      gl.disableVertexAttribArray(sp.loc.aPos)
+    }
+
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    gl.enable(gl.CULL_FACE)
+    gl.disable(gl.BLEND)
+
+    const { p: prog, loc } = this.prog
+    gl.useProgram(prog)
+    gl.uniformMatrix4fv(loc.uMVP, false, mvp)
+    gl.uniform3fv(loc.uEye, eye)
+    gl.uniform1f(loc.uFogNear, fogNear)
+    gl.uniform1f(loc.uFogFar, fogFar)
+    gl.uniform3fv(loc.uFog, fog)
+    gl.uniform1f(loc.uDay, day)
+    gl.uniform3fv(loc.uSkyTint, skyTint)
+    gl.uniform1f(loc.uAlpha, 1)
+    gl.uniform1f(loc.uCut, 0.5)
+    gl.uniform1f(loc.uTime, this.time)
+    gl.uniform1f(loc.uWave, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.tex)
+    gl.uniform1i(loc.uTex, 0)
+    for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
+
+    const visibleChunks = []
+    const maxD = (R + 0.75) * CS
+    for (const c of this.world.chunks.values()) {
+      if (!c.buf && !c.wbuf) continue
+      const dx = c.cx * CS + 8 - eye[0], dz = c.cz * CS + 8 - eye[2]
+      const d = Math.hypot(dx, dz)
+      if (d > maxD) continue
+      if (d > 24 && (dx * fwd[0] + dz * fwd[2]) / d < -0.35 - Math.abs(fwd[1]) * 0.6) continue
+      visibleChunks.push(c)
+    }
+    for (const c of visibleChunks) if (c.buf) { this.bindMesh(loc, c.buf); gl.drawArrays(gl.TRIANGLES, 0, c.count) }
+
+    // particles from dug blocks
+    if (this.particles.length) {
+      const cyw = Math.cos(p.yaw), syw = Math.sin(p.yaw), cp = Math.cos(p.pitch), sp = Math.sin(p.pitch)
+      const right = [cyw, 0, -syw], up = [syw * sp, cp, cyw * sp]
+      const arr = new Float32Array(this.particles.length * 6 * FLOATS)
+      let n = 0
+      for (const q of this.particles) {
+        const [sk, bl] = this.world.lightAt(Math.floor(q.p[0]), Math.floor(q.p[1]), Math.floor(q.p[2]))
+        const s = q.size
+        const corners = [[-1, -1, 0, 1], [1, -1, 1, 1], [1, 1, 1, 0], [-1, 1, 0, 0]]
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const [a, b, uu, vv] = corners[k]
+          arr[n++] = q.p[0] + (right[0] * a + up[0] * b) * s
+          arr[n++] = q.p[1] + (right[1] * a + up[1] * b) * s
+          arr[n++] = q.p[2] + (right[2] * a + up[2] * b) * s
+          arr[n++] = q.tu + uu * q.du
+          arr[n++] = q.tv + vv * q.dv
+          arr[n++] = q.glow ? 2 : 0.9
+          arr[n++] = sk
+          arr[n++] = bl
+        }
+      }
+      gl.disable(gl.CULL_FACE)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, n / FLOATS)
+    }
+
+    // creatures and wisps
+    if (this.creatures.list.length || this.wisps.list.length || this.ambient.count || this.folk.list.length || this.warden.active || this.warden.balls.length || this.crawlers.list.length || this.fishing.active || this.drops.list.length) {
+      const verts = []
+      this.creatures.eye = eye
+      this.creatures.build(verts)
+      this.crawlers.build(verts)
+      this.fishing.build(verts)
+      this.drops.eye = eye
+      this.drops.build(verts)
+      this.wisps.build(verts)
+      this.ambient.build(verts)
+      this.folk.build(verts)
+      this.warden.build(verts)
+      gl.disable(gl.CULL_FACE)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / FLOATS)
+    }
+
+    // cracks spreading over a block being broken in Survival
+    if (this.mining && this.mining.progress > 0.02) {
+      const m = this.mining, t = tileUV(31), grow = 1.006
+      const [sk, bl] = this.world.lightAt(...eyeBlock)
+      const verts = []
+      for (const f of FACES)
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const c = f.corners[k]
+          verts.push(
+            m.x + 0.5 + (c.p[0] - 0.5) * grow, m.y + 0.5 + (c.p[1] - 0.5) * grow, m.z + 0.5 + (c.p[2] - 0.5) * grow,
+            t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, f.light, Math.max(sk, 0.5), bl,
+          )
+        }
+      gl.disable(gl.CULL_FACE)
+      gl.uniform1f(loc.uCut, Math.max(0.02, 1 - m.progress))
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / FLOATS)
+      gl.uniform1f(loc.uCut, 0.5)
+    }
+
+    // clouds, then water, both see-through
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    gl.disable(gl.CULL_FACE)
+    for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.disableVertexAttribArray(a)
+    if (!underwater) {
+      const cp = this.cloudProg
+      gl.useProgram(cp.p)
+      gl.uniformMatrix4fv(cp.loc.uMVP, false, mvp)
+      gl.uniform3fv(cp.loc.uCenter, eye)
+      gl.uniform3fv(cp.loc.uEye, eye)
+      gl.uniform1f(cp.loc.uSize, far)
+      gl.uniform1f(cp.loc.uFar, far)
+      gl.uniform1f(cp.loc.uY, CLOUD_Y)
+      gl.uniform1f(cp.loc.uTime, this.time)
+      gl.uniform3fv(cp.loc.uCol, mix3(mix3([0.16, 0.18, 0.26], [1, 1, 1], dayT), [1, 0.75, 0.6], dusk * 0.5).map((c) => c * (1 - storm * 0.45)))
+      gl.uniform1f(cp.loc.uCover, storm)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf)
+      gl.enableVertexAttribArray(cp.loc.aPos)
+      gl.vertexAttribPointer(cp.loc.aPos, 2, gl.FLOAT, false, 0, 0)
+      gl.drawArrays(gl.TRIANGLES, 0, 6)
+      gl.disableVertexAttribArray(cp.loc.aPos)
+    }
+
+    gl.useProgram(prog)
+    for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
+    gl.uniform1f(loc.uAlpha, 0.74)
+    gl.uniform1f(loc.uWave, 1)
+    for (const c of visibleChunks) if (c.wbuf) { this.bindMesh(loc, c.wbuf); gl.drawArrays(gl.TRIANGLES, 0, c.wcount) }
+    gl.uniform1f(loc.uWave, 0)
+    gl.depthMask(true)
+
+    // rain or snow
+    if (this.weather.drops.length && !underwater) {
+      const lines = this.weather.lines()
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.disableVertexAttribArray(a)
+      const lp = this.lineProg
+      gl.useProgram(lp.p)
+      gl.uniformMatrix4fv(lp.loc.uMVP, false, mvp)
+      const lit = 0.35 + 0.65 * dayT
+      if (this.weather.kind === 'snow') gl.uniform4f(lp.loc.uColor, lit, lit, lit, 0.9)
+      else gl.uniform4f(lp.loc.uColor, 0.62 * lit, 0.7 * lit, 0.85 * lit, 0.5)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, lines, gl.STREAM_DRAW)
+      gl.enableVertexAttribArray(lp.loc.aPos)
+      gl.vertexAttribPointer(lp.loc.aPos, 3, gl.FLOAT, false, 12, 0)
+      gl.drawArrays(gl.LINES, 0, lines.length / 3)
+      gl.disableVertexAttribArray(lp.loc.aPos)
+      gl.useProgram(prog)
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
+    }
+
+    // the fishing line, from the rod's tip to the bobber
+    // the rod in hand sits low on the right of the view, so its tip is found the same way: right, down, ahead
+    const camR = [Math.cos(p.yaw), 0, -Math.sin(p.yaw)]
+    const camU = [Math.sin(p.yaw) * Math.sin(p.pitch), Math.cos(p.pitch), Math.cos(p.yaw) * Math.sin(p.pitch)]
+    const lineTip = [0, 1, 2].map((i) => eye[i] + fwd[i] * 1.0 + camR[i] * 0.78 - camU[i] * 0.32)
+    const fishLine = this.fishing.line(lineTip)
+    if (fishLine) {
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.disableVertexAttribArray(a)
+      const lp = this.lineProg
+      gl.useProgram(lp.p)
+      gl.uniformMatrix4fv(lp.loc.uMVP, false, mvp)
+      const lit = 0.45 + 0.55 * dayT
+      gl.uniform4f(lp.loc.uColor, 0.92 * lit, 0.92 * lit, 0.88 * lit, 0.85)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, fishLine, gl.DYNAMIC_DRAW)
+      gl.enableVertexAttribArray(lp.loc.aPos)
+      gl.vertexAttribPointer(lp.loc.aPos, 3, gl.FLOAT, false, 12, 0)
+      gl.drawArrays(gl.LINES, 0, fishLine.length / 3)
+      gl.disableVertexAttribArray(lp.loc.aPos)
+      gl.useProgram(prog)
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
+    }
+
+    // a lightning bolt: a glowing ribbon turned to face you
+    if (this.bolt) {
+      const t = tileUV(12)
+      const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw)
+      const verts = []
+      const pts = this.bolt.pts
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1]
+        const wa = 0.5 - (i / pts.length) * 0.25, wb = 0.5 - ((i + 1) / pts.length) * 0.25
+        const quad = [
+          [a[0] - rx * wa, a[1], a[2] - rz * wa], [a[0] + rx * wa, a[1], a[2] + rz * wa],
+          [b[0] + rx * wb, b[1], b[2] + rz * wb], [b[0] - rx * wb, b[1], b[2] - rz * wb],
+        ]
+        for (const k of [0, 1, 2, 0, 2, 3]) verts.push(...quad[k], t.u0 + t.du / 2, t.v0 + t.dv / 2, 2.6, 1, 0)
+      }
+      gl.disable(gl.CULL_FACE)
+      gl.uniform1f(loc.uAlpha, 1)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / FLOATS)
+    }
+
+    // outline the block being aimed at
+    const hit = this.playing && !this.paletteOpen ? this.raycast() : null
+    if (hit) {
+      const isP = plant(hit.id)
+      const e = 0.004, i0 = isP ? 0.2 : 0, i1 = isP ? 0.8 : 1, top = isP ? 0.8 : 1
+      const x0 = hit.x + i0 - e, y0 = hit.y - e, z0 = hit.z + i0 - e, x1 = hit.x + i1 + e, y1 = hit.y + top + e, z1 = hit.z + i1 + e
+      const v = [
+        x0, y0, z0, x1, y0, z0, x1, y0, z0, x1, y0, z1, x1, y0, z1, x0, y0, z1, x0, y0, z1, x0, y0, z0,
+        x0, y1, z0, x1, y1, z0, x1, y1, z0, x1, y1, z1, x1, y1, z1, x0, y1, z1, x0, y1, z1, x0, y1, z0,
+        x0, y0, z0, x0, y1, z0, x1, y0, z0, x1, y1, z0, x1, y0, z1, x1, y1, z1, x0, y0, z1, x0, y1, z1,
+      ]
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.disableVertexAttribArray(a)
+      const lp = this.lineProg
+      gl.useProgram(lp.p)
+      gl.uniformMatrix4fv(lp.loc.uMVP, false, mvp)
+      gl.uniform4f(lp.loc.uColor, 0.02, 0.02, 0.05, 0.55)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW)
+      gl.enableVertexAttribArray(lp.loc.aPos)
+      gl.vertexAttribPointer(lp.loc.aPos, 3, gl.FLOAT, false, 12, 0)
+      gl.drawArrays(gl.LINES, 0, 24)
+      gl.disableVertexAttribArray(lp.loc.aPos)
+      gl.useProgram(prog)
+      for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
+    }
+    gl.disable(gl.BLEND)
+
+    // the block in hand
+    if (this.playing) this.renderHand(proj, loc, eyeBlock)
+    for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.disableVertexAttribArray(a)
+
+    const pp = p.pos
+    const clock = Math.floor(((phase + 0.25) % 1) * 24)
+    const biome = BIOME_NAMES[this.world.biomeAt(Math.floor(pp[0]), Math.floor(pp[2]))]
+    const sky = storm < 0.25 ? '' : this.weather.kind === 'snow' ? ' · snowing' : this.weather.kind === 'rain' ? ' · raining' : ' · overcast'
+    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
+  }
+
+  renderHand(proj, loc, eyeBlock) {
+    const gl = this.gl
+    const id = this.selectedId()
+    // the rod while fishing; in Survival the pick while digging, and your blade (or pick) when the slot is empty
+    if (id === AIR) return
+    const B0 = BLOCKS[id]
+    const B = B0.item ? { plant: true, tiles: B0.tiles, glow: B0.glow } : B0
+    const [sk, bl0] = this.world.lightAt(...eyeBlock)
+    const bl = Math.max(bl0, 0.3) // what you hold stays readable in the dark
+    const arr = []
+    if (B.plant) {
+      const t = tileUV(B.tiles[0])
+      const c = [[-0.5, -0.5, 0, 1], [0.5, -0.5, 1, 1], [0.5, 0.5, 1, 0], [-0.5, 0.5, 0, 0]]
+      for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, 1, sk, bl)
+    } else {
+      for (const f of FACES) {
+        const t = tileUV(B.tiles[f.slot])
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const c = f.corners[k]
+          arr.push(c.p[0] - 0.5, c.p[1] - 0.5, c.p[2] - 0.5, t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, B.glow ? 2 : f.light, sk, bl)
+        }
+      }
+    }
+    const bobX = Math.cos(this.walk) * 0.025, bobY = -Math.abs(Math.sin(this.walk)) * 0.035
+    const s = this.swing
+    const model = mulAll(
+      translate(0.58 + bobX, -0.55 + bobY - s * 0.12, -1.0 + s * 0.08),
+      rotX(-s * 0.9),
+      rotY(B.plant ? -0.3 : 0.78),
+      rotX(B.plant ? 0 : 0.12),
+      scale(B.plant ? 0.5 : 0.4),
+    )
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.disable(gl.CULL_FACE)
+    gl.uniformMatrix4fv(loc.uMVP, false, mul4(proj, model))
+    gl.uniform3f(loc.uEye, 0, 0, 0)
+    gl.uniform1f(loc.uFogNear, 1000)
+    gl.uniform1f(loc.uFogFar, 1001)
+    gl.uniform1f(loc.uAlpha, 1)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STREAM_DRAW)
+    this.bindMesh(loc, this.dynBuf)
+    gl.drawArrays(gl.TRIANGLES, 0, arr.length / FLOATS)
+  }
+
+  // ---------- loop ----------
+
+  setVisible(v) {
+    this.tinkrVisible = v
+    this.applyVisible()
+  }
+
+  applyVisible() {
+    // Draw when either Tinkr or the browser says the panel is showing and it has a size.
+    const r = this.root.getBoundingClientRect()
+    const v = (this.tinkrVisible || this.onScreen) && r.width > 0 && r.height > 0
+    if (v === this.visible) return
+    this.visible = v
+    if (!v) {
+      if (this.playing) this.end('panel hidden')
+      if (this.raf) cancelAnimationFrame(this.raf)
+      this.raf = 0
+    } else this.kick()
+  }
+
+  kick() {
+    if (this.visible && !this.raf && !this.disposed) {
+      this.last = performance.now()
+      this.raf = requestAnimationFrame(this.frame)
+    }
+  }
+
+  frame(now) {
+    this.raf = 0
+    if (!this.visible || this.disposed) return
+    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000))
+    this.last = now
+    this.raf = requestAnimationFrame(this.frame)
+    // Idle behind the start card: keep loading the world but draw only a few times a second.
+    if (!this.playing && now - this.lastRender < 150) {
+      this.manageChunks()
+      return
+    }
+    this.fpsAcc += now - this.lastRender
+    this.fpsFrames++
+    if (this.fpsAcc > 500) { this.fps = Math.round((this.fpsFrames * 1000) / this.fpsAcc); this.fpsAcc = 0; this.fpsFrames = 0 }
+    this.lastRender = now
+    try {
+      const R = this.manageChunks()
+      this.unstick()
+      if (this.playing && !this.paletteOpen) {
+        this.time += dt
+        this.update(dt)
+        const eye = this.eye()
+        this.creatures.update(dt, eye, (R + 1) * CS)
+        const biome = this.world.biomeAt(Math.floor(eye[0]), Math.floor(eye[2]))
+        this.storm = this.weather.update(dt, this.world, eye, biome)
+        const sheltered = this.weather.columnTop(this.world, Math.floor(eye[0]), Math.floor(eye[2])) > eye[1]
+        this.sfx.setRain(this.weather.kind === 'rain' ? this.weather.amount * (sheltered ? 0.35 : 1) : 0)
+        this.sfx.tickMusic(dt, this.opts.music !== false, this.isNight)
+        this.wisps.update(dt, { eye, active: this.survival.on && this.night && !this.sleeping, hurt: (n, from) => this.hurtBy(n, from, 7, 'Struck down by a shade wisp') })
+        this.crawlers.update(dt, { eye, feet: this.player.pos, night: this.night, active: this.survival.on && !this.sleeping && !this.dead, nests: this.nestsNear(eye), hurt: (n, from, push) => this.hurtBy(n, from, push, 'Brought down by a gloomcrawler') })
+        // items on the ground: walk over them to pick them up
+        const picked = this.drops.update(dt, {
+          feet: this.player.pos, canTake: this.survival.on && !this.dead,
+          hasRoom: (id) => this.survival.hasRoom(id),
+          take: (id, n, wear) => (toolOf(id) ? (this.survival.add(id, wear) ? 1 : 0) : this.survival.addN(id, n)),
+        })
+        if (this.deathPos && !this.drops.list.some((d) => Math.hypot(d.pos[0] - this.deathPos[0], d.pos[2] - this.deathPos[2]) < 8)) { this.deathPos = null; this.map.mark = null }
+        if (picked) {
+          this.drawHotbar()
+          if (this.inv.open) this.inv.render()
+          const now = performance.now()
+          if (now - (this.lastPickup || 0) > 70) { this.lastPickup = now; this.sfx.play('pickup') }
+        }
+        this.tickFishing(dt, eye)
+        this.tickPet(dt)
+        this.tickCooking(dt)
+        this.watchGoals(dt, eye, biome)
+        if (biome === BLOSSOMS) this.petals(dt, eye)
+        this.ambient.update(dt, eye, { day: !this.night, biome })
+        // the Valley folk and the Ember Warden
+        const sites = this.world.sitesNear(eye[0], eye[2], 90)
+        this.folk.update(dt, { eye, night: this.night, sites })
+        if (sites.some((s) => s.kind === 'village' && Math.hypot(s.x - eye[0], s.z - eye[2]) < 26)) this.journal.add('village')
+        const hello = this.folk.greeter(eye)
+        if (hello) { this.flash(`${hello.name}: "Good day to you!"`); this.sfx.play('talk', 0.8 + (hello.name.length % 5) * 0.08) }
+        const ev = this.warden.update(dt, {
+          eye, feet: this.player.pos, onGround: this.player.onGround, survival: this.survival.on, sites,
+          hurt: (n, from, push) => this.hurtBy(n, from, push, 'Burned by the Ember Warden'),
+          shake: (s) => { this.shakeT = Math.max(this.shakeT || 0, s) },
+          reward: (site, pos) => this.wardenReward(site, pos),
+          burst: (x, y, z, id) => this.burstParticles(x, y, z, id),
+        })
+        if (ev === 'woke') this.flash('The Ember Warden wakes! Watch for its warnings')
+        if (ev === 'phase2') this.flash('The Warden blazes with fury!')
+        if (ev === 'calmed') this.flash('The Warden settles back to sleep')
+        this.sfx.tickBoss(dt, this.warden.active, this.warden.boss?.phase)
+        this.thunder(dt, eye)
+        this.saplingWait = (this.saplingWait || 0) - dt
+        if (this.saplingWait <= 0) { this.saplingWait = 2; this.growSaplings() }
+        // crickets in the green lands at night
+        if (this.night && [FOREST, MEADOW, BLOSSOMS, MIRE, GLOWCAP].includes(biome) && !sheltered) {
+          this.cricketWait = (this.cricketWait || 0) - dt
+          if (this.cricketWait <= 0) { this.cricketWait = 0.5 + Math.random() * 1.8; this.sfx.play('cricket', 1, 0.4 + Math.random() * 0.6) }
+        }
+      } else { this.sfx.setRain(0); this.sfx.tickBoss(dt, false) }
+      this.swing = Math.max(0, this.swing - dt * 5)
+      this.updateParticles(dt)
+      this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers)
+      this.render(R)
+    } catch (err) {
+      this.opts.log.error(err)
+      cancelAnimationFrame(this.raf)
+      this.raf = 0
+      this.msg.textContent = 'Something went wrong: ' + (err?.message || err)
+      this.end('error')
+    }
+  }
+
+  dispose() {
+    this.save()
+    this.disposed = true
+    if (this.raf) cancelAnimationFrame(this.raf)
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    clearInterval(this.saveTimer)
+    clearTimeout(this.lostTimer)
+    this.ro.disconnect()
+    this.io.disconnect()
+    for (const d of this.disposers) d()
+    if (this.gl) this.dropAllChunks()
+    this.gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    this.sfx.dispose()
+    this.map.dispose()
+    this.journal.dispose()
+    this.root.remove()
+  }
+}

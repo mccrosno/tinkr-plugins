@@ -1,0 +1,119 @@
+// Voxel Valley: crafting recipes, laid out on a grid. A shaped recipe has to match its pattern
+// (anywhere in the grid, mirrored or not); a shapeless one just needs the right things in it.
+import {
+  AIR, MOSS, SOIL, STONE, RUBBLE, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, CRYSTAL, SUNSTONE, SUNORE, SAND, GLASS,
+  TINTED, CLAY, BRICK, MOSSY_BRICK, STONE_TILES, BASALT, MUD, GRASS, THATCH, CRATE, SHELF, LAMP, GOURD, GLOWSHROOM,
+  GLOWGOURD, SNOW, MIREMOSS, REEDS, GLOOMSILK, FLUFF, CAMPFIRE, COT, CRAFT_TABLE, STICK, ROD, TOOL_IDS,
+} from './world.js'
+
+const WOOD = [PLANKS, PALE_PLANKS]
+// what each tier's tool heads are made of
+const HEADS = [null, WOOD, [RUBBLE], [CRYSTAL], [SUNSTONE]]
+
+/**
+ * Each recipe: { out, n, shape?: string[], key?: {char: ids[]}, list?: ids[][] (shapeless), table?: true (needs 3x3) }.
+ * `group` sorts them in the recipe book.
+ */
+export const RECIPES = []
+const shaped = (group, out, n, shape, key) => RECIPES.push({ group, out, n, shape, key })
+const shapeless = (group, out, n, list) => RECIPES.push({ group, out, n, list: list.map((x) => (Array.isArray(x) ? x : [x])) })
+
+// --- basics ---
+shapeless('Basics', PLANKS, 4, [TIMBER])
+shapeless('Basics', PALE_PLANKS, 4, [PALE])
+shapeless('Basics', PLANKS, 2, [CHARWOOD])
+shaped('Basics', STICK, 4, ['P', 'P'], { P: WOOD })
+shaped('Basics', CRAFT_TABLE, 1, ['PP', 'PP'], { P: WOOD })
+
+// --- tools: picks, axes, shovels and blades in four materials ---
+const TIER_NAMES = ['', 'Wooden', 'Stone', 'Crystal', 'Sunstone']
+for (let t = 1; t <= 4; t++) {
+  const [pick, axe, shovel, blade] = TOOL_IDS[t]
+  const key = { X: HEADS[t], S: [STICK] }
+  const g = `${TIER_NAMES[t]} tools`
+  shaped(g, pick, 1, ['XXX', ' S ', ' S '], key)
+  shaped(g, axe, 1, ['XX', 'XS', ' S'], key)
+  shaped(g, shovel, 1, ['X', 'S', 'S'], key)
+  shaped(g, blade, 1, ['X', 'X', 'S'], key)
+}
+shaped('Wooden tools', ROD, 1, ['  S', ' SR', 'S R'], { S: [STICK], R: [REEDS, GLOOMSILK] })
+
+// --- light, rest and cooking ---
+shaped('Living', CAMPFIRE, 1, [' S ', 'S S', 'TTT'], { S: [STICK], T: [TIMBER, PALE, CHARWOOD] })
+shaped('Living', COT, 1, ['FFF', 'PPP'], { F: [FLUFF], P: WOOD })
+shaped('Living', LAMP, 2, [' P ', 'PCP', ' P '], { P: WOOD, C: [CRYSTAL] })
+shaped('Living', CRATE, 1, ['PPP', 'P P', 'PPP'], { P: WOOD })
+shaped('Living', SHELF, 1, ['PPP', 'GGG', 'PPP'], { P: WOOD, G: [GRASS, REEDS] })
+shapeless('Living', GLOWGOURD, 1, [GOURD, GLOWSHROOM])
+
+// --- building ---
+shaped('Building', STONE, 4, ['RR', 'RR'], { R: [RUBBLE] })
+shaped('Building', STONE_TILES, 4, ['SS', 'SS'], { S: [STONE] })
+shaped('Building', BRICK, 4, ['CC', 'CC'], { C: [CLAY] })
+shapeless('Building', MOSSY_BRICK, 1, [BRICK, MOSS])
+shapeless('Building', GLASS, 2, [SAND, SAND])
+shaped('Building', TINTED, 4, [' G ', 'GCG', ' G '], { G: [GLASS], C: [CRYSTAL] })
+shapeless('Building', BASALT, 2, [RUBBLE, MUD])
+shaped('Building', THATCH, 2, ['GGG'], { G: [GRASS, REEDS] })
+shaped('Building', FLUFF, 1, ['GG', 'GG'], { G: [GRASS] })
+shapeless('Building', SUNSTONE, 1, [SUNORE, SUNORE, SUNORE])
+
+// --- nature ---
+shapeless('Nature', MOSS, 1, [SOIL, SOIL, SNOW])
+shapeless('Nature', MOSS, 2, [SOIL, SOIL, MIREMOSS])
+
+/** The smallest grid a recipe fits in (2 or 3). */
+export function recipeSize(r) {
+  if (r.shape) return Math.max(r.shape.length, ...r.shape.map((row) => row.length)) <= 2 ? 2 : 3
+  return r.list.length <= 4 ? 2 : 3
+}
+
+/** The recipe matching a grid (`ids`, row by row, `size` wide), or null. */
+export function matchRecipe(ids, size) {
+  const cells = []
+  for (let i = 0; i < ids.length; i++) if (ids[i] !== AIR) cells.push(i)
+  if (!cells.length) return null
+  const xs = cells.map((i) => i % size), ys = cells.map((i) => Math.floor(i / size))
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const w = x1 - x0 + 1, h = y1 - y0 + 1
+  const at = (x, y) => ids[(y0 + y) * size + x0 + x]
+  for (const r of RECIPES) {
+    if (r.shape) {
+      const rh = r.shape.length, rw = Math.max(...r.shape.map((row) => row.length))
+      if (rw !== w || rh !== h) continue
+      for (const mirror of [false, true]) {
+        let ok = true
+        for (let y = 0; y < h && ok; y++)
+          for (let x = 0; x < w && ok; x++) {
+            const ch = r.shape[y][mirror ? w - 1 - x : x] || ' '
+            const id = at(x, y)
+            ok = ch === ' ' ? id === AIR : !!r.key[ch]?.includes(id)
+          }
+        if (ok) return r
+      }
+    } else {
+      const have = cells.map((i) => ids[i])
+      if (have.length !== r.list.length) continue
+      const left = r.list.slice()
+      let ok = true
+      for (const id of have) {
+        const k = left.findIndex((opts) => opts.includes(id))
+        if (k < 0) { ok = false; break }
+        left.splice(k, 1)
+      }
+      if (ok) return r
+    }
+  }
+  return null
+}
+
+/** Where each ingredient goes to lay a recipe out in a grid of `size`: [[cell, acceptable ids]...]. */
+export function layout(r, size) {
+  const out = []
+  if (r.shape) {
+    r.shape.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== ' ') out.push([y * size + x, r.key[ch]]) }))
+  } else {
+    r.list.forEach((opts, i) => out.push([Math.floor(i / 2) * size + (i % 2), opts]))
+  }
+  return out
+}

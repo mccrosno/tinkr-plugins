@@ -11,6 +11,7 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 | [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: three levels, original monsters, an Esc menu, an automap and metal music, with all art and sound generated in code (effects made with ZzFX). Version 3, with a new WebGL2 engine and four new levels (Act 1), is in progress in its own panel, and version 0.3 (four levels ending in a boss fight, five weapons and five enemies) has a panel too. Its tests are in [infernal-dev](infernal-dev/). |
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
 | [pixel-kitchen](pixel-kitchen/) | A cozy little pixel-art kitchen panel: click the stove, toaster, sink, fridge or cat. |
+| [voxel-valley](voxel-valley/) | A block-building survival sandbox in a panel: generated worlds, crafting and tools, hunger, villages, monsters and a boss, with all art and sound generated in code. |
 | [weather](weather/) | A panel with current conditions, the next 24 hours and a 7-day forecast from Open-Meteo (no API key), for your current location or a place you set. |
 
 ## Installing a plugin
@@ -33,5 +34,6 @@ tinkr-plugins/
   infernal-dev/       (tests, not a plugin)
   lavender-synthwave/
   pixel-kitchen/
+  voxel-valley/
   weather/
 ```

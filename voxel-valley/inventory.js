@@ -1,0 +1,332 @@
+// Voxel Valley: the inventory screen (Survival). Your hotbar and bag as a grid of slots, a crafting
+// grid (2x2 in your hands, 3x3 at a crafting table) and a recipe book.
+//
+// Mouse: left click picks up or puts down a whole stack (or swaps), right click splits a stack in half
+// or puts down one, Shift+click sends a stack between hotbar and bag (or out of the crafting grid).
+// Click outside the window to drop what you're holding. 1–9 over a slot swaps it with that hotbar slot.
+import { BLOCKS, AIR } from './world.js'
+import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
+import { RECIPES, matchRecipe, recipeSize, layout } from './recipes.js'
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text != null) e.textContent = text
+  return e
+}
+const empty = () => ({ id: AIR, count: 0, wear: 0 })
+const isEmpty = (s) => !s || !s.count || s.id === AIR
+
+export class Inventory {
+  /**
+   * @param {HTMLElement} root the game's root element
+   * @param {{ survival: any, icon(canvas: HTMLCanvasElement, id: number): void, dropAtFeet(id: number, n: number, wear: number): void,
+   *   crafted(id: number): void, sound(kind: string, mat?: string): void, changed(): void, slot(): number }} host
+   */
+  constructor(root, host) {
+    this.host = host
+    this.open = false
+    this.size = 2
+    this.grid = []
+    this.cursor = null
+    this.book = false
+    this.hover = null
+    this.el = el('div', 'vv-inv')
+    this.el.hidden = true
+    this.card = el('div', 'vv-invcard')
+    this.bookEl = el('div', 'vv-book')
+    this.cursorEl = el('div', 'vv-icursor')
+    this.cursorEl.append(el('canvas'), el('em'))
+    this.cursorEl.firstChild.width = this.cursorEl.firstChild.height = 32
+    this.el.append(this.bookEl, this.card, this.cursorEl)
+    root.append(this.el)
+    this.el.addEventListener('contextmenu', (e) => e.preventDefault())
+    this.el.addEventListener('mousemove', (e) => this.follow(e))
+    this.el.addEventListener('mousedown', (e) => {
+      // a click on the dark space around the window throws what you're holding
+      if (e.target !== this.el) return
+      e.preventDefault()
+      if (!this.cursor) return
+      const n = e.button === 2 ? 1 : this.cursor.count
+      this.host.dropAtFeet(this.cursor.id, n, this.cursor.wear)
+      this.cursor.count -= n
+      if (!this.cursor.count) this.cursor = null
+      this.render()
+    })
+  }
+
+  get bag() {
+    return this.host.survival.bag
+  }
+
+  show(size) {
+    this.size = size
+    this.grid = Array.from({ length: size * size }, empty)
+    this.cursor = null
+    this.open = true
+    this.el.hidden = false
+    this.render()
+  }
+
+  /** Closing hands back whatever's in the crafting grid and in your hand (or drops it if there's no room). */
+  hide() {
+    if (!this.open) return
+    for (const s of [...this.grid, this.cursor]) if (!isEmpty(s)) this.giveBack(s)
+    this.grid = []
+    this.cursor = null
+    this.open = false
+    this.el.hidden = true
+    this.host.changed()
+  }
+
+  giveBack(s) {
+    let left = s.count
+    while (left > 0 && this.host.survival.add(s.id, s.wear || 0)) left--
+    if (left > 0) this.host.dropAtFeet(s.id, left, s.wear || 0)
+  }
+
+  follow(e) {
+    const r = this.el.getBoundingClientRect()
+    this.cursorEl.style.left = `${e.clientX - r.left}px`
+    this.cursorEl.style.top = `${e.clientY - r.top}px`
+  }
+
+  /** Keys while open: 1–9 swaps the hovered slot with a hotbar slot. Returns true if it used the key. */
+  key(e) {
+    const d = /^Digit([1-9])$/.exec(e.code)
+    if (!d || !this.hover) return false
+    const h = +d[1] - 1
+    const { arr, i } = this.hover
+    if (arr === this.bag && i === h) return true
+    const a = arr[i], b = this.bag[h]
+    arr[i] = b
+    this.bag[h] = a
+    this.after()
+    return true
+  }
+
+  // ---------- clicks ----------
+
+  clickSlot(arr, i, e) {
+    const s = arr[i]
+    const c = this.cursor
+    if (e.shiftKey && e.button === 0) { this.quickMove(arr, i); this.after(); return }
+    if (e.button === 0) {
+      if (!c) { if (!isEmpty(s)) { this.cursor = { ...s }; arr[i] = empty() } }
+      else if (isEmpty(s)) { arr[i] = { ...c }; this.cursor = null }
+      else if (s.id === c.id && stackOf(s.id) > 1) {
+        const k = Math.min(c.count, stackOf(s.id) - s.count)
+        s.count += k
+        c.count -= k
+        if (!c.count) this.cursor = null
+      } else { arr[i] = { ...c }; this.cursor = { ...s } }
+    } else if (e.button === 2) {
+      if (!c) {
+        if (isEmpty(s)) return
+        const k = Math.ceil(s.count / 2)
+        this.cursor = { id: s.id, count: k, wear: s.wear || 0 }
+        s.count -= k
+        if (!s.count) arr[i] = empty()
+      } else if (isEmpty(s)) { arr[i] = { id: c.id, count: 1, wear: c.wear || 0 }; if (!--c.count) this.cursor = null }
+      else if (s.id === c.id && s.count < stackOf(s.id)) { s.count++; if (!--c.count) this.cursor = null }
+    }
+    this.after()
+  }
+
+  /** Shift+click: hotbar ⇄ bag, or out of the crafting grid into your bag. */
+  quickMove(arr, i) {
+    const s = arr[i]
+    if (isEmpty(s)) return
+    let range
+    if (arr === this.grid) range = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
+    else if (i < HOTBAR_SLOTS) range = [[HOTBAR_SLOTS, BAG_SLOTS]]
+    else range = [[0, HOTBAR_SLOTS]]
+    const max = stackOf(s.id)
+    // fill matching stacks first, then empty slots
+    for (const pass of ['merge', 'empty'])
+      for (const [a, b] of range)
+        for (let k = a; k < b && s.count; k++) {
+          const t = this.bag[k]
+          if (pass === 'merge' && t.id === s.id && t.count && t.count < max) { const n = Math.min(s.count, max - t.count); t.count += n; s.count -= n }
+          if (pass === 'empty' && isEmpty(t)) { this.bag[k] = { ...s }; s.count = 0 }
+        }
+    if (!s.count) arr[i] = empty()
+  }
+
+  /** The output slot: take one batch, or (Shift) as many as you can into your bag. */
+  clickOutput(e) {
+    const r = this.result()
+    if (!r) return
+    if (e.shiftKey) {
+      let made = 0
+      while (made < 64 && this.result() === r && this.host.survival.hasRoom(r.out)) {
+        let left = r.n
+        while (left > 0 && this.host.survival.add(r.out)) left--
+        if (left > 0) this.host.dropAtFeet(r.out, left, 0)
+        this.consume()
+        this.host.crafted(r.out)
+        made++
+      }
+    } else {
+      const c = this.cursor
+      if (c && (c.id !== r.out || c.count + r.n > stackOf(r.out))) return
+      if (c) c.count += r.n
+      else this.cursor = { id: r.out, count: r.n, wear: 0 }
+      this.consume()
+      this.host.crafted(r.out)
+    }
+    this.host.sound('place', BLOCKS[r.out].sound)
+    this.after()
+  }
+
+  consume() {
+    for (let i = 0; i < this.grid.length; i++) {
+      const s = this.grid[i]
+      if (isEmpty(s)) continue
+      if (!--s.count) this.grid[i] = empty()
+    }
+  }
+
+  result() {
+    return matchRecipe(this.grid.map((s) => (isEmpty(s) ? AIR : s.id)), this.size)
+  }
+
+  after() {
+    this.host.changed()
+    this.render()
+  }
+
+  // ---------- recipe book ----------
+
+  /** How many of an id you have, in your bag and the crafting grid. */
+  have(id) {
+    let n = 0
+    for (const s of [...this.bag, ...this.grid]) if (!isEmpty(s) && s.id === id) n += s.count
+    return n
+  }
+
+  canMake(r) {
+    if (recipeSize(r) > this.size) return false
+    const need = new Map()
+    const counts = new Map()
+    for (const [, opts] of layout(r, 3)) {
+      const pick = opts.find((id) => this.have(id) - (counts.get(id) || 0) > 0)
+      if (pick == null) return false
+      counts.set(pick, (counts.get(pick) || 0) + 1)
+    }
+    void need
+    return true
+  }
+
+  /** Clears the grid back into your bag and lays out one batch of a recipe from what you have. */
+  fill(r) {
+    if (!this.canMake(r)) return
+    for (let i = 0; i < this.grid.length; i++) if (!isEmpty(this.grid[i])) { this.giveBack(this.grid[i]); this.grid[i] = empty() }
+    for (const [cell, opts] of layout(r, this.size)) {
+      const slot = this.bag.find((s) => !isEmpty(s) && opts.includes(s.id))
+      if (!slot) continue
+      this.grid[cell] = { id: slot.id, count: 1, wear: 0 }
+      if (!--slot.count) Object.assign(slot, empty())
+    }
+    this.after()
+  }
+
+  // ---------- drawing ----------
+
+  slotEl(arr, i, extra = '') {
+    const s = arr[i]
+    const b = el('div', 'vv-islot' + extra)
+    const c = el('canvas')
+    c.width = c.height = 32
+    this.host.icon(c, isEmpty(s) ? AIR : s.id)
+    b.append(c)
+    if (!isEmpty(s)) {
+      if (s.count > 1) b.append(el('em', null, String(s.count)))
+      const t = toolOf(s.id)
+      if (t && s.wear) {
+        const bar = el('i')
+        const left = 1 - s.wear / t.uses
+        bar.style.width = `${Math.max(6, left * 100)}%`
+        bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
+        b.append(bar)
+      }
+      b.title = BLOCKS[s.id].name + (t ? ` (${t.uses - (s.wear || 0)} uses left)` : '')
+    }
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.clickSlot(arr, i, e) })
+    b.addEventListener('mouseenter', () => { this.hover = { arr, i } })
+    b.addEventListener('mouseleave', () => { if (this.hover?.arr === arr && this.hover.i === i) this.hover = null })
+    return b
+  }
+
+  render() {
+    if (!this.open) return
+    const r = this.result()
+    // the crafting area
+    const top = el('div', 'vv-invtop')
+    const head = el('div', 'vv-invhead')
+    head.append(el('b', null, this.size === 3 ? 'Crafting table' : 'Crafting'))
+    const bookBtn = el('button', 'vv-btn vv-small' + (this.book ? ' vv-on' : ''), this.book ? 'Hide recipes' : 'Recipe book')
+    bookBtn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.book = !this.book; this.render() })
+    head.append(bookBtn)
+    const craft = el('div', 'vv-craftrow')
+    const grid = el('div', `vv-cgrid vv-g${this.size}`)
+    for (let i = 0; i < this.grid.length; i++) grid.append(this.slotEl(this.grid, i))
+    const outEl = el('div', 'vv-islot vv-out')
+    const oc = el('canvas')
+    oc.width = oc.height = 32
+    this.host.icon(oc, r ? r.out : AIR)
+    outEl.append(oc)
+    if (r && r.n > 1) outEl.append(el('em', null, String(r.n)))
+    if (r) outEl.title = `${BLOCKS[r.out].name} · click to take, Shift+click to make as many as you can`
+    outEl.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.clickOutput(e) })
+    craft.append(grid, el('span', 'vv-carrow', '→'), outEl)
+    top.append(head, craft)
+    if (this.size === 2) top.append(el('div', 'vv-invnote', 'Bigger things need a crafting table: craft one, place it and right-click it.'))
+    // the bag, then the hotbar
+    const main = el('div', 'vv-igrid')
+    for (let i = HOTBAR_SLOTS; i < BAG_SLOTS; i++) main.append(this.slotEl(this.bag, i))
+    const hot = el('div', 'vv-igrid vv-ihot')
+    for (let i = 0; i < HOTBAR_SLOTS; i++) hot.append(this.slotEl(this.bag, i, i === this.host.slot() ? ' vv-sel' : ''))
+    this.card.replaceChildren(top, el('div', 'vv-invlabel', 'Inventory'), main, hot,
+      el('div', 'vv-invhelp', 'Left click: take or place a stack · Right click: split, or place one · Shift+click: move · 1–9: swap with the hotbar · Click outside: drop'))
+    // the cursor
+    const cc = this.cursorEl.firstChild
+    this.host.icon(cc, this.cursor ? this.cursor.id : AIR)
+    this.cursorEl.lastChild.textContent = this.cursor && this.cursor.count > 1 ? String(this.cursor.count) : ''
+    this.cursorEl.hidden = !this.cursor
+    // the recipe book
+    this.bookEl.hidden = !this.book
+    if (this.book) this.renderBook()
+  }
+
+  renderBook() {
+    const list = el('div', 'vv-blist')
+    let group = ''
+    const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
+    for (const { r, ok } of sorted) {
+      if (r.group !== group) { group = r.group; list.append(el('div', 'vv-cgroup', group)) }
+      const big = recipeSize(r) > this.size
+      const row = el('div', 'vv-brow' + (ok ? '' : ' vv-cant'))
+      const ic = el('canvas')
+      ic.width = ic.height = 32
+      this.host.icon(ic, r.out)
+      // a little picture of the layout
+      const shape = el('div', 'vv-bshape')
+      const cells = Array(9).fill(null)
+      for (const [cell, opts] of layout(r, 3)) cells[cell] = opts[0]
+      for (const id of cells) {
+        const c = el('canvas')
+        c.width = c.height = 32
+        this.host.icon(c, id ?? AIR)
+        shape.append(c)
+      }
+      const name = el('span', 'vv-bname', `${BLOCKS[r.out].name}${r.n > 1 ? ` ×${r.n}` : ''}`)
+      if (big) name.append(el('small', null, ' · needs a crafting table'))
+      row.append(ic, name, shape)
+      row.title = ok ? 'Click to lay it out in the grid' : big ? 'Use a crafting table for this one' : 'You don\'t have what it takes yet'
+      row.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); if (ok) this.fill(r) })
+      list.append(row)
+    }
+    this.bookEl.replaceChildren(el('div', 'vv-invhead', 'Recipe book'), list)
+  }
+}

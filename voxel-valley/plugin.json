@@ -1,0 +1,68 @@
+{
+  "name": "voxel-valley",
+  "displayName": "Voxel Valley",
+  "version": "0.12.0",
+  "description": "A block-building sandbox in a panel: explore endless generated valleys, mountains, caves and lakes, meet the creatures that live there, wander glowing mushroom hollows and blossom groves, fend off shade wisps at night, delve into buried halls full of gloomcrawlers, fish the lakes, tame a companion that sniffs out treasure, climb ruined watchtowers, weather rain and snow, play in Creative or Survival with crafting, find your way with the map, dig blocks and build with them. Your changes are saved per world seed.",
+  "main": "index.js",
+  "settings": [
+    {
+      "key": "renderDistance",
+      "label": "View distance (chunks)",
+      "description": "Lower it if the game runs slowly.",
+      "type": "number",
+      "default": 6,
+      "min": 2,
+      "max": 12
+    },
+    {
+      "key": "sensitivity",
+      "label": "Mouse sensitivity",
+      "type": "number",
+      "default": 1,
+      "min": 0.2,
+      "max": 4,
+      "step": 0.1
+    },
+    {
+      "key": "uiScale",
+      "label": "Interface size",
+      "description": "How big the hotbar, hearts, menus and messages are.",
+      "type": "number",
+      "default": 1.4,
+      "min": 0.8,
+      "max": 2.5,
+      "step": 0.1
+    },
+    {
+      "key": "fov",
+      "label": "Field of view (degrees)",
+      "type": "number",
+      "default": 75,
+      "min": 50,
+      "max": 110
+    },
+    {
+      "key": "volume",
+      "label": "Sound volume",
+      "description": "0 turns the sounds off.",
+      "type": "number",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "music",
+      "label": "Background music",
+      "description": "Soft notes now and then while you play.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "showDebug",
+      "label": "Show coordinates and frame rate",
+      "description": "A line of technical details at the top of the view.",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}
