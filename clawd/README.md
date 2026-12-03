@@ -11,13 +11,13 @@ A little pet for Tinkr. Claw'd lives on top of the message box and changes outfi
 - **Has pastimes:** in quiet moments, juggles, dances, reads, plays with a yo-yo, fishes off the end of a ledge and skateboards. Two Claw'ds that meet high-five or have a chat.
 - **Can be played with:** click to pet, drag to carry, fling to throw. Dividers between panes are walls unless you're moving fast enough.
 - **Brings friends:** set how many Claw'ds there are. Every one can do everything the first can. The fling button in the title bar throws them all.
-- **Has secrets:** there are easter eggs for Tinkr's panels, and for other plugins' panels and themes. Where another plugin's panel has fewer hand-made ones than you asked for, Claude designs the rest.
+- **Has secrets:** there are easter eggs for Tinkr's panels, and for other plugins' panels and themes. Where another plugin's panel or theme has fewer hand-made ones than you asked for, Claude designs the rest.
 
 Type `/clawd` (or run **Claw'd: show wardrobe**) to see the outfits, the climbing gear, the pastimes and the ways down, all animated; `/clawd tricks` starts at the gear. The viewer's **Easter eggs** tab (`/clawd eggs`) lists the easter eggs by panel, three for each of Tinkr's built-in panels (picked per visit), plus whatever is saved with your other plugins: ones that have played are shown as discovered, and the rest stay hidden until you click them. The command palette also has **Claw'd: visit another pane**, **Claw'd: climb something**, **Claw'd: fling everyone** and **Claw'd: pet**.
 
 ## Settings
 
-Under Settings > Plugin settings you can change the size, the number of Claw'ds, the fling button, walking speed, when Claw'd falls asleep, where they may climb and with what gear, the pastimes, whether big falls hurt and how far is too far, whether they visit other panes, how fast you must move to get them through a divider, the easter eggs and how many outfits Claude designs for each panel (3 by default), and click-to-pet.
+Under Settings > Plugin settings you can change the size, the number of Claw'ds, the fling button, walking speed, when Claw'd falls asleep, where they may climb and with what gear, the pastimes, whether big falls hurt and how far is too far, whether they visit other panes, how fast you must move to get them through a divider, the easter eggs and how many outfits Claude designs for each panel or theme (3 by default), and click-to-pet.
 
 ## Requirements
 
@@ -41,7 +41,7 @@ Without the last two, the rest works as usual. If your computer asks for reduced
 | `gear.js` | Climbing gear: ladder, grappling hook, beanstalk, balloon, jetpack, trampoline |
 | `pastimes.js` | Pastimes (juggling, fishing, high fives...) and what Claw'd floats down on |
 | `handEggs.js` | Loads hand-made eggs saved with other plugins (the file format is at the top) |
-| `madeEggs.js` | Easter egg outfits Claude designs for other plugins' panels |
+| `madeEggs.js` | Easter egg outfits Claude designs for other plugins' panels and themes |
 | `scenery.js` | Ledges in panels that draw on a canvas, such as Pixel Kitchen |
 | `eggs.js` | The easter eggs for Tinkr's own panels (spoilers) |
 
