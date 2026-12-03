@@ -18,7 +18,9 @@ const MAX_RECTS = 80
 const FRAME_MS = { min: 100, max: 2000, default: 400 }
 /** Wait this long before the one automatic retry after a failed design. */
 const RETRY_AFTER_MS = 60_000
-const COLOR = /^#[0-9a-fA-F]{6}$/
+const COLOR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/
+/** An outfit with more than this share of its rectangles unusable is thrown away. */
+const MAX_DROPPED = 0.25
 
 // Kept simple: checkOutfit is what counts, whatever the schema lets through.
 const RECT = { type: 'array', items: { type: ['integer', 'string'] }, description: '[x, y, w, h, "#rrggbb"]' }
@@ -40,7 +42,9 @@ export const OUTFIT_SCHEMA = {
 
 /**
  * The outfit in `value`, cleaned, or a string saying what's wrong. Nothing from a session
- * is trusted: only whole numbers inside BOUNDS and plain colours get through.
+ * is trusted: only whole numbers inside BOUNDS and plain colours get through. A design run
+ * costs the user something, so one stray rectangle doesn't lose the whole outfit: it's
+ * trimmed to the edge, or left out if it can't be read.
  */
 export function checkOutfit(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'not an object'
@@ -50,29 +54,33 @@ export function checkOutfit(value) {
   const frames = value.frames
   if (!Array.isArray(frames) || frames.length < 1 || frames.length > MAX_FRAMES) return `frames must be a list of 1 to ${MAX_FRAMES}`
   const clean = []
+  let total = 0
+  let dropped = 0
   for (const [i, frame] of frames.entries()) {
     if (!Array.isArray(frame) || frame.length > MAX_RECTS) return `frame ${i + 1} must be a list of at most ${MAX_RECTS} rectangles`
-    const rects = []
-    for (const rect of frame) {
-      const problem = rectProblem(rect)
-      if (problem) return `frame ${i + 1}: ${problem}`
-      rects.push([rect[0], rect[1], rect[2], rect[3], rect[4].toLowerCase()])
-    }
+    const rects = frame.map(cleanRect).filter(Boolean)
+    total += frame.length
+    dropped += frame.length - rects.length
     clean.push(rects)
   }
+  if (dropped > total * MAX_DROPPED) return `${dropped} of ${total} rectangles are unusable`
   if (clean.every((frame) => frame.length === 0)) return 'every frame is empty'
   return { name, frameMs, frames: clean }
 }
 
-function rectProblem(rect) {
-  if (!Array.isArray(rect) || rect.length !== 5) return 'a rectangle must be [x, y, w, h, color]'
-  const [x, y, w, h, color] = rect
-  if (![x, y, w, h].every(Number.isInteger)) return 'x, y, w and h must be whole numbers'
-  if (w < 1 || h < 1) return 'w and h must be at least 1'
-  if (typeof color !== 'string' || !COLOR.test(color)) return 'colours must look like #rrggbb'
+/** A rectangle trimmed to BOUNDS, its colour written in full, or null if there's nothing to draw. */
+function cleanRect(rect) {
+  if (!Array.isArray(rect) || rect.length !== 5 || typeof rect[4] !== 'string') return null
+  // The run's schema lets numbers arrive as text.
+  const [x, y, w, h] = rect.slice(0, 4).map((n) => (typeof n === 'number' || (typeof n === 'string' && n.trim()) ? Number(n) : NaN))
+  if (![x, y, w, h].every(Number.isInteger) || w < 1 || h < 1) return null
+  let color = rect[4].trim().toLowerCase()
+  if (/^#[0-9a-f]{3}$/.test(color)) color = color.replace(/[0-9a-f]/g, '$&$&')
+  if (!COLOR.test(color)) return null
   const { minX, maxX, minY, maxY } = BOUNDS
-  if (x < minX || y < minY || x + w > maxX || y + h > maxY) return `[${x}, ${y}, ${w}, ${h}] goes outside x ${minX}..${maxX}, y ${minY}..${maxY}`
-  return null
+  const [left, top] = [Math.max(x, minX), Math.max(y, minY)]
+  const [right, bottom] = [Math.min(x + w, maxX), Math.min(y + h, maxY)]
+  return right > left && bottom > top ? [left, top, right - left, bottom - top, color] : null
 }
 
 /** The ground, in an outfit's coordinates: where Claw'd's feet end. */
