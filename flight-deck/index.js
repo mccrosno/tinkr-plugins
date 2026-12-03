@@ -5,9 +5,25 @@
 //   the activity timeline and turn timing.
 // - Measured: Claude Code's own session transcript, read by telemetry.mjs through Node, for
 //   real token counts, context size, cache use, tool calls and an estimated cost.
+// - Subscription: the plan's limits from Tinkr (api.usage), and usage.mjs for the usage
+//   measured across every session on this machine. That scans a week of transcripts, so it
+//   runs on its own, slower schedule.
 
 import { CSS as STYLES } from './style.js'
-import { summarize, costOf, contextOf, fmtTok, fmtCost, fmtPct, fmtDur, fmtClock } from './data.js'
+import {
+  summarize,
+  summarizeUsage,
+  costOf,
+  contextOf,
+  fmtTok,
+  fmtCost,
+  fmtPct,
+  fmtDur,
+  fmtClock,
+  fmtWhen,
+  fmtMoney,
+  fmtPlanPct,
+} from './data.js'
 
 const PANEL = 'flight-deck.deck'
 const ICON = 'M12 3a9 9 0 1 0 9 9M12 12l5-5M12 7v1M7 12H6M18 12h-1M8.5 8.5l.7.7'
@@ -68,6 +84,22 @@ export function activate(api) {
     return p >= danger ? 'danger' : p >= warn ? 'warn' : 'ok'
   }
 
+  /** ok / warn / danger for a plan limit: Anthropic's own severity, else 75% and 90%. */
+  function planLevel(l) {
+    if (!l || l.expired) return 'ok'
+    const s = String(l.severity || '').toLowerCase()
+    if (/crit|exceed|block|reached/.test(s) || l.pct >= 90) return 'danger'
+    if (/warn|high/.test(s) || l.pct >= 75) return 'warn'
+    return 'ok'
+  }
+
+  /** Absolute path of a script in this plugin's folder. */
+  function scriptPath(name) {
+    const dir = api.plugin.dir
+    if (!dir) throw new Error('The plugin folder is unknown')
+    return `${dir.replace(/[\\/]+$/, '')}/${name}`
+  }
+
   /**
    * Apply the palette choice, light or dark steps, motion and color overrides to a view's
    * root. Overrides that aren't valid CSS colors are ignored (and logged once).
@@ -117,10 +149,7 @@ export function activate(api) {
     if (loading) return void (again = true)
     loading = true
     try {
-      const dir = api.plugin.dir
-      if (!dir) throw new Error('The plugin folder is unknown')
-      const script = `${dir.replace(/[\\/]+$/, '')}/telemetry.mjs`
-      const args = [script]
+      const args = [scriptPath('telemetry.mjs')]
       const pinned = String(S('session') ?? '').trim()
       if (pinned) {
         if (!/^[\w-]+$/.test(pinned)) throw new Error(`"${pinned}" isn't a session id (letters, digits and dashes)`)
@@ -153,6 +182,91 @@ export function activate(api) {
       }
     }
   }
+
+  // ---------------------------------------------------------------- subscription usage
+  // { plan, windows }: plan from Tinkr's api.usage, windows from usage.mjs. summarizeUsage()
+  // runs at draw time, as limits expire with the clock.
+  let usageRaw = null
+  let usageError = ''
+  let usageLoadedAt = 0
+  let usageLoading = false
+  let plan = null // the last plan reading that worked, kept when a later one fails
+  let loggedReport = false
+
+  /** Tinkr's UsageReport -> the limits, credits and reading time the card draws. */
+  function toPlan(report) {
+    const limits = []
+    for (const w of report.windows ?? []) {
+      if (typeof w.used !== 'number') continue
+      const label = String(w.label || '')
+      // Tinkr's labels: "Current session (5 hours)", "Current week", "Current week (Opus)"...
+      const session = /session/i.test(label)
+      const scope = !session && /\(([^)]+)\)\s*$/.exec(label)?.[1]
+      limits.push({
+        kind: session ? 'session' : scope ? 'weekly_scoped' : 'weekly_all',
+        group: session ? 'session' : 'weekly',
+        model: scope || null,
+        pct: w.used,
+        resetsAt: w.resetsAt ? Date.parse(w.resetsAt) || null : null,
+        severity: null,
+      })
+    }
+    const x = report.extra
+    return {
+      // Limits reported during a chat turn carry that turn's time; a direct read is from now.
+      fetchedAt: (report.asOf && Date.parse(report.asOf)) || Date.now(),
+      fromTurn: !!report.asOf,
+      name: report.plan || null,
+      limitsAvailable: report.limitsAvailable !== false,
+      limits,
+      // Claude Code reports credits in minor units (cents), as its own /usage cache does.
+      extra: x ? { enabled: true, used: x.used != null ? x.used / 100 : null, limit: x.limit != null ? x.limit / 100 : null, currency: x.currency || 'USD', reached: false } : null,
+    }
+  }
+
+  async function refreshUsage(maxAgeMs = 60_000) {
+    if (usageLoading) return
+    usageLoading = true
+    const errors = []
+    try {
+      // The plan's limits, from Tinkr. Reading them starts a Claude Code process, so Tinkr
+      // hands back a report up to maxAgeMs old.
+      try {
+        const report = await api.usage.get({ maxAgeMs })
+        if (!loggedReport) {
+          loggedReport = true
+          api.log.info(
+            `usage: plan ${report.plan ?? 'none'}, limits ${report.limitsAvailable ? 'available' : 'not available'}, ` +
+              `${report.windows?.length ?? 0} windows${report.asOf ? ` from the chat turn at ${report.asOf}` : ''}, ` +
+              `extra ${report.extra ? `${report.extra.used} of ${report.extra.limit}` : 'off'}`,
+          )
+        }
+        plan = toPlan(report)
+      } catch (e) {
+        errors.push(`plan limits: ${String(e?.message || e)}`)
+      }
+      // Usage measured from the transcripts, with the windows lined up on the plan's resets.
+      const session = plan?.limits.find((l) => l.kind === 'session')
+      const weekly = plan?.limits.find((l) => l.kind === 'weekly_all')
+      const args = [scriptPath('usage.mjs'), String(session?.resetsAt ?? 0), String(weekly?.resetsAt ?? 0)]
+      const r = await api.programs.run('node', args, { timeoutMs: 30000 })
+      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
+      const raw = JSON.parse(r.stdout)
+      if (!raw.ok) throw new Error(raw.reason || 'no data')
+      usageRaw = { plan, windows: raw.windows }
+      usageLoadedAt = Date.now()
+    } catch (e) {
+      errors.push(`measured usage: ${String(e?.message || e)}`)
+    } finally {
+      usageError = errors.length ? `Couldn't read ${errors.join('; ')}` : ''
+      if (usageError) api.log.warn(usageError)
+      usageLoading = false
+      renderAll()
+    }
+  }
+  const usage = () => (usageRaw ? summarizeUsage(usageRaw) : null)
+  /** Refresh usage if the last read is older than a minute (on opening the deck, after a turn). */
+  const usageIfStale = () => Date.now() - usageLoadedAt > 60_000 && refreshUsage()
 
   /** Token and cost change for turns that finished since they started. */
   function fillTurnDeltas() {
@@ -203,6 +317,8 @@ export function activate(api) {
     }
     // Give Claude Code a moment to finish writing the transcript.
     later(refresh, 700)
+    // A turn brings Tinkr new limits: ask for a fresh report (the shortest age Tinkr allows).
+    later(() => Date.now() - usageLoadedAt > 30_000 && refreshUsage(15_000), 1500)
     renderAll()
   })
 
@@ -236,6 +352,19 @@ export function activate(api) {
   }
   restartPolling()
 
+  // Subscription usage scans a week of transcripts (about a second), so it has its own,
+  // slower schedule, and runs only while the deck or the strip can show it.
+  let usageTimer = null
+  function restartUsagePolling() {
+    clearInterval(usageTimer)
+    timers.delete(usageTimer)
+    const secs = Math.max(30, Number(api.settings.get('planRefresh')) || 120)
+    usageTimer = every(() => {
+      if ((deckVisible && S('showPlan') !== false) || api.settings.get('strip')) refreshUsage()
+    }, secs * 1000)
+  }
+  restartUsagePolling()
+
   // One clock for the things that count up (turn timer, timeline, "updated 4s ago").
   // While a subagent is running, also read its progress every 5 seconds.
   every(() => {
@@ -245,6 +374,8 @@ export function activate(api) {
 
   api.settings.onDidChange((key) => {
     if (key === 'refresh') restartPolling()
+    if (key === 'planRefresh') restartUsagePolling()
+    if (key === 'showPlan' && S('showPlan') !== false) usageIfStale()
     if (DATA_SETTINGS.has(key)) refresh()
     if (key === 'strip') mountStrip()
     if (key in COLOR_SETTINGS || key === 'palette' || key === 'motion') updateMode()
@@ -261,7 +392,9 @@ export function activate(api) {
     title: 'Flight Deck',
     location: 'right',
     icon: ICON,
-    badge: () => !!data && (levelOf(data.contextPct) === 'danger' || turns[0]?.outcome === 'error'),
+    badge: () =>
+      (!!data && (levelOf(data.contextPct) === 'danger' || turns[0]?.outcome === 'error')) ||
+      planLevel(usage()?.top) === 'danger',
     mount(el, ctx) {
       const view = buildDeck(el)
       views.add(view)
@@ -269,6 +402,7 @@ export function activate(api) {
       const vis = ctx.onDidChangeVisibility((v) => {
         deckVisible = v
         if (v && Date.now() - loadedAt > 3000) refresh()
+        if (v && S('showPlan') !== false) usageIfStale()
         if (v) view.render()
       })
       updateMode()
@@ -317,6 +451,10 @@ export function activate(api) {
     const meter = h('div', 'fd-meter', null, [h('div')])
     meter.setAttribute('role', 'meter')
     kContext.t.append(meter)
+    const kPlan = tile('Plan limit')
+    const planMeter = h('div', 'fd-meter', null, [h('div')])
+    planMeter.setAttribute('role', 'meter')
+    kPlan.t.append(planMeter)
     const kCost = tile('Est. cost')
     const kOut = tile('Output')
     const kCache = tile('Cache hits')
@@ -337,12 +475,13 @@ export function activate(api) {
     const cContext = card('Context per request', 'showContext')
     const chartBox = h('div', 'fd-chart')
     cContext.body.append(chartBox)
+    const cPlan = card('Plan usage', 'showPlan')
     const cMix = card('Token mix', 'showMix')
     const cTools = card('Tool calls', 'showTools')
     const cAgents = card('Agents', 'showAgents')
     const cAct = card('Activity', 'showActivity')
     const cTurns = card('Recent turns', 'showTurns')
-    const allCards = [cContext, cMix, cTools, cAgents, cAct, cTurns]
+    const allCards = [cContext, cPlan, cMix, cTools, cAgents, cAct, cTurns]
 
     scroll.append(head, errorBox, kpis, cards)
 
@@ -593,6 +732,180 @@ export function activate(api) {
       if (all.length > shown.length) cAgents.body.append(h('div', 'fd-muted', `${all.length - shown.length} older agents not shown`))
     }
 
+    // ---- plan usage: plan limits from Claude Code's last reading, then what was measured here
+    let planDrawnAt = 0
+    function drawPlan() {
+      planDrawnAt = Date.now()
+      cPlan.body.replaceChildren()
+      if (!cPlan.shown()) return
+      if (usageError) cPlan.body.append(h('div', 'fd-plan-error', usageError))
+      const u = usage()
+      if (!u) {
+        cPlan.right.textContent = ''
+        if (!usageError) cPlan.body.append(h('div', 'fd-empty', usageLoading ? 'Reading usage…' : 'No usage read yet.'))
+        return
+      }
+      const age = u.fetchedAt ? Date.now() - u.fetchedAt : null
+      cPlan.right.textContent =
+        (u.planName ? `${u.planName[0].toUpperCase()}${u.planName.slice(1)} plan` : '') +
+        (u.planName && age != null ? ' · ' : '') +
+        (age != null ? `read ${fmtDur(age)} ago` : u.planName ? '' : 'measured here')
+
+      // Limits, each with a tick for how much of its window has gone by.
+      if (u.hasPlan) {
+        const list = h('div', 'fd-limits')
+        for (const l of u.limits) list.append(limitRow(l, u))
+        const x = u.extra
+        if (x?.enabled && x.limit) {
+          const pct = ((x.used ?? 0) / x.limit) * 100
+          list.append(
+            limitRow(
+              { label: 'Usage credits', pct, expired: false, elapsed: null, projected: null, severity: x.reached ? 'reached' : null },
+              u,
+              `${fmtMoney(x.used ?? 0, x.currency)} of ${fmtMoney(x.limit, x.currency)} this month`,
+            ),
+          )
+        }
+        cPlan.body.append(list)
+        if (!u.limits.length) {
+          cPlan.body.append(
+            h('div', 'fd-note', 'No limits reported yet. Claude Code reports them during a chat turn, so they appear after your next message.'),
+          )
+        } else if (u.fromTurn && age > 15 * 60_000) {
+          // Limits from a chat turn don't change until the next one.
+          cPlan.body.append(h('div', 'fd-note', `From your last chat turn, ${fmtDur(age)} ago. They update with your next message.`))
+        } else if (!u.fromTurn && age > 15 * 60_000) {
+          cPlan.body.append(h('div', 'fd-note', `These limits are from ${fmtDur(age)} ago: newer reads failed.`))
+        }
+      } else if (u.noLimits) {
+        cPlan.body.append(
+          h('div', 'fd-note', 'Claude Code is signed in with an API key or a cloud provider, which have no plan limits.'),
+        )
+      } else if (!usageError) {
+        cPlan.body.append(h('div', 'fd-note', 'Reading plan limits…'))
+      }
+
+      // Measured from the transcripts on this machine.
+      cPlan.body.append(h('div', 'fd-subhead', 'Measured on this machine'))
+      const w = u.windows
+      const list = h('div', 'fd-turns')
+      const sinceText = (win, rolling) =>
+        win.source === 'idle' ? 'none open' : win.source === 'rolling' ? rolling : `since ${fmtWhen(win.start)}${win.source === 'estimate' ? ' · est.' : ''}`
+      list.append(
+        windowRow('5-hour window', sinceText(w.session, ''), w.session),
+        windowRow('Last 24 h', '', w.day),
+        windowRow('This week', sinceText(w.week, 'last 7 days'), w.week),
+      )
+      cPlan.body.append(list)
+      const models = w.week.models.filter((m) => (showCost() ? m.cost : m.out) > 0)
+      if (models.length) {
+        cPlan.body.append(h('div', 'fd-subhead', showCost() ? 'This week by model, at API prices' : 'This week by model, output tokens'))
+        cPlan.body.append(
+          ...shareBar(
+            models.map((m) => ({
+              name: m.name,
+              value: showCost() ? m.cost : m.out,
+              label: showCost() ? fmtCost(m.cost) : fmtTok(m.out),
+              rows: [['Requests', String(m.n)], ['Output', fmtTok(m.out)], ...(showCost() ? [['At API prices', fmtCost(m.cost)]] : [])],
+            })),
+          ),
+        )
+      }
+    }
+
+    /** One limit: name, reset time and value above a meter with a pace tick. */
+    function limitRow(l, u, whenText) {
+      const value = h('span', 'fd-limit-val fd-num', l.expired ? '–' : fmtPlanPct(l.pct))
+      const when =
+        whenText ?? (l.expired ? `reset ${fmtWhen(l.resetsAt)} · no reading since` : l.resetsAt ? `resets ${fmtWhen(l.resetsAt)}` : '')
+      const top = h('div', 'fd-limit-top', null, [h('span', 'fd-limit-name', l.label), h('span', 'fd-limit-when', when), value])
+      const bar = h('div', 'fd-meter fd-limit-meter', null, [h('div')])
+      bar.dataset.level = planLevel(l)
+      bar.firstChild.style.width = l.expired ? '0' : `${Math.min(100, l.pct)}%`
+      if (l.elapsed != null) {
+        const tick = h('span', 'fd-pace')
+        tick.style.left = `${l.elapsed * 100}%`
+        bar.append(tick)
+      }
+      const row = h('div', 'fd-limit', null, [top, bar])
+      if (l.expired) row.classList.add('fd-limit-expired')
+      hover(row, () => ({
+        title: l.label,
+        rows: [
+          ['Used', l.expired ? 'unknown since the reset' : fmtPlanPct(l.pct)],
+          ...(l.resetsAt ? [[l.expired ? 'Reset at' : 'Resets', fmtWhen(l.resetsAt)]] : []),
+          ...(l.elapsed != null ? [['Window gone by', fmtPct(l.elapsed)]] : []),
+          ...(l.projected != null ? [['At this pace, by reset', fmtPlanPct(l.projected)]] : []),
+          ...(whenText ? [] : u.fetchedAt ? [['Reading from', fmtWhen(u.fetchedAt)]] : []),
+        ],
+      }))
+      return row
+    }
+
+    /** A 100% stacked bar and its legend; items: { name, value, label, rows }. */
+    function shareBar(items) {
+      const total = items.reduce((a, i) => a + i.value, 0) || 1
+      const stack = h('div', 'fd-stack')
+      stack.setAttribute('role', 'img')
+      stack.setAttribute('aria-label', items.map((i) => `${i.name} ${i.label}`).join(', '))
+      const legend = h('div', 'fd-legend')
+      items.forEach((i, n) => {
+        const color = `var(--fd-s${(n % 5) + 1})`
+        const seg = h('div')
+        seg.style.cssText = `flex:${i.value} 1 0;background:${color}`
+        hover(seg, () => ({ title: i.name, rows: [...i.rows, ['Share', fmtPct(i.value / total)]] }))
+        stack.append(seg)
+        const key = h('span', 'fd-key')
+        key.style.background = color
+        legend.append(h('div', null, null, [key, h('span', 'fd-lname', i.name), h('span', 'fd-lval', i.label)]))
+      })
+      return [stack, legend]
+    }
+
+    /** One measured window: name, totals, and when it started. */
+    function windowRow(name, since, w) {
+      const stats = h('div', 'fd-turn-stats fd-num')
+      const stat = (txt) => stats.append(h('span', null, txt))
+      stat(`${w.requests} req`)
+      stat(`${w.sessions} session${w.sessions === 1 ? '' : 's'}`)
+      stat(`${fmtTok(w.output)} out`)
+      if (showCost()) stat(fmtCost(w.cost))
+      const row = h('div', 'fd-turn', null, [h('span', 'fd-win-name', name), stats, h('span', 'fd-turn-time', since)])
+      hover(row, () => ({
+        title: name,
+        rows: [
+          ...(w.start ? [['From', fmtWhen(w.start)]] : []),
+          ...(w.source === 'estimate' ? [['Window', 'estimated from your requests']] : []),
+          ['Requests', String(w.requests)],
+          ['Sessions', String(w.sessions)],
+          ['Output', fmtTok(w.output)],
+          ...(showCost() ? [['At API prices', fmtCost(w.cost)]] : []),
+          ...w.models.slice(0, 4).map((m) => [m.name, showCost() ? fmtCost(m.cost) : `${fmtTok(m.out)} out`]),
+        ],
+      }))
+      return row
+    }
+
+    /** The Plan limit tile: the fullest limit that's still current. */
+    function drawPlanTile() {
+      const u = usage()
+      kPlan.t.hidden = S('showPlan') === false || !u?.hasPlan
+      if (kPlan.t.hidden) return
+      const l = u.top
+      const age = u.fetchedAt ? Date.now() - u.fetchedAt : null
+      kPlan.value.textContent = l ? fmtPlanPct(l.pct) : '–'
+      kPlan.sub.textContent = l
+        ? `${l.label}${l.resetsAt ? ` · resets ${fmtWhen(l.resetsAt)}` : ''}`
+        : u.limits.length
+          ? 'windows reset since the last reading'
+          : 'no limits reported'
+      kPlan.t.title = `Your plan's usage limits${age != null ? `, read ${fmtDur(age)} ago` : ''}.`
+      planMeter.dataset.level = planLevel(l)
+      planMeter.firstChild.style.width = l ? `${Math.min(100, l.pct)}%` : '0'
+      planMeter.setAttribute('aria-valuenow', l ? String(Math.round(l.pct)) : '0')
+      planMeter.setAttribute('aria-label', l ? `${l.label} ${fmtPlanPct(l.pct)} used` : 'No current plan reading')
+    }
+
     // ---- tool calls: horizontal bars, top 8 then "Other"
     function drawTools() {
       cTools.body.replaceChildren()
@@ -711,6 +1024,9 @@ export function activate(api) {
       }
       errorBox.textContent = error
       tickUpdated()
+      // Subscription usage doesn't depend on this session's data.
+      drawPlanTile()
+      drawPlan()
       if (!data) {
         if (!error) statusText.textContent = loading ? 'Reading session data…' : KIND_LABEL[activity.kind]
         drawTimeline()
@@ -764,6 +1080,11 @@ export function activate(api) {
         drawTimeline()
         if (turn) drawTurns()
         if (data?.agentsRunning) drawAgents()
+        // Reset times, ages and pace ticks move with the clock; twice a minute is enough.
+        if (usageRaw && Date.now() - planDrawnAt > 30_000) {
+          drawPlanTile()
+          drawPlan()
+        }
         if (turn || activity.kind !== 'idle') {
           statusText.textContent = KIND_LABEL[activity.kind] + (activity.tool ? `: ${activity.tool}` : '') + (turn ? ` · ${fmtDur(Date.now() - turn.start)}` : '')
         }
@@ -795,7 +1116,11 @@ export function activate(api) {
     }
   }
 
+  // The strip is one centered pill in three groups: what Claude is doing, ring gauges
+  // (context and the plan's 5-hour and weekly limits), and the session's counters. Icons
+  // and rings stand in for text labels; each item's tooltip says what it is.
   function buildStrip(host) {
+    const wrap = h('div', 'fd-strip-wrap')
     const root = h('div', 'fd-strip')
     root.tabIndex = 0
     root.setAttribute('role', 'button')
@@ -808,60 +1133,196 @@ export function activate(api) {
         open()
       }
     })
-    const dot = h('span', 'fd-dot')
-    const state = h('span')
-    const meter = h('div', 'fd-strip-meter', null, [h('div')])
-    const ctxVal = h('b')
+    const item = (cls, ...kids) => h('span', `fd-strip-item ${cls}`, null, kids)
+    const group = (cls, ...kids) => h('div', `fd-strip-group ${cls}`, null, kids)
+
+    // Status: a light with a halo while Claude works, the state and the turn's running time.
+    const orb = h('span', 'fd-strip-orb')
+    const state = h('span', 'fd-strip-label')
+    const timer = h('span', 'fd-strip-time')
+
+    // Gauges.
+    const ctxRing = ring()
+    const ctxPct = h('b')
+    const ctxTok = h('span', 'fd-strip-sub fd-strip-ctxtok')
+    const ctxItem = item('fd-strip-ctx', ctxRing.el, ctxPct, ctxTok)
+    const planItems = ['session', 'weekly_all'].map((kind) => {
+      const r = ring()
+      const pct = h('b')
+      const el = item('fd-strip-plan', r.el, h('span', 'fd-strip-sub', kind === 'session' ? '5h' : 'wk'), pct)
+      return { kind, ring: r, pct, el }
+    })
+
+    // Counters.
     const cost = h('b')
     const out = h('b')
     const tools = h('b')
+    const toolErr = h('span', 'fd-strip-err')
     const agents = h('b')
-    const item = (...kids) => h('span', 'fd-strip-item', null, kids)
-    const costItem = item(h('span', null, 'cost'), cost)
-    const outItem = item(h('span', null, 'out'), out)
-    const toolsItem = item(h('span', null, 'tools'), tools)
-    const agentsItem = item(h('span', null, 'agents'), agents)
-    root.append(
-      item(h('span', 'fd-strip-title', 'FD')),
-      item(dot, state),
-      item(h('span', null, 'ctx'), meter, ctxVal),
-      costItem,
-      outItem,
-      toolsItem,
-      agentsItem,
-    )
-    host.append(root)
+    const costItem = item('fd-strip-cost', cost)
+    costItem.title = 'Estimated API-equivalent cost of this session'
+    const outItem = item('fd-strip-out', icon(ICONS.output), out)
+    outItem.title = 'Output tokens, subagents included'
+    const toolsItem = item('fd-strip-tools', icon(ICONS.tools), tools, toolErr)
+    const agentsItem = item('fd-strip-agents', icon(ICONS.agents), agents)
 
-    function stateText() {
-      return (activity.kind === 'tool' && activity.tool ? activity.tool : KIND_LABEL[activity.kind]) + (turn ? ` ${fmtDur(Date.now() - turn.start)}` : '')
+    const statusGroup = group('fd-strip-status', item('', orb, state, timer))
+    const gaugeGroup = group('fd-strip-gauges', ctxItem, ...planItems.map((p) => p.el))
+    const statGroup = group('fd-strip-stats', costItem, outItem, toolsItem, agentsItem)
+    root.append(statusGroup, gaugeGroup, statGroup)
+    wrap.append(root)
+    host.append(wrap)
+
+    // Pick the layout by measuring rather than by breakpoints, since the pill's width
+    // depends on what it shows (a three-digit cost, a failure count, running agents).
+    // From the most compact on: one row; the status on a row of its own; the same without
+    // the token count and output counter; and last, the counters on a third row.
+    const sameRow = (els) => {
+      const tops = els.filter((el) => !el.hidden).map((el) => el.getBoundingClientRect().top)
+      return tops.every((t) => Math.abs(t - tops[0]) < 4)
+    }
+    function fit() {
+      const cl = root.classList
+      cl.remove('fd-strip-stacked', 'fd-strip-tight', 'fd-strip-split')
+      if (sameRow([statusGroup, gaugeGroup, statGroup])) return
+      cl.add('fd-strip-stacked')
+      if (sameRow([gaugeGroup, statGroup])) return
+      cl.add('fd-strip-tight')
+      if (sameRow([gaugeGroup, statGroup])) return
+      cl.add('fd-strip-split')
+    }
+    // Refit when the chat changes width. The refit itself changes the strip's height, so it
+    // runs on the next frame: changing an observed element inside the observer's callback
+    // makes the browser report a ResizeObserver loop error.
+    let lastWidth = -1
+    let frame = 0
+    const resize = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width)
+      if (w === lastWidth) return
+      lastWidth = w
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        stopMorph()
+        fit()
+      })
+    })
+    resize.observe(wrap)
+
+    // Slide the pill's width when its contents change, instead of snapping. CSS can't
+    // animate between two automatic widths, so this measures the width before and after
+    // an update and plays a short width animation between the two. The animation only
+    // overrides the width while it runs; when it ends (or is cancelled by the next update)
+    // the pill is back on its automatic width, with nothing left to clean up.
+    let slide = null
+    function startMorph() {
+      const from = root.getBoundingClientRect().width // mid-slide, wherever it has got to
+      const wasStacked = root.classList.contains('fd-strip-stacked')
+      stopMorph()
+      return { from, wasStacked }
+    }
+    function endMorph({ from, wasStacked }) {
+      fit() // measures the natural layout, so it runs with no animation applied
+      const to = root.getBoundingClientRect().width
+      const stacked = root.classList.contains('fd-strip-stacked')
+      // Stacked layouts change height rather than width, so they don't slide. Nor does
+      // anything while the window is hidden: animations are paused then and couldn't finish.
+      const still = root.classList.contains('fd-no-motion') || document.hidden
+      if (!from || Math.abs(to - from) < 1 || stacked || wasStacked || still) return
+      root.classList.add('fd-strip-resizing')
+      slide = root.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 200, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+      const done = slide
+      const finish = () => {
+        if (slide !== done) return // a newer slide has taken over
+        slide = null
+        root.classList.remove('fd-strip-resizing')
+      }
+      done.onfinish = finish
+      done.oncancel = finish
+    }
+    function stopMorph() {
+      slide?.cancel()
+      slide = null
+      root.classList.remove('fd-strip-resizing')
+    }
+
+    const STATE_SHORT = { ...KIND_LABEL, waiting: 'Waiting', tool: 'Tool' }
+    function showState() {
+      // MCP tools are named mcp__<server>__<tool>; the last part is enough here.
+      state.textContent = activity.kind === 'tool' && activity.tool ? activity.tool.split('__').pop() : STATE_SHORT[activity.kind]
+      state.title = activity.kind === 'tool' && activity.tool ? activity.tool : ''
+      // Empty (and hidden by CSS) between turns.
+      timer.textContent = turn ? fmtDur(Date.now() - turn.start) : ''
     }
     return {
       restyle: () => applyLook(root),
       render() {
+        const morph = startMorph()
         applyLook(root)
         const compact = S('stripStyle') === 'compact'
+        root.dataset.kind = orb.dataset.kind = activity.kind
+        showState()
+
+        // Plan rings: the session and weekly limits that are still current. The compact
+        // strip shows one only once it's getting full. The tick on a ring marks how much of
+        // that limit's window has gone by, so a fill past the tick is ahead of pace.
+        const u = usage()
+        const read = u?.fetchedAt ? `\nRead ${fmtDur(Date.now() - u.fetchedAt)} ago` : ''
+        for (const p of planItems) {
+          const l = (u?.limits ?? []).find((x) => x.kind === p.kind && !x.expired)
+          const level = planLevel(l)
+          p.el.hidden = !l || (compact && level === 'ok')
+          if (!l) continue
+          p.ring.set((l.pct ?? 0) / 100, level, l.elapsed)
+          p.pct.textContent = fmtPlanPct(l.pct)
+          p.pct.dataset.level = level
+          const name = p.kind === 'session' ? '5-hour limit' : 'Weekly limit'
+          const resets = l.resetsAt ? `, resets ${fmtWhen(l.resetsAt)}` : ''
+          const pace = l.elapsed != null ? `\nThe tick marks ${Math.round(l.elapsed * 100)}% of the window gone` : ''
+          p.el.title = `${name}: ${fmtPlanPct(l.pct)} used${resets}${pace}${read}`
+        }
+
         costItem.hidden = !showCost()
         outItem.hidden = toolsItem.hidden = compact
-        // Agents show only while one is running, or always in the full strip once there are any.
+        // Agents: while one is running, or in the full strip once there are any.
         agentsItem.hidden = !data?.agents.length || (compact && !data.agentsRunning)
-        dot.dataset.kind = activity.kind
-        state.textContent = stateText()
+        statGroup.hidden = [costItem, outItem, toolsItem, agentsItem].every((el) => el.hidden)
+
         if (data) {
-          agents.textContent = data.agentsRunning ? `${data.agentsRunning} running` : String(data.agents.length)
-          meter.dataset.level = levelOf(data.contextPct)
-          meter.firstChild.style.width = `${Math.min(100, data.contextPct * 100)}%`
-          ctxVal.textContent = `${fmtPct(data.contextPct)} ${fmtTok(data.context)}`
+          ctxRing.set(data.contextPct, levelOf(data.contextPct))
+          ctxPct.textContent = fmtPct(data.contextPct)
+          ctxPct.dataset.level = levelOf(data.contextPct)
+          ctxTok.textContent = fmtTok(data.context)
+          ctxItem.title = `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens`
           cost.textContent = fmtCost(data.totals.allCost)
           out.textContent = fmtTok(data.totals.output + data.totals.subOutput)
-          tools.textContent = data.toolErrors ? `${data.toolCalls} ✗${data.toolErrors}` : String(data.toolCalls)
+          tools.textContent = String(data.toolCalls)
+          toolErr.textContent = data.toolErrors ? `✗${data.toolErrors}` : ''
+          toolErr.hidden = !data.toolErrors
+          toolsItem.title = `${data.toolCalls} tool calls` + (data.toolErrors ? `, ${data.toolErrors} failed` : '')
+          agents.textContent = String(data.agentsRunning || data.agents.length)
+          agentsItem.toggleAttribute('data-running', !!data.agentsRunning)
+          agentsItem.title = data.agentsRunning
+            ? `${data.agentsRunning} of ${data.agents.length} subagents running`
+            : `${data.agents.length} subagents, none running`
         } else {
-          ctxVal.textContent = cost.textContent = out.textContent = tools.textContent = '–'
+          ctxRing.set(0, 'ok')
+          ctxPct.textContent = cost.textContent = out.textContent = tools.textContent = '–'
+          ctxTok.textContent = ''
+          toolErr.hidden = true
         }
+        endMorph(morph)
       },
       tick() {
-        if (turn) state.textContent = stateText()
+        if (!turn) return
+        const morph = startMorph()
+        showState()
+        endMorph(morph)
       },
-      dispose: () => root.remove(),
+      dispose() {
+        resize.disconnect()
+        cancelAnimationFrame(frame)
+        wrap.remove()
+      },
     }
   }
 
@@ -905,6 +1366,7 @@ export function activate(api) {
 
   updateMode()
   later(refresh, 300)
+  later(() => (S('showPlan') !== false || api.settings.get('strip')) && refreshUsage(), 1500)
 }
 
 let cleanup = null
@@ -923,6 +1385,67 @@ function h(tag, cls, text, kids) {
   if (text != null) el.textContent = text
   if (kids) el.append(...kids)
   return el
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/** Small line icons for the strip, on a 24x24 grid. */
+const ICONS = {
+  output: 'M12 19V6M6.5 11.5 12 6l5.5 5.5M5 20h14',
+  tools:
+    'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z',
+  agents: 'M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7v1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 11v6',
+}
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag)
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+  return el
+}
+
+function icon(path) {
+  const svg = svgEl('svg', { viewBox: '0 0 24 24', class: 'fd-strip-icon', 'aria-hidden': 'true' })
+  svg.append(svgEl('path', { d: path }))
+  return svg
+}
+
+/**
+ * A small ring gauge. set(fraction, level, tick) fills it clockwise from the top and colors
+ * it by level (ok, warn, danger); tick (0 to 1, optional) puts a notch at that point.
+ */
+function ring() {
+  const svg = svgEl('svg', { viewBox: '0 0 16 16', class: 'fd-ring', 'aria-hidden': 'true' })
+  const circle = (cls) => svgEl('circle', { class: cls, cx: 8, cy: 8, r: 5.8, pathLength: 100, transform: 'rotate(-90 8 8)' })
+  const val = circle('fd-ring-val')
+  // The tick is a thin light line across the ring, inside a gap cut out of the ring by a
+  // mask. The gap is truly see-through, so it shows whatever is behind the pill and the
+  // tick stands out against the fill and the track in every theme.
+  const id = `fd-ring-cut-${Math.random().toString(36).slice(2, 10)}`
+  const mask = svgEl('mask', { id, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 16, height: 16 })
+  const cut = svgEl('line', { x1: 8, y1: 0.4, x2: 8, y2: 4.6, stroke: 'black', 'stroke-width': 3.2, 'stroke-linecap': 'round' })
+  mask.append(svgEl('rect', { x: 0, y: 0, width: 16, height: 16, fill: 'white' }), cut)
+  const defs = svgEl('defs', {})
+  defs.append(mask)
+  const body = svgEl('g', {})
+  body.append(circle('fd-ring-track'), val)
+  const tick = svgEl('line', { class: 'fd-ring-tick', x1: 8, y1: 0.8, x2: 8, y2: 4.2 })
+  svg.append(defs, body, tick)
+  return {
+    el: svg,
+    set(fraction, level, at) {
+      const p = Math.max(0, Math.min(100, (Number(fraction) || 0) * 100))
+      val.style.strokeDasharray = `${p} 100`
+      val.style.opacity = p < 0.5 ? '0' : '1'
+      svg.dataset.level = level
+      tick.style.display = at == null ? 'none' : ''
+      if (at == null) body.removeAttribute('mask')
+      else {
+        const turn = `rotate(${Math.max(0, Math.min(1, at)) * 360} 8 8)`
+        cut.setAttribute('transform', turn)
+        tick.setAttribute('transform', turn)
+        body.setAttribute('mask', `url(#${id})`)
+      }
+    },
+  }
 }
 
 function iconButton(label, path, onClick) {
