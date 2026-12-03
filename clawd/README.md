@@ -21,7 +21,7 @@ Under Settings > Plugin settings you can change the size, the number of Claw'ds,
 
 ## Requirements
 
-No other plugins are needed. Eggs for another plugin's panels or theme are saved in that plugin's own folder (`<plugin>/.tinkr/clawd/`), not here, so deleting the plugin deletes them. Keep `.tinkr/` out of version control. Reading and designing them needs the "egg" background task to be allowed.
+No other plugins are needed. Eggs for another plugin's panels or theme are saved in that plugin's own folder (`<plugin>/.tinkr/clawd/`), not here, so deleting the plugin deletes them. Keep `.tinkr/` out of version control. In a designed outfit, anything drawn below Claw'd's feet (a skateboard, a hoverboard) lifts Claw'd to stand on it, so it doesn't sink into the ground. Reading and designing them needs the "egg" background task to be allowed.
 
 | Feature | Needs |
 |---|---|
