@@ -1,6 +1,6 @@
 # Voxel Valley: developer notes
 
-State as of 2026-12-04, version 0.16.1. This folder holds tests and measuring scripts; the plugin
+State as of 2026-12-04, version 0.16.2. This folder holds tests and measuring scripts; the plugin
 itself is in `../voxel-valley/`. The to-do list lives in a separate planning document, which
 replaced `TODO.md` and `ROADMAP.md`.
 
@@ -10,7 +10,7 @@ one, so changes have to be copied across. Files here use CRLF line endings on Wi
 ## Testing and releasing
 
 ```bash
-bun test ./voxel-valley-dev/            # 135 tests
+bun test ./voxel-valley-dev/            # 139 tests
 VV_DIR=<path> bun test ./voxel-valley-dev/   # most files can test another copy
 ```
 
@@ -56,6 +56,7 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 ## Not yet checked by playing
 
 - View distance 24.
+- Whether autosaving during play (added in 0.16.2) ever releases the mouse or stutters.
 - The chest and furnace screens and backup export/import (added in 0.14.0).
 - Climbing out of water (0.14.1; tested in code only).
 - Whether raw mouse input helps with choppy turning. A game running at 60 frames a second on a

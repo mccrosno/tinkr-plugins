@@ -295,8 +295,7 @@ export class Game {
     this.io.observe(this.root)
     this.resize()
 
-    // Saving goes through Tinkr's settings, which can take the mouse away, so only save while not playing.
-    this.saveTimer = setInterval(() => { if (!this.playing) this.save() }, 5000)
+    this.saveTimer = setInterval(() => this.autosave(), 5000)
     this.frame = this.frame.bind(this)
   }
 
@@ -557,8 +556,17 @@ export class Game {
     this.sfx.setVolume((opts.volume ?? 50) / 100)
   }
 
+  /** The timer's save: every time while paused, less often during play, so a crash loses little. */
+  autosave() {
+    // A stack on the cursor or in the crafting grid isn't in the bag, so saving now would leave it out.
+    if (this.inv.holding) return
+    if (this.playing && performance.now() - (this.savedAt || 0) < 15000) return
+    this.save()
+  }
+
   save() {
     if (!this.world) return
+    this.savedAt = performance.now()
     if (this.editsDirty) {
       this.opts.save(`save.edits.${this.seedText}`, this.world.serializeEdits())
       this.editsDirty = false

@@ -266,3 +266,38 @@ describe('crafting, bag and drops', () => {
     expect(Buffer.from(a).equals(Buffer.from(make()))).toBe(true)
   })
 })
+
+describe('autosave', () => {
+  const saver = (extra) => {
+    let saves = 0
+    const g = game({ inv: { holding: false }, playing: true, ...extra })
+    g.save = () => saves++
+    return { g, count: () => saves }
+  }
+
+  test('saves during play once the last save is old enough', () => {
+    const recent = saver({ savedAt: performance.now() })
+    recent.g.autosave()
+    const old = saver({ savedAt: performance.now() - 16000 })
+    old.g.autosave()
+    expect([recent.count(), old.count()]).toEqual([0, 1])
+  })
+
+  test('saves every time while paused', () => {
+    const s = saver({ playing: false, savedAt: performance.now() })
+    s.g.autosave()
+    expect(s.count()).toBe(1)
+  })
+
+  test('waits while a stack is out of the bag', () => {
+    const s = saver({ inv: { holding: true }, savedAt: performance.now() - 16000 })
+    s.g.autosave()
+    expect(s.count()).toBe(0)
+  })
+
+  test('the inventory is holding something only with a stack on the cursor or in the grid', () => {
+    const held = (state) => Object.assign(Object.create(Inventory.prototype), { open: true, grid: [], cursor: null }, state).holding
+    const stack = { id: STONE, count: 1 }
+    expect([held({}), held({ grid: [{ id: AIR, count: 0 }] }), held({ cursor: stack }), held({ grid: [stack] })]).toEqual([false, false, true, true])
+  })
+})

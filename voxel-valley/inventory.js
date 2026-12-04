@@ -98,6 +98,11 @@ export class Inventory {
     this.host.changed()
   }
 
+  /** Whether anything is out of the bag and not yet put anywhere: on the cursor or in the crafting grid. */
+  get holding() {
+    return this.open && [...this.grid, this.cursor].some((s) => !isEmpty(s))
+  }
+
   /** The open container's slots (or null). */
   get box() {
     return this.container ? this.container.slots : null
