@@ -15,7 +15,7 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
 | [lot-map](lot-map/) | A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Needs Node.js. Its tests are in [lot-map-dev](lot-map-dev/). |
 | [pixel-kitchen](pixel-kitchen/) | A cozy little pixel-art kitchen panel: click the stove, toaster, sink, fridge or cat. |
-| [voxel-valley](voxel-valley/) | A block-building survival sandbox in a panel: generated worlds, crafting and tools, hunger, villages, monsters and a boss, with all art and sound generated in code. |
+| [voxel-valley](voxel-valley/) | A block-building survival sandbox in a panel: generated worlds, crafting and tools, hunger, villages, monsters and a boss, with all art and sound generated in code. Its tests are in [voxel-valley-dev](voxel-valley-dev/). |
 | [weather](weather/) | A panel with current conditions, the next 24 hours and a 7-day forecast from Open-Meteo (no API key), for your current location or a place you set. |
 
 ## Installing a plugin
@@ -44,5 +44,6 @@ tinkr-plugins/
   lot-map-dev/        (tests, not a plugin)
   pixel-kitchen/
   voxel-valley/
+  voxel-valley-dev/   (tests, not a plugin)
   weather/
 ```

@@ -4,9 +4,13 @@
 // Mouse: left click picks up or puts down a whole stack (or swaps), right click splits a stack in half
 // or puts down one, Shift+click sends a stack between hotbar and bag (or out of the crafting grid).
 // Click outside the window to drop what you're holding. 1–9 over a slot swaps it with that hotbar slot.
+//
+// The same screen opens a chest or a furnace (showContainer): its slots take the crafting grid's place
+// and work the same way, with Shift+click moving things between it and your bag.
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
 import { RECIPES, matchRecipe, recipeSize, layout } from './recipes.js'
+import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag)
@@ -28,6 +32,7 @@ export class Inventory {
     this.open = false
     this.size = 2
     this.grid = []
+    this.container = null
     this.cursor = null
     this.book = false
     this.hover = null
@@ -62,6 +67,19 @@ export class Inventory {
   show(size) {
     this.size = size
     this.grid = Array.from({ length: size * size }, empty)
+    this.container = null
+    this.cursor = null
+    this.open = true
+    this.el.hidden = false
+    this.render()
+  }
+
+  /** Opens a chest or furnace. Its slots are changed in place, so there's nothing to hand back but the cursor. */
+  showContainer(c) {
+    this.hide()
+    this.size = 0
+    this.grid = []
+    this.container = c
     this.cursor = null
     this.open = true
     this.el.hidden = false
@@ -74,9 +92,34 @@ export class Inventory {
     for (const s of [...this.grid, this.cursor]) if (!isEmpty(s)) this.giveBack(s)
     this.grid = []
     this.cursor = null
+    this.container = null
     this.open = false
     this.el.hidden = true
     this.host.changed()
+  }
+
+  /** The open container's slots (or null). */
+  get box() {
+    return this.container ? this.container.slots : null
+  }
+
+  /** Whether `id` may be put into slot `i` of `arr` (a furnace's output only gives, its fuel slot only takes fuel). */
+  allowed(arr, i, id) {
+    return arr !== this.box || accepts(this.container, i, id)
+  }
+
+  /** The furnace ran for a frame: its bars move, and the slots are drawn again if they changed. */
+  tick(changed) {
+    if (!this.open || this.container?.kind !== 'furnace') return
+    if (changed) { this.render(); return }
+    this.drawLevels()
+  }
+
+  drawLevels() {
+    if (!this.fireEl) return
+    const { fire, done } = furnaceLevels(this.container)
+    this.fireEl.style.height = `${Math.round(fire * 100)}%`
+    this.progEl.style.width = `${Math.round(done * 100)}%`
   }
 
   giveBack(s) {
@@ -99,6 +142,7 @@ export class Inventory {
     const { arr, i } = this.hover
     if (arr === this.bag && i === h) return true
     const a = arr[i], b = this.bag[h]
+    if (!isEmpty(b) && !this.allowed(arr, i, b.id)) return true
     arr[i] = b
     this.bag[h] = a
     this.after()
@@ -111,6 +155,17 @@ export class Inventory {
     const s = arr[i]
     const c = this.cursor
     if (e.shiftKey && e.button === 0) { this.quickMove(arr, i); this.after(); return }
+    if (c && !this.allowed(arr, i, c.id)) {
+      // a slot that won't take what you hold (a furnace's output): a left click can still add its stack to your hand
+      if (e.button === 0 && !isEmpty(s) && s.id === c.id && stackOf(s.id) > 1) {
+        const k = Math.min(s.count, stackOf(s.id) - c.count)
+        c.count += k
+        s.count -= k
+        if (!s.count) arr[i] = empty()
+      }
+      this.after()
+      return
+    }
     if (e.button === 0) {
       if (!c) { if (!isEmpty(s)) { this.cursor = { ...s }; arr[i] = empty() } }
       else if (isEmpty(s)) { arr[i] = { ...c }; this.cursor = null }
@@ -133,24 +188,37 @@ export class Inventory {
     this.after()
   }
 
-  /** Shift+click: hotbar ⇄ bag, or out of the crafting grid into your bag. */
+  /**
+   * Shift+click: hotbar ⇄ bag, or out of the crafting grid into your bag. With a chest open, between
+   * it and your bag; with a furnace, things that smelt go on top and fuel goes underneath.
+   */
   quickMove(arr, i) {
     const s = arr[i]
     if (isEmpty(s)) return
-    let range
-    if (arr === this.grid) range = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
-    else if (i < HOTBAR_SLOTS) range = [[HOTBAR_SLOTS, BAG_SLOTS]]
-    else range = [[0, HOTBAR_SLOTS]]
-    const max = stackOf(s.id)
-    // fill matching stacks first, then empty slots
-    for (const pass of ['merge', 'empty'])
-      for (const [a, b] of range)
-        for (let k = a; k < b && s.count; k++) {
-          const t = this.bag[k]
-          if (pass === 'merge' && t.id === s.id && t.count && t.count < max) { const n = Math.min(s.count, max - t.count); t.count += n; s.count -= n }
-          if (pass === 'empty' && isEmpty(t)) { this.bag[k] = { ...s }; s.count = 0 }
-        }
+    const box = this.box
+    const toBag = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
+    if (arr === this.grid || (box && arr === box)) this.pour(s, this.bag, toBag)
+    else if (box && this.container.kind === 'chest') this.pour(s, box, [[0, box.length]])
+    else {
+      const before = s.count
+      if (box && smeltOf(s.id) != null) this.pour(s, box, [[F_IN, F_IN + 1]])
+      if (box && s.count && isFuel(s.id)) this.pour(s, box, [[F_FUEL, F_FUEL + 1]])
+      // nothing went into the furnace: hotbar ⇄ bag as usual
+      if (s.count === before) this.pour(s, this.bag, i < HOTBAR_SLOTS ? [[HOTBAR_SLOTS, BAG_SLOTS]] : [[0, HOTBAR_SLOTS]])
+    }
     if (!s.count) arr[i] = empty()
+  }
+
+  /** Moves as much of stack `s` as fits into `to`'s slots in these [from, to) ranges: matching stacks first, then empty slots. */
+  pour(s, to, ranges) {
+    const max = stackOf(s.id)
+    for (const pass of ['merge', 'empty'])
+      for (const [a, b] of ranges)
+        for (let k = a; k < b && s.count; k++) {
+          const t = to[k]
+          if (pass === 'merge' && t.id === s.id && t.count && t.count < max) { const n = Math.min(s.count, max - t.count); t.count += n; s.count -= n }
+          if (pass === 'empty' && isEmpty(t)) { to[k] = { ...s }; s.count = 0 }
+        }
   }
 
   /** The output slot: take one batch, or (Shift) as many as you can into your bag. */
@@ -207,14 +275,12 @@ export class Inventory {
 
   canMake(r) {
     if (recipeSize(r) > this.size) return false
-    const need = new Map()
     const counts = new Map()
     for (const [, opts] of layout(r, 3)) {
       const pick = opts.find((id) => this.have(id) - (counts.get(id) || 0) > 0)
       if (pick == null) return false
       counts.set(pick, (counts.get(pick) || 0) + 1)
     }
-    void need
     return true
   }
 
@@ -260,8 +326,61 @@ export class Inventory {
 
   render() {
     if (!this.open) return
+    this.card.classList.toggle('vv-box', !!this.container)
+    const top = this.container ? this.boxTop() : this.craftTop()
+    // the bag, then the hotbar
+    const main = el('div', 'vv-igrid')
+    for (let i = HOTBAR_SLOTS; i < BAG_SLOTS; i++) main.append(this.slotEl(this.bag, i))
+    const hot = el('div', 'vv-igrid vv-ihot')
+    for (let i = 0; i < HOTBAR_SLOTS; i++) hot.append(this.slotEl(this.bag, i, i === this.host.slot() ? ' vv-sel' : ''))
+    this.card.replaceChildren(top, el('div', 'vv-invlabel', 'Inventory'), main, hot,
+      el('div', 'vv-invhelp', 'Left click: take or place a stack · Right click: split, or place one · Shift+click: move · 1–9: swap with the hotbar · Click outside: drop'))
+    // the cursor
+    const cc = this.cursorEl.firstChild
+    this.host.icon(cc, this.cursor ? this.cursor.id : AIR)
+    this.cursorEl.lastChild.textContent = this.cursor && this.cursor.count > 1 ? String(this.cursor.count) : ''
+    this.cursorEl.hidden = !this.cursor
+    // the recipe book
+    this.bookEl.hidden = !this.book || !!this.container
+    if (!this.bookEl.hidden) this.renderBook()
+  }
+
+  /** A chest's slots, or a furnace's three with its fire and progress. */
+  boxTop() {
+    const c = this.container, box = c.slots
+    const top = el('div', 'vv-invtop')
+    const head = el('div', 'vv-invhead')
+    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : 'Furnace'))
+    top.append(head)
+    this.fireEl = this.progEl = null
+    if (c.kind === 'chest') {
+      const grid = el('div', 'vv-igrid')
+      for (let i = 0; i < box.length; i++) grid.append(this.slotEl(box, i))
+      top.append(grid)
+      return top
+    }
+    const row = el('div', 'vv-craftrow')
+    const col = el('div', 'vv-fcol')
+    const fire = el('div', 'vv-fire')
+    fire.title = 'Fire: lit while it has something to smelt and fuel to burn'
+    this.fireEl = el('i')
+    fire.append(this.fireEl)
+    const inEl = this.slotEl(box, F_IN), fuelEl = this.slotEl(box, F_FUEL)
+    if (isEmpty(box[F_IN])) inEl.title = 'Something to smelt: raw meat or fish, sand, clay, mud, rubble or logs'
+    if (isEmpty(box[F_FUEL])) fuelEl.title = 'Fuel: coal, logs, planks or sticks'
+    col.append(inEl, fire, fuelEl)
+    const prog = el('div', 'vv-fprog')
+    this.progEl = el('i')
+    prog.append(this.progEl)
+    const outEl = this.slotEl(box, F_OUT, ' vv-out')
+    row.append(col, prog, outEl)
+    top.append(row)
+    this.drawLevels()
+    return top
+  }
+
+  craftTop() {
     const r = this.result()
-    // the crafting area
     const top = el('div', 'vv-invtop')
     const head = el('div', 'vv-invhead')
     head.append(el('b', null, this.size === 3 ? 'Crafting table' : 'Crafting'))
@@ -282,21 +401,7 @@ export class Inventory {
     craft.append(grid, el('span', 'vv-carrow', '→'), outEl)
     top.append(head, craft)
     if (this.size === 2) top.append(el('div', 'vv-invnote', 'Bigger things need a crafting table: craft one, place it and right-click it.'))
-    // the bag, then the hotbar
-    const main = el('div', 'vv-igrid')
-    for (let i = HOTBAR_SLOTS; i < BAG_SLOTS; i++) main.append(this.slotEl(this.bag, i))
-    const hot = el('div', 'vv-igrid vv-ihot')
-    for (let i = 0; i < HOTBAR_SLOTS; i++) hot.append(this.slotEl(this.bag, i, i === this.host.slot() ? ' vv-sel' : ''))
-    this.card.replaceChildren(top, el('div', 'vv-invlabel', 'Inventory'), main, hot,
-      el('div', 'vv-invhelp', 'Left click: take or place a stack · Right click: split, or place one · Shift+click: move · 1–9: swap with the hotbar · Click outside: drop'))
-    // the cursor
-    const cc = this.cursorEl.firstChild
-    this.host.icon(cc, this.cursor ? this.cursor.id : AIR)
-    this.cursorEl.lastChild.textContent = this.cursor && this.cursor.count > 1 ? String(this.cursor.count) : ''
-    this.cursorEl.hidden = !this.cursor
-    // the recipe book
-    this.bookEl.hidden = !this.book
-    if (this.book) this.renderBook()
+    return top
   }
 
   renderBook() {

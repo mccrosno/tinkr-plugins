@@ -2,6 +2,7 @@
 import {
   BLOCKS, AIR, MOSS, SOIL, STONE, CANOPY, NEEDLES, GLASS, CRYSTAL, LAMP, BLOSSOM, GLOWMOSS, MIREMOSS, PLANKS,
   STONE_TILES, SUNORE, SUNSTONE, GLOWSHROOM, GOURD, TINTED, CACHE, ICE, plant, GLOOMSILK, NEST, TOOL_IDS, ROD,
+  COAL_ORE, COAL,
 } from './world.js'
 
 /** The hotbar is the first 9 bag slots; the rest is the inventory above it. */
@@ -55,6 +56,7 @@ export function dropOf(id) {
   if (BLOCKS[id].drop != null) return BLOCKS[id].drop
   if (id === MOSS || id === GLOWMOSS || id === MIREMOSS) return SOIL
   if (id === STONE) return 13 // rubble
+  if (id === COAL_ORE) return COAL
   if (id === CANOPY || id === NEEDLES || id === BLOSSOM) return Math.random() < 0.12 ? 49 : AIR // 49: sapling
   if (id === GLASS || id === TINTED || id === ICE || id === CACHE || id === NEST) return AIR
   return id
@@ -140,7 +142,7 @@ export class Survival {
     if (Array.isArray(s.bag))
       this.bag = Array.from({ length: BAG_SLOTS }, (_, i) => {
         const [id, count, wear] = Array.isArray(s.bag[i]) ? s.bag[i] : [AIR, 0]
-        return BLOCKS[id] && count > 0 ? { id, count: Math.min(stackOf(id), count | 0), wear: wear > 0 ? wear | 0 : 0 } : { id: AIR, count: 0 }
+        return Number.isInteger(id) && BLOCKS[id] && count > 0 ? { id, count: Math.min(stackOf(id), count | 0), wear: wear > 0 ? wear | 0 : 0 } : { id: AIR, count: 0 }
       })
     this.health = Math.max(1, Math.min(MAX_HEALTH, +s.health || MAX_HEALTH))
     this.food = Number.isFinite(+s.food) && s.food != null ? Math.max(0, Math.min(MAX_FOOD, +s.food)) : MAX_FOOD
@@ -149,6 +151,10 @@ export class Survival {
     if (s.blade > 0) this.add(TOOL_IDS[Math.min(4, s.blade + 1)][3])
     if (s.rod) this.add(ROD)
     this.spawnPoint = Array.isArray(s.spawn) && s.spawn.length === 3 && s.spawn.every(Number.isFinite) ? s.spawn : null
+    // these aren't saved: don't carry them over from the world you just left
+    this.air = MAX_AIR
+    this.tiredness = 0
+    this.calm = 0
     this.lastKey = null
     this.render()
   }
@@ -330,10 +336,5 @@ export class Survival {
           })
         : []),
     )
-  }
-
-  dispose() {
-    this.el.remove()
-    this.hurtEl.remove()
   }
 }

@@ -1,18 +1,27 @@
 {
   "name": "voxel-valley",
   "displayName": "Voxel Valley",
-  "version": "0.12.0",
+  "version": "0.16.1",
   "description": "A block-building sandbox in a panel: explore endless generated valleys, mountains, caves and lakes, meet the creatures that live there, wander glowing mushroom hollows and blossom groves, fend off shade wisps at night, delve into buried halls full of gloomcrawlers, fish the lakes, tame a companion that sniffs out treasure, climb ruined watchtowers, weather rain and snow, play in Creative or Survival with crafting, find your way with the map, dig blocks and build with them. Your changes are saved per world seed.",
   "main": "index.js",
   "settings": [
     {
       "key": "renderDistance",
       "label": "View distance (chunks)",
-      "description": "Lower it if the game runs slowly.",
+      "description": "How far the land is shown in full detail. Lower it if the game runs slowly.",
       "type": "number",
-      "default": 6,
+      "default": 12,
       "min": 2,
-      "max": 12
+      "max": 24
+    },
+    {
+      "key": "farDistance",
+      "label": "Distant land (chunks)",
+      "description": "Simplified land seen beyond the full detail, as generated: your building and villages don't show there. 0 turns it off.",
+      "type": "number",
+      "default": 32,
+      "min": 0,
+      "max": 48
     },
     {
       "key": "sensitivity",
@@ -22,6 +31,23 @@
       "min": 0.2,
       "max": 4,
       "step": 0.1
+    },
+    {
+      "key": "rawMouse",
+      "label": "Raw mouse input",
+      "description": "Skips Windows' pointer speed and acceleration while playing. Try it if turning feels jumpy; you may want to change the sensitivity afterwards. Takes effect the next time you click into the game.",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "key": "renderScale",
+      "label": "Picture resolution (%)",
+      "description": "Lower is blurrier and easier on the graphics card.",
+      "type": "number",
+      "default": 100,
+      "min": 50,
+      "max": 100,
+      "step": 5
     },
     {
       "key": "uiScale",

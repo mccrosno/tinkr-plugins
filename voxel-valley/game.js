@@ -3,14 +3,14 @@ import {
   CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
   CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
-  GRILLED, TOOL_IDS, heightOf,
+  GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
-  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV,
+  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey,
 } from './world.js'
 import { Sfx } from './audio.js'
 import { Creatures } from './creatures.js'
 import { Weather } from './weather.js'
-import { Survival, breakTime, canHarvest, damageOf, toolOf, dropOf, rollLoot } from './survival.js'
+import { Survival, HOTBAR_SLOTS, breakTime, canHarvest, damageOf, toolOf, dropOf, rollLoot } from './survival.js'
 import { Inventory } from './inventory.js'
 import { Crawlers } from './crawlers.js'
 import { Fishing } from './fishing.js'
@@ -22,6 +22,11 @@ import { Wisps } from './wisps.js'
 import { Journal } from './journal.js'
 import { MapView } from './map.js'
 import { Menu } from './menu.js'
+import { Perf, viewPlanes, boxInView } from './perf.js'
+import { FarTerrain } from './lod.js'
+import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleRuns, quadIndices } from './pack.js'
+import { exportWorld, importWorld } from './backup.js'
+import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 /** What cooks into what on a campfire. */
@@ -31,6 +36,8 @@ const REACH = 6
 const PW = 0.3, PH = 1.8, EYE = 1.62
 const CLOUD_Y = 92
 const STRIDE = FLOATS * 4
+const MAX_VIEW = 24 // the most chunks of full detail
+const DARK_RANGE = 64 // blocks within which faces no light reaches are still drawn
 
 // ---------- matrices (column-major) ----------
 function mul4(a, b) {
@@ -59,20 +66,28 @@ const viewMatrix = (eye, yaw, pitch) => mulAll(rotX(-pitch), rotY(-yaw), transla
 
 // ---------- shaders ----------
 const VS = `
-attribute vec3 aPos; attribute vec2 aUV; attribute float aShade; attribute vec2 aLight;
+attribute vec4 aPos; attribute vec2 aUV; attribute float aShade; attribute vec2 aLight;
+uniform float uPacked; uniform vec4 uXform;
 uniform mat4 uMVP; uniform vec3 uEye; uniform float uFogNear; uniform float uFogFar; uniform float uTime; uniform float uWave;
 varying vec2 vUV; varying float vShade; varying vec2 vLight; varying float vFog;
 void main() {
-  vec3 p = aPos;
+  // packed meshes (pack.js) give positions in small steps from their own corner, and the shade as a code
+  vec3 at = aPos.xyz;
+  float shade = aShade;
+  if (uPacked > 0.5) {
+    at = uXform.xyz + aPos.xyz * uXform.w;
+    shade = aPos.w > 254.5 ? 0.921 : aPos.w * 0.01;
+  }
+  vec3 p = at;
   if (uWave > 0.5 && fract(p.y) > 0.5) p.y += sin(uTime * 1.7 + p.x * 0.9 + p.z * 0.7) * 0.045 - 0.04;
   // the tops of grass and flowers sway in the wind
-  if (aShade > 0.9205 && aShade < 0.9215) {
-    float w = uTime * 1.9 + aPos.x * 0.45 + aPos.z * 0.3;
+  if (shade > 0.9205 && shade < 0.9215) {
+    float w = uTime * 1.9 + at.x * 0.45 + at.z * 0.3;
     p.x += sin(w) * 0.09 + sin(w * 2.3) * 0.03;
     p.z += cos(w * 0.8) * 0.06;
   }
   gl_Position = uMVP * vec4(p, 1.0);
-  vUV = aUV; vShade = aShade; vLight = aLight;
+  vUV = aUV; vShade = shade; vLight = aLight;
   vFog = clamp((length(p - uEye) - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
 }`
 const FS = `
@@ -160,9 +175,9 @@ function compile(gl, vs, fs) {
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 const clamp01 = (v) => Math.max(0, Math.min(1, v))
 
-/** Draws a block as a small 3D icon (or a flat picture for plants) on a 32x32 canvas. */
 const root_card = (cover) => cover.querySelector('.vv-card')
 
+/** Draws a block as a small 3D icon (or a flat picture for plants) on a 32x32 canvas. */
 function drawIcon(canvas, atlas, id) {
   const g = canvas.getContext('2d')
   g.setTransform(1, 0, 0, 1, 0, 0)
@@ -217,6 +232,7 @@ export class Game {
     this.stepDist = 0
     this.wasInWater = false
     this.disposers = []
+    this.perf = new Perf()
     this.sfx = new Sfx()
     this.sfx.setVolume((opts.volume ?? 50) / 100)
 
@@ -254,6 +270,8 @@ export class Game {
       createWorld: (o) => this.createWorld(o),
       resetWorld: (id) => this.resetWorld(id),
       deleteWorld: (id) => this.deleteWorld(id),
+      exportWorld: (id) => this.exportWorld(id),
+      importWorld: (text) => this.importWorld(text),
       setMode: (m) => this.setMode(m),
       mode: () => this.survival.mode,
       renderNotes: (el) => this.journal.render(el),
@@ -295,14 +313,13 @@ export class Game {
       <div class="vv-bossbar" hidden><b>The Ember Warden</b><div class="vv-bosshp"><i></i></div></div>
       <div class="vv-cross"></div>
       <div class="vv-info"></div>
+      <pre class="vv-perf" hidden></pre>
       <div class="vv-name"></div>
       <div class="vv-hotbar"></div>
       <div class="vv-palette" hidden>
         <div class="vv-card">
           <div class="vv-ptitle">Choose a block for this slot</div>
           <div class="vv-grid"></div>
-          <div class="vv-bagwrap"></div>
-          <div class="vv-craft"></div>
           <div class="vv-talk"></div>
         </div>
       </div>
@@ -314,6 +331,7 @@ export class Game {
     this.canvas = root.querySelector('.vv-canvas')
     this.waterEl = root.querySelector('.vv-water')
     this.info = root.querySelector('.vv-info')
+    this.perfEl = root.querySelector('.vv-perf')
     this.nameEl = root.querySelector('.vv-name')
     this.hotbarEl = root.querySelector('.vv-hotbar')
     this.paletteEl = root.querySelector('.vv-palette')
@@ -347,6 +365,11 @@ export class Game {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW)
     this.lineBuf = gl.createBuffer()
     this.dynBuf = gl.createBuffer()
+    // every packed face is drawn through this one list of indices
+    if (!gl.getExtension('OES_element_index_uint')) this.opts.log.warn('No 32-bit indices: big meshes may draw wrong')
+    this.quadIdx = gl.createBuffer()
+    this.quadCap = 0
+    this.lod = null // its buffers belonged to the old context
     if (this.world) for (const c of this.world.chunks.values()) { c.buf = c.wbuf = null; c.dirty = true }
   }
 
@@ -374,6 +397,7 @@ export class Game {
 
   switchWorld(id) {
     if (id === this.worldId) return
+    this.inv.hide()
     this.save()
     this.worldId = id
     this.started = false
@@ -388,20 +412,37 @@ export class Game {
 
   /** Back to how the land was made: building, bag and progress all gone. */
   resetWorld(id) {
+    if (id === this.worldId) this.inv.hide()
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
+    this.opts.save(`save.containers.${id}`, null)
     if (id !== this.worldId) return
     this.started = false
     this.loadWorld(true)
   }
 
   deleteWorld(id) {
+    if (id === this.worldId) this.inv.hide()
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
+    this.opts.save(`save.containers.${id}`, null)
     this.worlds = this.worlds.filter((w) => w.id !== id)
     if (!this.worlds.length) this.worlds.push({ id: 'w' + Date.now().toString(36), name: 'World 1', seed: Math.random().toString(36).slice(2, 8), mode: 'survival', created: Date.now(), played: 0 })
     if (id === this.worldId) { this.worldId = this.worlds[0].id; this.started = false; this.loadWorld(true) }
     else this.saveWorldList()
+  }
+
+  /** A world as text, to keep somewhere safe. */
+  exportWorld(id) {
+    if (id === this.worldId) this.save() // include what hasn't been saved yet
+    return exportWorld(id, this.opts)
+  }
+
+  /** Adds a world from backup text. It's always a new one: nothing is overwritten. */
+  importWorld(text) {
+    const result = importWorld(text, this.opts)
+    if (result.worldId) this.worlds = this.opts.load('worlds')
+    return result
   }
 
   /** Loads the current world. `fresh`: its saves were just wiped, so ignore anything held in memory. */
@@ -416,6 +457,9 @@ export class Game {
     this.lastSavedPlayer = null
     this.world = new World(seedFromText(entry.seed), fresh ? null : this.opts.load(`save.edits.${this.seedText}`))
     this.editsDirty = false
+    // chests and furnaces: "x,y,z" -> what's in them
+    this.containers = loadContainers(fresh ? null : this.opts.load(`save.containers.${this.seedText}`))
+    this.lastSavedContainers = JSON.stringify(saveContainers(this.containers))
     this.offsets = null
     this.particles = []
     this.creatures = new Creatures(this.world, this.sfx)
@@ -434,18 +478,19 @@ export class Game {
     const p = fresh ? null : this.opts.load(`save.player.${this.seedText}`)
     this.weather.restore(p?.weather)
     this.survival.restore(p?.survival || { mode: entry.mode })
-    this.survival.revive()
     if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0 }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
     // planted saplings: "x,y,z" -> game time planted
-    this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2) : [])
+    this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && Number.isFinite(e[1])) : [])
     this.folk.restore(p?.folk)
     this.warden.restore(p?.wardens)
     this.petPending = p?.companion || null
     this.drops.restore(p?.drops)
-    this.deathPos = Array.isArray(p?.deathPos) ? p.deathPos : null
+    this.deathPos = Array.isArray(p?.deathPos) && p.deathPos.length === 3 && p.deathPos.every(Number.isFinite) ? p.deathPos : null
     this.map.mark = this.deathPos
-    this.cooking = []
+    // both halves of each placed bed: "x,y,z" -> "x,y,z"
+    this.beds = new Map(Array.isArray(p?.beds) ? p.beds.filter((e) => Array.isArray(e) && e.length === 2 && e.every((c) => typeof c === 'string')) : [])
+    this.restoreCooking(p?.cooking)
     this.scented = new Set()
     this.drawJournal()
     this.fallTop = null
@@ -453,12 +498,22 @@ export class Game {
     if (p && Array.isArray(p.pos) && p.pos.length >= 3 && p.pos.every(Number.isFinite)) {
       Object.assign(this.player, { pos: p.pos.slice(0, 3), yaw: +p.yaw || 0, pitch: +p.pitch || 0, fly: !!p.fly })
       this.time = +p.time || 0
-      if (Array.isArray(p.hotbar) && p.hotbar.length === 9 && p.hotbar.every((id) => BLOCKS[id] && id !== AIR && id !== WATER)) this.hotbar = p.hotbar.slice()
+      if (Array.isArray(p.hotbar) && p.hotbar.length === 9 && p.hotbar.every((id) => Number.isInteger(id) && BLOCKS[id] && id !== AIR && id !== WATER)) this.hotbar = p.hotbar.slice()
     } else {
       this.time = DAY_LENGTH * 0.04
       this.spawn()
     }
+    // saved while fainted: your things stay where you fell, and you wake where you would have
+    if (p?.dead) this.wakeUp()
     if (this.slotEls) this.drawHotbar()
+  }
+
+  /** Full health again, at your bed or back at the start. */
+  wakeUp() {
+    this.survival.revive()
+    const sp = this.survival.spawnPoint
+    if (sp) Object.assign(this.player, { pos: sp.slice(), vel: [0, 0, 0] })
+    else this.spawn()
   }
 
   spawn() {
@@ -484,6 +539,8 @@ export class Game {
       if (gl && c.wbuf) gl.deleteBuffer(c.wbuf)
     }
     this.world.chunks.clear()
+    this.lod?.dispose()
+    this.lod = null
   }
 
   applyScale() {
@@ -492,8 +549,10 @@ export class Game {
   }
 
   setOptions(opts) {
+    const rescaled = opts.renderScale !== this.opts.renderScale
     this.opts = opts
     this.applyScale()
+    if (rescaled) this.resize()
     this.offsets = null
     this.sfx.setVolume((opts.volume ?? 50) / 100)
   }
@@ -506,11 +565,17 @@ export class Game {
     }
     const p = this.player
     const pos = p.pos.map((v) => Math.round(v * 100) / 100)
-    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos }
+    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
     const json = JSON.stringify(state)
     if (json !== this.lastSavedPlayer) {
       this.lastSavedPlayer = json
       this.opts.save(`save.player.${this.seedText}`, state)
+    }
+    const boxes = saveContainers(this.containers)
+    const boxJson = JSON.stringify(boxes)
+    if (boxJson !== this.lastSavedContainers) {
+      this.lastSavedContainers = boxJson
+      this.opts.save(`save.containers.${this.seedText}`, boxes)
     }
   }
 
@@ -525,7 +590,7 @@ export class Game {
     const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyE', 'KeyM', 'KeyQ', 'KeyR',
       'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
-    this.on(this.cover, 'mousedown', (e) => { if (!e.target.closest('input')) e.preventDefault() })
+    this.on(this.cover, 'mousedown', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault() })
     this.on(this.paletteEl, 'mousedown', (e) => {
       // a click outside the grid closes it
       if (e.target === this.paletteEl) { e.preventDefault(); this.closePalette(true) }
@@ -564,6 +629,7 @@ export class Game {
         return
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.code === 'F3') { e.preventDefault(); e.stopPropagation(); this.togglePerf(); return }
       if (this.paletteOpen) {
         if (this.inv.open && this.inv.key(e)) { e.preventDefault(); e.stopPropagation(); return }
         if (e.code === 'Escape' || e.code === 'KeyE') { e.preventDefault(); e.stopPropagation(); this.closePalette(true) }
@@ -591,7 +657,8 @@ export class Game {
       }
       if (e.code === 'Space') {
         const now = performance.now()
-        if (now - this.lastSpace < 280) { this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
+        // two quick jumps are just jumps in Survival
+        if (now - this.lastSpace < 280) { if (!this.survival.on) this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
       }
       this.keys.add(e.code)
     })
@@ -646,9 +713,17 @@ export class Game {
 
   lockPointer() {
     this.fallbackLook = false
+    const failed = () => { if (this.playing) this.fallbackLook = true }
     try {
-      const r = this.canvas.requestPointerLock()
-      if (r && typeof r.catch === 'function') r.catch(() => { if (this.playing) this.fallbackLook = true })
+      // raw input skips Windows' pointer speed and acceleration, which can make turning jumpy
+      const raw = !!this.opts.rawMouse
+      const r = this.canvas.requestPointerLock(raw ? { unadjustedMovement: true } : undefined)
+      if (r && typeof r.catch === 'function') r.catch(() => {
+        if (!raw) return failed()
+        // not available here: lock the ordinary way
+        const again = this.canvas.requestPointerLock()
+        if (again && typeof again.catch === 'function') again.catch(failed)
+      })
     } catch {
       this.fallbackLook = true
     }
@@ -673,6 +748,9 @@ export class Game {
     this.paletteEl.hidden = true
     this.keys.clear()
     this.mouse.left = this.mouse.right = false
+    // the frame loop may be about to stop, so quieten the looping sounds here
+    this.sfx.setRain(0)
+    this.sfx.tickBoss(0, false)
     this.cover.hidden = false
     this.msg.textContent = this.fallbackLook ? 'This window could not hold the mouse: move it over the view to look around.' : this.msg.textContent
     this.menu.show('main')
@@ -683,7 +761,7 @@ export class Game {
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
     BLOCKS.forEach((B, id) => {
-      if (id === AIR || id === WATER) return
+      if (id === AIR || id === WATER || id === BED_HEAD) return // a bed is placed from its foot
       const b = document.createElement('button')
       b.className = 'vv-pick'
       b.title = B.name
@@ -713,6 +791,13 @@ export class Game {
     this.mining = null
     this.eating = null
     if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  /** The mouse is already free on a screen like this, so it's a safe moment to save. */
+  saveAtPause() {
+    this.save()
+    this.root.focus({ preventScroll: true })
   }
 
   /** What the player just crafted, for the field notes. */
@@ -728,13 +813,10 @@ export class Game {
   openPalette(villager) {
     // Creative: pick any block. Survival: the inventory. Or: talk to a villager.
     if (this.survival.on && !villager) { this.openInventory(2); return }
-    const craft = false
     this.paletteEl.querySelector('.vv-ptitle').textContent = villager
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
-      : craft ? 'Crafting: click a recipe to make it' : 'Choose a block for this slot'
-    this.paletteEl.querySelector('.vv-grid').hidden = craft || !!villager
-    this.paletteEl.querySelector('.vv-craft').hidden = !craft
-    this.paletteEl.querySelector('.vv-bagwrap').hidden = !craft
+      : 'Choose a block for this slot'
+    this.paletteEl.querySelector('.vv-grid').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
     if (villager) { this.talkingTo = villager; this.drawTalk(villager, true) }
     this.paletteOpen = true
@@ -743,6 +825,7 @@ export class Game {
     this.mining = null
     this.paletteEl.hidden = false
     if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
   }
 
   /** A villager's chat, trades and request. */
@@ -803,16 +886,13 @@ export class Game {
     give.addEventListener('click', () => {
       if (this.survival.count(q.want) < q.n) return
       this.survival.remove(q.want, q.n)
-      const loot = rollLoot()
-      const got = []
-      for (const [id, n] of loot) { let k = 0; for (; k < n; k++) if (!this.survival.add(id)) break; if (k) got.push(`${k} ${BLOCKS[id].name}`) }
+      const got = this.give(rollLoot()) // what doesn't fit drops at your feet
       this.folk.finishQuest(v)
       this.sfx.play('treasure')
       this.journal.add('quest')
       this.journal.add('quests')
-      this.journal.toast(`${v.name} thanks you`, got.join(', ') || 'Your bag was too full for the reward', true)
+      this.journal.toast(`${v.name} thanks you`, got, true)
       this.talkLine = 'You\'re a true friend of the valley!'
-      this.drawHotbar()
       this.drawTalk(v)
     })
     row.append(give)
@@ -867,6 +947,8 @@ export class Game {
     }
     this.applyChange(w.set(x, y, z, COT))
     this.applyChange(w.set(x + dx, y, z + dz, BED_HEAD))
+    const foot = `${x},${y},${z}`, head = `${x + dx},${y},${z + dz}`
+    this.beds.set(foot, head).set(head, foot)
     this.sfx.play('place', 'wood')
     this.swing = 1
     if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
@@ -881,17 +963,32 @@ export class Game {
     this.survival.take(this.slot)
     const spots = [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]
     const [ox, oz] = spots.find(([a, b]) => !here.some((c) => c.ox === a && c.oz === b))
-    const d = { id, count: 1, pos: [hit.x + ox, hit.y + 1.02, hit.z + oz], vel: [0, 0, 0], age: 0, wait: 0, spin: Math.random() * 6, fixed: true }
-    this.drops.list.push(d)
-    this.cooking.push({ x: hit.x, y: hit.y, z: hit.z, ox, oz, id, t: 0, d })
+    this.layOnFire(hit.x, hit.y, hit.z, ox, oz, id, 0)
     this.sfx.play('place', 'soft')
     this.swing = 1
     this.drawHotbar()
     this.flash(`Cooking the ${BLOCKS[id].name.toLowerCase()}…`)
   }
 
+  /** A piece of food resting on a fire, `t` seconds cooked. */
+  layOnFire(x, y, z, ox, oz, id, t) {
+    const d = { id, count: 1, pos: [x + ox, y + 1.02, z + oz], vel: [0, 0, 0], age: 0, wait: 0, spin: Math.random() * 6, fixed: true }
+    this.drops.list.push(d)
+    this.cooking.push({ x, y, z, ox, oz, id, t, d })
+  }
+
+  /** Puts saved food back on its fires. */
+  restoreCooking(saved) {
+    this.cooking = []
+    if (!Array.isArray(saved)) return
+    for (const e of saved)
+      if (Array.isArray(e) && e.length === 7 && e.every(Number.isFinite) && COOKS[e[5]]) this.layOnFire(...e)
+  }
+
   tickCooking(dt) {
     for (const c of this.cooking) {
+      // an unloaded fire reads as air: wait for its land to come back
+      if (!this.world.getChunk(Math.floor(c.x / CS), Math.floor(c.z / CS))) continue
       c.t += dt
       if (Math.random() < dt * 3) this.burstSmoke(c.x + c.ox, c.y + 1.2, c.z + c.oz)
       if (this.world.get(c.x, c.y, c.z) !== CAMPFIRE) { c.d.fixed = false; c.done = true; continue }
@@ -1020,15 +1117,6 @@ export class Game {
   /** Scatters things into the world at a spot (they're picked up by walking over them). */
   spill(list, x, y, z) {
     for (const [id, n] of list) if (n > 0) this.drops.spawn(id, n, x, y, z)
-  }
-
-  /** Whether a block of this kind is within `r` of you (for cooking by a campfire). */
-  blockNear(id, r) {
-    const p = this.player.pos
-    for (let dy = -r; dy <= r; dy++)
-      for (let dz = -r; dz <= r; dz++)
-        for (let dx = -r; dx <= r; dx++) if (this.world.get(Math.floor(p[0]) + dx, Math.floor(p[1]) + dy, Math.floor(p[2]) + dz) === id) return true
-    return false
   }
 
   /** A cell of this kind that your body is touching (pressed right up against counts), or null. */
@@ -1397,9 +1485,9 @@ export class Game {
           this.journal.add('wisp')
           this.burstParticles(Math.floor(pos[0]), Math.floor(pos[1]), Math.floor(pos[2]), 15)
           // a dispelled wisp sometimes leaves a crystal behind
-          if (this.survival.on && Math.random() < 0.35 && this.survival.add(CRYSTAL)) {
+          if (this.survival.on && Math.random() < 0.35) {
+            this.give([[CRYSTAL, 1]])
             this.flash('The wisp left a crystal behind')
-            this.drawHotbar()
           }
         }
         return
@@ -1418,35 +1506,22 @@ export class Game {
         return
       }
     }
-    if (kind === 'place' && this.heldTool()?.kind === 'rod') { this.fishAction(); return }
-    if (kind === 'place' && (this.eating || this.startEat())) return
+    if (kind === 'place') {
+      if (this.eating) return
+      // usable blocks come first, so what you're holding never blocks them
+      if (hit && this.useBlock(hit)) return
+      if (this.heldTool()?.kind === 'rod') { this.fishAction(); return }
+      if (this.startEat()) return
+    }
     if (!hit) return
     const w = this.world
-    if (kind === 'pick') {
-      if (this.survival.on) {
-        const at = this.survival.bag.findIndex((s) => s.id === hit.id)
-        if (at >= 0) this.selectSlot(at)
-        return
-      }
-      const at = this.hotbar.indexOf(hit.id)
-      if (at >= 0) this.selectSlot(at)
-      else { this.hotbar[this.slot] = hit.id; this.selectSlot(this.slot) }
-      return
-    }
+    if (kind === 'pick') { this.pickBlock(hit.id); return }
     if (kind === 'dig') {
       // in Survival most blocks take a while: holding the button works on them in update()
       if (this.survival.on && breakTime(hit.id, this.heldTool()) > 0) return
       this.dig(hit)
       return
     }
-    // right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook
-    if ((hit.id === COT || hit.id === BED_HEAD) && kind === 'place') { this.useCot(hit); return }
-    if (hit.id === CRAFT_TABLE && kind === 'place') {
-      if (this.survival.on) this.openInventory(3)
-      else this.flash('Crafting is for Survival: in Creative, E has every block')
-      return
-    }
-    if (hit.id === CAMPFIRE && kind === 'place' && COOKS[this.selectedId()] && this.survival.on) { this.cookOn(hit); return }
     // place: into a plant's own cell, otherwise next to the block aimed at
     let { px, py, pz } = hit
     if (plant(hit.id)) { px = hit.x; py = hit.y; pz = hit.z }
@@ -1473,14 +1548,130 @@ export class Game {
     }
   }
 
+  /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
+  useBlock(hit) {
+    if (hit.id === COT || hit.id === BED_HEAD) { this.useCot(hit); return true }
+    if (hit.id === CRAFT_TABLE) {
+      if (this.survival.on) this.openInventory(3)
+      else this.flash('Crafting is for Survival: in Creative, E has every block')
+      return true
+    }
+    if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
+    if (kindOf(hit.id)) {
+      if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
+      else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
+      return true
+    }
+    return false
+  }
+
+  // ---------- chests and furnaces ----------
+
+  /** The container at a cell, made empty the first time it's needed (or if the old one was the wrong kind). */
+  containerAt(x, y, z) {
+    const kind = kindOf(this.world.get(x, y, z))
+    if (!kind) return null
+    const key = `${x},${y},${z}`
+    let c = this.containers.get(key)
+    if (c && c.kind !== kind) { this.spillContainer(key); c = null }
+    if (!c) this.containers.set(key, (c = makeContainer(kind)))
+    return c
+  }
+
+  /** Right-click a chest or furnace: its slots above your bag. */
+  openContainer(x, y, z) {
+    const c = this.containerAt(x, y, z)
+    if (!c) return
+    this.inv.showContainer(c)
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    this.eating = null
+    this.sfx.play('place', BLOCKS[blockOf(c.kind)].sound)
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  /** A container's block is gone: everything in it tumbles out where it stood, and the record goes. */
+  spillContainer(key) {
+    const c = this.containers.get(key)
+    if (!c) return
+    // close its screen first, so what's in your hand goes back to your bag rather than into thin air
+    if (this.inv.container === c) this.closePalette(false)
+    this.containers.delete(key)
+    const [x, y, z] = key.split(',').map(Number)
+    for (const [id, n, wear] of takeAll(c)) this.drops.spawn(id, n, x + 0.5, y + 0.5, z + 0.5, null, 0.35, wear)
+  }
+
+  /**
+   * Every frame of play (with a screen open too): furnaces burn, and a container whose block has been
+   * replaced by anything at all spills out. Only containers in loaded land are touched.
+   */
+  tickContainers(dt) {
+    for (const [key, c] of this.containers) {
+      const [x, y, z] = key.split(',').map(Number)
+      if (!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
+      if (this.world.get(x, y, z) !== blockOf(c.kind)) { this.spillContainer(key); continue }
+      if (c.kind !== 'furnace') continue
+      const changed = tickFurnace(c, dt)
+      if (this.inv.container === c) this.inv.tick(changed)
+      if (c.burn > 0 && Math.random() < dt * 2) this.burstSmoke(x + 0.3 + Math.random() * 0.4, y + 1.05, z + 0.3 + Math.random() * 0.4)
+    }
+  }
+
+  /** Middle click: hold the block you're looking at. In Survival, one deeper in the bag is swapped into your hand. */
+  pickBlock(looked) {
+    const id = looked === BED_HEAD ? COT : looked
+    if (this.survival.on) {
+      const bag = this.survival.bag
+      const at = bag.findIndex((s) => s.id === id && s.count)
+      if (at < 0) return
+      if (at < HOTBAR_SLOTS) { this.selectSlot(at); return }
+      ;[bag[this.slot], bag[at]] = [bag[at], bag[this.slot]]
+      this.selectSlot(this.slot)
+      return
+    }
+    const at = this.hotbar.indexOf(id)
+    if (at >= 0) this.selectSlot(at)
+    else { this.hotbar[this.slot] = id; this.selectSlot(this.slot) }
+  }
+
+  /** The cell holding the other half of the bed at this cell, or null. */
+  bedPartner(x, y, z) {
+    const w = this.world, here = w.get(x, y, z)
+    if (here !== COT && here !== BED_HEAD) return null
+    const other = here === COT ? BED_HEAD : COT
+    const known = this.beds.get(`${x},${y},${z}`)
+    if (known) {
+      const cell = known.split(',').map(Number)
+      if (w.get(...cell) === other) return cell
+    }
+    // beds from before pairs were remembered (and village beds): take the half that has no one else to belong to
+    const around = (cx, cz, id) => [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dz]) => [cx + dx, y, cz + dz])
+      .filter((c) => w.get(...c) === id)
+    const free = around(x, z, other).filter((c) => !this.beds.has(c.join(',')))
+    return free.find(([cx, , cz]) => around(cx, cz, here).length === 1) || free[0] || null
+  }
+
+  /** Takes away the other half of a broken bed, and your wake-up point if it was this one. */
+  breakBed(hit) {
+    const partner = this.bedPartner(hit.x, hit.y, hit.z)
+    const cells = [[hit.x, hit.y, hit.z], ...(partner ? [partner] : [])]
+    const sp = this.survival.spawnPoint
+    if (sp && cells.some(([x, y, z]) => sp[0] === x + 0.5 && sp[1] === y + 1 && sp[2] === z + 0.5)) {
+      this.survival.spawnPoint = null
+      this.flash('Your wake-up point is gone')
+    }
+    for (const c of cells) this.beds.delete(c.join(','))
+    if (partner) this.applyChange(this.world.set(...partner, AIR))
+  }
+
   dig(hit, harvest = true) {
     const w = this.world
     // a bed comes apart as a whole
-    if (hit.id === COT || hit.id === BED_HEAD) {
-      const other = hit.id === COT ? BED_HEAD : COT
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
-        if (w.get(hit.x + dx, hit.y, hit.z + dz) === other) { this.applyChange(w.set(hit.x + dx, hit.y, hit.z + dz, AIR)); break }
-    }
+    if (hit.id === COT || hit.id === BED_HEAD) this.breakBed(hit)
     // water flows into a dug hole that touches it
     const wet = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].some(([dx, dy, dz]) => w.get(hit.x + dx, hit.y + dy, hit.z + dz) === WATER)
     if (!this.applyChange(w.set(hit.x, hit.y, hit.z, wet && hit.y <= SEA ? WATER : AIR))) return
@@ -1492,6 +1683,7 @@ export class Game {
     if (hit.id === SUNORE) this.journal.add('sunore')
     if (hit.id === CACHE) this.openCache(hit)
     if (hit.id === NEST && harvest) this.breakNest(hit)
+    if (kindOf(hit.id)) this.spillContainer(`${hit.x},${hit.y},${hit.z}`)
     const got = [hit.id]
     // plants resting on it fall too
     const above = w.get(hit.x, hit.y + 1, hit.z)
@@ -1534,16 +1726,9 @@ export class Game {
       if (!w.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
       if (w.get(x, y, z) !== SAPLING) { this.saplings.delete(key); continue }
       if (this.time - planted < 150) continue
-      this.saplings.delete(key)
-      const touched = new Set()
-      const set = (lx, ly, lz, id, onlyAir) => {
-        const wx = x + lx, wz = z + lz
-        const cur = w.get(wx, ly, wz)
-        if (onlyAir && cur !== AIR && !plant(cur)) return
-        if (cur === CACHE || cur === COT || cur === BED_HEAD || cur === CRAFT_TABLE) return
-        const ch = w.set(wx, ly, wz, id)
-        if (ch) touched.add(ch.now)
-      }
+      // plan the whole tree first, so one without room leaves everything as it was
+      const writes = []
+      const set = (lx, ly, lz, id, onlyAir) => writes.push([x + lx, ly, z + lz, id, onlyAir])
       const biome = w.biomeAt(x, z), r = Math.random()
       const h = y - 1
       if (biome === MIRE) w.mireTree(set, 0, h, 0, r, x, z)
@@ -1553,6 +1738,19 @@ export class Game {
       else if (biome === TUNDRA || y > 41) w.pine(set, 0, h, 0, r)
       else if (biome === FOREST && r < 0.35) w.paleTree(set, 0, h, 0, r, x, z)
       else w.roundTree(set, 0, h, 0, r, x, z)
+      const open = (id) => id === AIR || plant(id) || id === CANOPY || id === NEEDLES || id === BLOSSOM
+      // the trunk and branches (never "only air") need open space; the ground underneath stays as it is
+      const wood = writes.filter(([, ly, , , onlyAir]) => !onlyAir && ly >= y)
+      if (wood.some(([wx, ly, wz]) => !open(w.get(wx, ly, wz)))) { this.saplings.set(key, this.time); continue }
+      this.saplings.delete(key)
+      const touched = new Set()
+      for (const [wx, ly, wz, id, onlyAir] of writes) {
+        if (ly < y) continue
+        const cur = w.get(wx, ly, wz)
+        if (onlyAir ? cur !== AIR && !plant(cur) : !open(cur)) continue
+        const ch = w.set(wx, ly, wz, id)
+        if (ch) touched.add(ch.now)
+      }
       this.editsDirty = true
       for (const c of touched) this.remesh(c)
       this.sfx.play('grow')
@@ -1629,10 +1827,7 @@ export class Game {
   respawn() {
     this.dead = false
     this.lastCause = ''
-    this.survival.revive()
-    const sp = this.survival.spawnPoint
-    if (sp) Object.assign(this.player, { pos: sp.slice(), vel: [0, 0, 0] })
-    else this.spawn()
+    this.wakeUp()
     this.fallTop = null
     this.nightOutside = false
     this.drawHotbar()
@@ -1730,6 +1925,10 @@ export class Game {
     if (inWater && !this.wasInWater && p.vel[1] < -3) this.sfx.play('splash')
     this.wasInWater = inWater
     const v = p.vel
+    // heaving out of water: for a moment the water no longer holds you down
+    this.climbing = p.fly ? 0 : Math.max(0, (this.climbing || 0) - dt)
+    if (inWater && !p.fly && len > 0 && !this.climbing) this.climbOut(wx, wz)
+    const swimming = inWater && !this.climbing
     if (p.fly) {
       const speed = sprint ? 22 : shift ? 8 : 12
       v[0] = wx * speed
@@ -1737,11 +1936,11 @@ export class Game {
       v[1] = ((space ? 1 : 0) - (shift ? 1 : 0)) * 9
     } else {
       let speed = sprint ? 7.2 : 4.3
-      if (inWater) speed *= sprint ? 0.5 : 0.55
+      if (swimming) speed *= sprint ? 0.5 : 0.55
       const a = Math.min(1, dt * (p.onGround ? 14 : inWater ? 6 : 3))
       v[0] += (wx * speed - v[0]) * a
       v[2] += (wz * speed - v[2]) * a
-      if (inWater) {
+      if (swimming) {
         v[1] -= 9 * dt
         v[1] *= 1 - Math.min(1, 2.5 * dt)
         if (space) v[1] = Math.min(v[1] + 26 * dt, 3.6)
@@ -1807,13 +2006,29 @@ export class Game {
     }
 
     const repeatDig = this.mouse.left && !this.survival.on
-    if (repeatDig || this.mouse.right) {
+    // a held button must not repeat with a rod: the second "click" would reel the line straight back in
+    const repeatPlace = this.mouse.right && !this.fishing.active && this.heldTool()?.kind !== 'rod'
+    if (repeatDig || repeatPlace) {
       this.mouse.repeat -= dt
       if (this.mouse.repeat <= 0) {
         this.mouse.repeat = 0.22
         this.act(repeatDig ? 'dig' : 'place')
       }
     }
+  }
+
+  /** Swimming against a bank you could stand on: jump just high enough to get onto it. */
+  climbOut(wx, wz) {
+    const p = this.player
+    const ahead = [p.pos[0] + wx * 0.2, p.pos[1], p.pos[2] + wz * 0.2]
+    const top = this.blockTop(ahead)
+    const rise = top - p.pos[1]
+    // -Infinity means nothing is in the way; much higher than a block above the water is a cliff
+    if (!(rise > 0 && rise <= 1.7)) return
+    // there has to be room to go up, and room to stand once there
+    if (this.blocked([p.pos[0], top + 0.01, p.pos[2]]) || this.blocked([ahead[0], top + 0.01, ahead[2]])) return
+    p.vel[1] = Math.sqrt(2 * 28 * (rise + 0.25)) // 28 is gravity
+    this.climbing = 0.45
   }
 
   /** Stuck inside blocks (a changed world, or a saved spot that's now filled in): rise to open air. */
@@ -1921,6 +2136,10 @@ export class Game {
     c.map = chunkMap(c, this.tileCols)
     if (!gl) return
     const { opaque, water } = meshChunk(this.world, c)
+    const solidFaces = packChunk(opaque, c.cx * CS, c.cz * CS)
+    const waterFaces = packQuads(water, c.cx * CS, 0, c.cz * CS, NEAR_SCALE)
+    this.ensureIndices(Math.max(opaque.length, water.length) / (6 * FLOATS))
+    c.parts = { runs: solidFaces.runs, planes: solidFaces.planes }
     const upload = (buf, arr) => {
       if (!arr.length) { if (buf) gl.deleteBuffer(buf); return null }
       buf = buf || gl.createBuffer()
@@ -1928,41 +2147,53 @@ export class Game {
       gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW)
       return buf
     }
-    c.buf = upload(c.buf, opaque)
+    c.buf = upload(c.buf, solidFaces.data)
     c.count = opaque.length / FLOATS
-    c.wbuf = upload(c.wbuf, water)
+    c.wbuf = upload(c.wbuf, waterFaces)
     c.wcount = water.length / FLOATS
   }
 
   manageChunks() {
-    const R = Math.max(2, Math.min(12, Math.round(this.opts.renderDistance || 6)))
+    const R = Math.max(2, Math.min(MAX_VIEW, Math.round(this.opts.renderDistance || 12)))
     if (!this.offsets || this.offsetsR !== R) {
       this.offsetsR = R
       this.offsets = []
-      for (let dz = -R - 1; dz <= R + 1; dz++)
-        for (let dx = -R - 1; dx <= R + 1; dx++) {
+      for (let dz = -R - 2; dz <= R + 2; dz++)
+        for (let dx = -R - 2; dx <= R + 2; dx++) {
           const d = Math.hypot(dx, dz)
-          if (d <= R + 1) this.offsets.push([dx, dz, d])
+          // a chunk is only shaped once all eight neighbours exist, and a diagonal one is 1.42 further out
+          if (d <= R + 1.5) this.offsets.push([dx, dz, d])
         }
       this.offsets.sort((a, b) => a[2] - b[2])
+      this.loadedAround = null
     }
     const w = this.world, p = this.player.pos
     const pcx = Math.floor(p[0] / CS), pcz = Math.floor(p[2] / CS)
     const start = performance.now()
     const budget = this.playing ? 7 : 14
-    for (const [dx, dz] of this.offsets) {
-      if (performance.now() - start > budget) break
-      const cx = pcx + dx, cz = pcz + dz
-      if (!w.getChunk(cx, cz)) w.generate(cx, cz)
+    // new land gets the first half of the time. Where the last frame got to is remembered, so
+    // thousands of places that are already loaded aren't looked up again every frame
+    const here = chunkKey(pcx, pcz)
+    if (here !== this.loadedAround) { this.loadedAround = here; this.loadedUpTo = 0 }
+    for (; this.loadedUpTo < this.offsets.length; this.loadedUpTo++) {
+      if (performance.now() - start > budget / 2) break
+      const cx = pcx + this.offsets[this.loadedUpTo][0], cz = pcz + this.offsets[this.loadedUpTo][1]
+      if (!w.getChunk(cx, cz)) this.perf.time('generate', () => w.generate(cx, cz))
     }
-    for (const [dx, dz, d] of this.offsets) {
-      if (d > R) break
-      if (performance.now() - start > budget * 1.6) break
-      const c = w.getChunk(pcx + dx, pcz + dz)
-      if (!c || !c.dirty) continue
+    // then shapes for whatever is new or changed, nearest first
+    const waiting = []
+    for (const c of w.chunks.values()) {
+      if (!c.dirty) continue
+      const d = Math.hypot(c.cx - pcx, c.cz - pcz)
+      if (d <= R) waiting.push([d, c])
+    }
+    waiting.sort((a, b) => a[0] - b[0])
+    this.waiting = waiting.length
+    for (const [, c] of waiting) {
+      if (performance.now() - start > budget) break
       let ready = true
       for (let oz = -1; oz <= 1 && ready; oz++) for (let ox = -1; ox <= 1; ox++) if (!w.getChunk(c.cx + ox, c.cz + oz)) { ready = false; break }
-      if (ready) this.remesh(c)
+      if (ready) this.perf.time('mesh', () => this.remesh(c))
     }
     if (++this.unloadTick % 60 === 0) {
       for (const [key, c] of w.chunks) {
@@ -1973,22 +2204,93 @@ export class Game {
         }
       }
     }
+    this.updateFar(R)
     return R
+  }
+
+  /** How far the simplified distant land reaches, in chunks; 0 when it's off or too close to matter. */
+  farRadius(R) {
+    const far = Math.round(Number(this.opts.farDistance ?? 32))
+    return far >= R + 4 ? Math.min(48, far) : 0
+  }
+
+  /** Keeps the distant land around the player, building a little of it each frame. */
+  updateFar(R) {
+    const far = this.gl ? this.farRadius(R) : 0
+    if (!far) {
+      this.lod?.dispose()
+      this.lod = null
+      return
+    }
+    if (!this.lod) {
+      this.lod = new FarTerrain(this.world, { near: R, far, gl: this.gl, pack: (a, t) => this.packFar(a, t) })
+      this.lod.setAtlas(this.atlas)
+    }
+    this.lod.setRadii(R, far)
+    const p = this.player.pos
+    this.perf.time('distant', () => this.lod.update(p[0], p[2], this.playing ? 2 : 6))
+  }
+
+  packFar(floats, tile) {
+    this.ensureIndices(floats.length / (6 * FLOATS))
+    return packQuads(floats, tile.x0, 0, tile.z0, FAR_SCALE)
+  }
+
+  /** Makes the shared index list long enough for a mesh of `faces` faces. */
+  ensureIndices(faces) {
+    if (faces <= this.quadCap) return
+    const gl = this.gl
+    this.quadCap = Math.max(16384, 2 ** Math.ceil(Math.log2(faces)))
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIdx)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadIndices(this.quadCap), gl.STATIC_DRAW)
+  }
+
+  /** One pass ('opaque' or 'water') of the distant land, skipping what's off screen or drawn in full. */
+  drawFar(loc, pass, near, planes, view) {
+    const gl = this.gl
+    const isNear = (cx, cz) => near.has(chunkKey(cx, cz))
+    let bound = null
+    for (const [t, first, count] of this.lod.drawList(pass, isNear, view)) {
+      const buf = pass === 'water' ? t.wbuf : t.buf
+      if (!buf || !boxInView(planes, t.x0, -80, t.z0, t.x0 + t.size, H + 24, t.z0 + t.size)) continue
+      if (buf !== bound) { this.bindPacked(loc, buf, t.x0, 0, t.z0, FAR_SCALE); bound = buf }
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4)
+      this.perf.count('farTriangles', count / 3)
+      this.perf.count('calls')
+    }
   }
 
   // ---------- rendering ----------
 
   resize() {
     const r = this.root.getBoundingClientRect()
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+    // the resolution setting trades sharpness for speed
+    const scale = Math.max(50, Math.min(100, Number(this.opts.renderScale) || 100)) / 100
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * scale
     this.canvas.width = Math.max(1, Math.round(r.width * dpr))
     this.canvas.height = Math.max(1, Math.round(r.height * dpr))
     this.root.classList.toggle('vv-tiny', r.width < 260 || r.height < 200)
     this.kick()
   }
 
+  /** Points the shader at a packed mesh whose corner is at x, y, z. */
+  bindPacked(loc, buf, x, y, z, scale) {
+    const gl = this.gl
+    gl.uniform1f(loc.uPacked, 1)
+    gl.uniform4f(loc.uXform, x, y, z, scale)
+    gl.disableVertexAttribArray(loc.aShade) // the shade code is aPos.w
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.vertexAttribPointer(loc.aPos, 4, gl.SHORT, false, PACKED, 0)
+    gl.vertexAttribPointer(loc.aUV, 2, gl.UNSIGNED_SHORT, true, PACKED, 8)
+    gl.vertexAttribPointer(loc.aLight, 2, gl.UNSIGNED_BYTE, true, PACKED, 12)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.quadIdx)
+  }
+
+  /** Points the shader at a mesh of floats: things that are rebuilt every frame. */
   bindMesh(loc, buf) {
     const gl = this.gl
+    gl.uniform1f(loc.uPacked, 0)
+    gl.enableVertexAttribArray(loc.aShade)
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, STRIDE, 0)
     gl.vertexAttribPointer(loc.aUV, 2, gl.FLOAT, false, STRIDE, 12)
@@ -2010,14 +2312,18 @@ export class Game {
     this.warnedNoGl = false
     const p = this.player
     const eye = this.eye()
+    // real time since the last picture, so effects run at one speed on any screen
+    const drawn = performance.now()
+    const rdt = Math.min(0.1, (drawn - (this.lastDraw ?? drawn)) / 1000)
+    this.lastDraw = drawn
     // a shake when the Warden slams the ground
     if (this.shakeT > 0) {
-      this.shakeT = Math.max(0, this.shakeT - 1 / 60)
+      this.shakeT = Math.max(0, this.shakeT - rdt)
       for (let i = 0; i < 3; i++) eye[i] += (Math.random() - 0.5) * this.shakeT * 0.5
     }
     // lightning lights up the sky for a moment
-    this.lightning = Math.max(0, (this.lightning || 0) - 1 / 60 * 3)
-    if (this.bolt && (this.bolt.t -= 1 / 60) <= 0) this.bolt = null
+    this.lightning = Math.max(0, (this.lightning || 0) - rdt * 3)
+    if (this.bolt && (this.bolt.t -= rdt) <= 0) this.bolt = null
     this.root.querySelector('.vv-flashlight').style.opacity = String(this.lightning * 0.45)
     const bar = this.root.querySelector('.vv-bossbar')
     bar.hidden = !this.warden.active
@@ -2047,7 +2353,8 @@ export class Game {
     this.isNight = dayT < 0.3
     if (this.lightning > 0) { zenith = mix3(zenith, [0.85, 0.88, 1], this.lightning * 0.6); horizon = mix3(horizon, [0.85, 0.88, 1], this.lightning * 0.6) }
     let fog = horizon
-    let fogNear = R * CS * 0.5 * (1 - storm * 0.45), fogFar = R * CS * 0.95 * (1 - storm * 0.25)
+    const reach = this.lod ? this.lod.far : R // chunks to the edge of what can be seen
+    let fogNear = reach * CS * 0.5 * (1 - storm * 0.45), fogFar = reach * CS * 0.95 * (1 - storm * 0.25)
     const eyeBlock = [Math.floor(eye[0]), Math.floor(eye[1]), Math.floor(eye[2])]
     const underwater = this.world.get(...eyeBlock) === WATER
     if (underwater) { fog = mix3([0.05, 0.22, 0.36], horizon, 0.2).map((c) => c * (0.4 + 0.6 * dayT)); fogNear = 0.5; fogFar = 20 }
@@ -2056,10 +2363,10 @@ export class Game {
     const day = Math.min(1.4, (0.38 + 0.62 * dayT) * (1 - storm * 0.35) + (this.lightning || 0) * 0.9)
     const skyTint = mix3([0.7, 0.8, 1.0], mix3([1, 1, 1], [1, 0.85, 0.7], dusk * 0.6), dayT)
 
-    this.sprintFov = (this.sprintFov || 0) + ((this.sprinting && this.playing ? 1 : 0) - (this.sprintFov || 0)) * Math.min(1, (1 / 60) * 8)
+    this.sprintFov = (this.sprintFov || 0) + ((this.sprinting && this.playing ? 1 : 0) - (this.sprintFov || 0)) * Math.min(1, rdt * 8)
     const fov = (((this.opts.fov || 75) + this.sprintFov * 12) * Math.PI) / 180
     const aspect = this.canvas.width / this.canvas.height
-    const far = Math.max(R * CS * 1.3, 260)
+    const far = Math.max(reach * CS * 1.3, 260)
     const proj = perspective(fov, aspect, 0.06, far)
     const view = viewMatrix(eye, p.yaw, p.pitch)
     const mvp = mul4(proj, view)
@@ -2113,17 +2420,43 @@ export class Game {
     gl.uniform1i(loc.uTex, 0)
     for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
 
+    // only the chunks on screen, nearest first so the ones behind them cost less to fill in
     const visibleChunks = []
+    const fullDetail = new Set() // chunks shown in full, on screen or not: no distant land there
     const maxD = (R + 0.75) * CS
+    const planes = viewPlanes(mvp)
     for (const c of this.world.chunks.values()) {
       if (!c.buf && !c.wbuf) continue
-      const dx = c.cx * CS + 8 - eye[0], dz = c.cz * CS + 8 - eye[2]
-      const d = Math.hypot(dx, dz)
-      if (d > maxD) continue
-      if (d > 24 && (dx * fwd[0] + dz * fwd[2]) / d < -0.35 - Math.abs(fwd[1]) * 0.6) continue
+      const x = c.cx * CS, z = c.cz * CS
+      c.dist = Math.hypot(x + CS / 2 - eye[0], z + CS / 2 - eye[2])
+      if (c.dist > maxD) continue
+      fullDetail.add(c.key)
+      // a little slack: grass sways past its block
+      if (!boxInView(planes, x - 0.5, -0.5, z - 0.5, x + CS + 0.5, H + 0.5, z + CS + 0.5)) { this.perf.count('skipped'); continue }
       visibleChunks.push(c)
     }
-    for (const c of visibleChunks) if (c.buf) { this.bindMesh(loc, c.buf); gl.drawArrays(gl.TRIANGLES, 0, c.count) }
+    visibleChunks.sort((a, b) => a.dist - b.dist)
+    // faces no light reaches are black: worth drawing nearby, or when you're down among them
+    const underground = eye[1] < this.world.heightAt(Math.floor(eye[0]), Math.floor(eye[2])) - 2
+    const runs = []
+    for (const c of visibleChunks) {
+      this.perf.count('chunks')
+      this.perf.count('triangles', (c.wbuf ? c.wcount : 0) / 3)
+      if (!c.buf) continue
+      this.bindPacked(loc, c.buf, c.cx * CS, 0, c.cz * CS, NEAR_SCALE)
+      let drawn = 0
+      for (const [first, count] of visibleRuns(c.parts, eye, underground || c.dist < DARK_RANGE, runs)) {
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4)
+        drawn += count
+        this.perf.count('calls')
+      }
+      this.perf.count('triangles', drawn / 3)
+      this.perf.count('culled', (c.count - drawn) / 3)
+    }
+    // the distant land, drawn after the chunks so what they hide costs little
+    // (not under water, where nothing that far shows)
+    const farView = this.lod && !underwater ? { eye, fwd, maxDist: fogFar } : null
+    if (farView) this.drawFar(loc, 'opaque', fullDetail, planes, farView)
 
     // particles from dug blocks
     if (this.particles.length) {
@@ -2225,7 +2558,9 @@ export class Game {
     for (const a of [loc.aPos, loc.aUV, loc.aShade, loc.aLight]) gl.enableVertexAttribArray(a)
     gl.uniform1f(loc.uAlpha, 0.74)
     gl.uniform1f(loc.uWave, 1)
-    for (const c of visibleChunks) if (c.wbuf) { this.bindMesh(loc, c.wbuf); gl.drawArrays(gl.TRIANGLES, 0, c.wcount) }
+    // water is see-through, so it goes furthest first
+    if (farView) this.drawFar(loc, 'water', fullDetail, planes, farView)
+    for (let i = visibleChunks.length - 1; i >= 0; i--) { const c = visibleChunks[i]; if (c.wbuf) { this.bindPacked(loc, c.wbuf, c.cx * CS, 0, c.cz * CS, NEAR_SCALE); gl.drawElements(gl.TRIANGLES, c.wcount, gl.UNSIGNED_INT, 0); this.perf.count('calls') } }
     gl.uniform1f(loc.uWave, 0)
     gl.depthMask(true)
 
@@ -2420,14 +2755,17 @@ export class Game {
     this.fpsFrames++
     if (this.fpsAcc > 500) { this.fps = Math.round((this.fpsFrames * 1000) / this.fpsAcc); this.fpsAcc = 0; this.fpsFrames = 0 }
     this.lastRender = now
+    const began = performance.now()
     try {
       const R = this.manageChunks()
       this.unstick()
+      if (this.playing) this.tickContainers(dt)
       if (this.playing && !this.paletteOpen) {
         this.time += dt
+        const simStart = performance.now()
         this.update(dt)
         const eye = this.eye()
-        this.creatures.update(dt, eye, (R + 1) * CS)
+        this.creatures.update(dt, eye, (Math.min(R, 8) + 1) * CS) // they stay close however far you can see
         const biome = this.world.biomeAt(Math.floor(eye[0]), Math.floor(eye[2]))
         this.storm = this.weather.update(dt, this.world, eye, biome)
         const sheltered = this.weather.columnTop(this.world, Math.floor(eye[0]), Math.floor(eye[2])) > eye[1]
@@ -2479,11 +2817,14 @@ export class Game {
           this.cricketWait = (this.cricketWait || 0) - dt
           if (this.cricketWait <= 0) { this.cricketWait = 0.5 + Math.random() * 1.8; this.sfx.play('cricket', 1, 0.4 + Math.random() * 0.6) }
         }
+        if (this.perf.on) this.perf.parts.game = performance.now() - simStart
       } else { this.sfx.setRain(0); this.sfx.tickBoss(dt, false) }
       this.swing = Math.max(0, this.swing - dt * 5)
       this.updateParticles(dt)
-      this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers)
-      this.render(R)
+      this.perf.time('map', () => this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers))
+      this.perf.time('draw', () => this.render(R))
+      this.perf.end(began)
+      this.drawPerf(R)
     } catch (err) {
       this.opts.log.error(err)
       cancelAnimationFrame(this.raf)
@@ -2493,7 +2834,39 @@ export class Game {
     }
   }
 
+  /** F3: the performance readout. */
+  togglePerf() {
+    this.perf.on = !this.perf.on
+    this.perf.reset()
+    this.perf.shown = 0
+    this.perfEl.hidden = !this.perf.on
+    this.perfEl.textContent = this.perf.on ? 'Measuring…' : ''
+  }
+
+  drawPerf(R) {
+    if (!this.perf.on || performance.now() - this.perf.shown < 500) return
+    this.perf.shown = performance.now()
+    let memory = 0
+    for (const c of this.world.chunks.values()) memory += ((c.buf ? c.count : 0) + (c.wbuf ? c.wcount : 0)) / 6 * 4 * PACKED
+    const far = this.lod?.usage()
+    this.perfEl.textContent = this.perf.report([
+      far ? `distant land to ${this.lod.far} chunks · ${far.tiles} tiles · ${Math.round(this.perf.stats()?.counts.farTriangles || 0).toLocaleString('en-US')} triangles drawn · ${(far.bytes / 1048576).toFixed(1)} MB` : 'distant land off',
+      `view distance ${R} · ${this.world.chunks.size} chunks loaded, ${this.waiting || 0} waiting for a mesh · ${(memory / 1048576).toFixed(1)} MB of shapes`,
+      `picture ${this.canvas.width}×${this.canvas.height} · ${this.graphicsName()}`,
+      'F3 closes this',
+    ])
+  }
+
+  /** Which graphics chip is drawing. A "software" one here would explain a low frame rate by itself. */
+  graphicsName() {
+    const gl = this.gl
+    if (!gl) return 'no graphics'
+    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  }
+
   dispose() {
+    this.inv.hide() // hand back the crafting grid and the cursor before saving
     this.save()
     this.disposed = true
     if (this.raf) cancelAnimationFrame(this.raf)
