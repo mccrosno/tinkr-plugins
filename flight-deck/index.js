@@ -7,7 +7,7 @@
 //   real token counts, context size, cache use, tool calls and an estimated cost. In a Codex
 //   chat codex.mjs reads Codex's session log instead, and opencode.mjs and grok.mjs do the
 //   same for theirs (no cost: only Claude's prices are known).
-//   A Tinkr without api.app.chat (before 1.2.0) can't say which chat is on screen, so there
+//   A Tinkr without api.app.chat (before 1.1.0) can't say which chat is on screen, so there
 //   the newest Claude session is followed.
 // - Subscription: the plan's limits from Tinkr (api.usage), and usage.mjs for the usage
 //   measured across every session on this machine. That scans a week of transcripts, so it

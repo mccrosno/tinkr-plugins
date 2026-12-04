@@ -4,7 +4,7 @@ A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that sh
 
 ## The agents
 
-Following the chat on screen needs Tinkr 1.2.0. An older Tinkr can't say which chat that is, so there the deck follows the most recently active Claude session.
+Following the chat on screen needs Tinkr 1.1.0. An older Tinkr can't say which chat that is, so there the deck follows the most recently active Claude session.
 
 | | Claude | Codex | OpenCode | Grok | Gemini |
 |---|---|---|---|---|---|
