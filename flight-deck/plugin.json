@@ -1,8 +1,8 @@
 {
   "name": "flight-deck",
   "displayName": "Flight Deck",
-  "version": "0.4.0",
-  "description": "Session telemetry for Claude: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity, turn receipts and subscription usage (plan limits and usage across sessions). Reads Claude Code's session transcripts (read only) through Node.js.",
+  "version": "0.5.0",
+  "description": "Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity, turn receipts and subscription usage (plan limits and usage across sessions). Reads those agents' session logs (read only) through Node.js. Following the chat on screen needs Tinkr 1.2.0.",
   "main": "index.js",
   "minTinkr": "0.5.0",
   "permissions": ["ui", "run:node", "usage"],
@@ -34,7 +34,7 @@
 
     { "key": "refresh", "label": "Refresh session data every (seconds)", "description": "Also refreshes after every reply, and every 5 seconds while a subagent is running.", "type": "number", "default": 20, "min": 5, "max": 600 },
     { "key": "planRefresh", "label": "Refresh subscription usage every (seconds)", "description": "Asks Tinkr for your plan limits (it reuses a reading up to a minute old) and reads every Claude Code transcript on this machine from the past week, which takes about a second. Also refreshes when you open the deck and after a reply, at most once a minute.", "type": "number", "default": 120, "min": 30, "max": 3600 },
-    { "key": "session", "label": "Pin to a session id", "description": "Leave empty to follow the most recently active session. Pin one if you also run Claude Code in a terminal. The id is in the tooltip of the project chip.", "type": "text", "default": "", "placeholder": "Most recent session" },
+    { "key": "session", "label": "Pin to a session id", "description": "Claude chats only. Leave empty to follow the chat on screen (before Tinkr 1.2.0: the most recently active session). The id is in the tooltip of the project chip.", "type": "text", "default": "", "placeholder": "The chat on screen" },
     { "key": "contextWindow", "label": "Context window (tokens)", "description": "0 uses the model's window. Set it lower to measure against your own budget.", "type": "number", "default": 0, "min": 0, "max": 2000000, "step": 1000 },
     { "key": "contextWarn", "label": "Context warning at (%)", "type": "number", "default": 60, "min": 1, "max": 100 },
     { "key": "contextDanger", "label": "Context danger at (%)", "description": "Also puts a dot on the panel's icon.", "type": "number", "default": 85, "min": 1, "max": 100 },
