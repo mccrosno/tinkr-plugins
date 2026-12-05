@@ -200,9 +200,33 @@ if (existsSync(subDir)) {
 }
 subagents.sort((a, b) => a.start - b.start)
 
+// The user's auto-compact windows (Claude Code's modelSettings.<model>.autoCompactWindow,
+// or a top-level autoCompactWindow), from user, then project, then local settings.
+function compactSettings(cwd) {
+  const files = [join(homedir(), '.claude', 'settings.json')]
+  if (cwd) files.push(join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json'))
+  const out = { window: null, models: {}, enabled: true }
+  for (const file of files) {
+    let j
+    try {
+      j = JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      continue
+    }
+    if (Number(j.autoCompactWindow) > 0) out.window = Number(j.autoCompactWindow)
+    if (j.autoCompactEnabled === false) out.enabled = false
+    else if (j.autoCompactEnabled === true) out.enabled = true
+    for (const [model, m] of Object.entries(j.modelSettings ?? {})) {
+      if (Number(m?.autoCompactWindow) > 0) out.models[model] = Number(m.autoCompactWindow)
+    }
+  }
+  return out
+}
+
 process.stdout.write(
   JSON.stringify({
     ok: true,
+    compact: compactSettings(main.cwd),
     sessionId: session.id,
     project: session.project,
     cwd: main.cwd,

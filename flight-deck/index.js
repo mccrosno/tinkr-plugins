@@ -1037,7 +1037,7 @@ export function activate(api) {
       // KPIs
       kContext.value.textContent = fmtPct(data.contextPct)
       const lastCompact = data.compactions.at(-1)
-      kContext.sub.textContent = `${fmtTok(data.context)} / ${fmtTok(data.window)}` + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
+      kContext.sub.textContent = `${fmtTok(data.context)} / ${fmtTok(data.window)}${data.windowSource === 'compact' ? ' (auto-compact)' : ''}` + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
       meter.dataset.level = levelOf(data.contextPct)
       meter.firstChild.style.width = `${Math.min(100, data.contextPct * 100)}%`
       meter.setAttribute('aria-valuenow', String(Math.round(data.contextPct * 100)))
@@ -1292,7 +1292,7 @@ export function activate(api) {
           ctxPct.textContent = fmtPct(data.contextPct)
           ctxPct.dataset.level = levelOf(data.contextPct)
           ctxTok.textContent = fmtTok(data.context)
-          ctxItem.title = `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens`
+          ctxItem.title = `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens${data.windowSource === 'compact' ? ' (your auto-compact window)' : ''}`
           cost.textContent = fmtCost(data.totals.allCost)
           out.textContent = fmtTok(data.totals.output + data.totals.subOutput)
           tools.textContent = String(data.toolCalls)
