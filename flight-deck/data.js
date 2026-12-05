@@ -19,6 +19,13 @@ const PRICES = [
 ]
 const FALLBACK = PRICES[2]
 
+/** The auto-compact window that applies to a model: its own entry, else the global one. */
+export function compactWindowOf(compact, model) {
+  if (!compact || compact.enabled === false || !model) return 0
+  const base = model.replace(/\[.*\]$/, '').replace(/-\d{8}$/, '')
+  return compact.models?.[model] || compact.models?.[base] || compact.window || 0
+}
+
 export function priceOf(model) {
   return PRICES.find(([re]) => re.test(model)) ?? FALLBACK
 }
@@ -61,7 +68,10 @@ export function summarize(raw, opts = {}) {
   const sum = (list, f) => list.reduce((a, r) => a + f(r), 0)
   const last = main.at(-1) ?? null
   const model = last?.model ?? ''
-  const window = windowOverride > 0 ? windowOverride : priceOf(model)[4]
+  // The panel's own setting first, then the auto-compact window from Claude Code's
+  // settings (compaction happens there, so that is the real budget), then the model's.
+  const compactWindow = compactWindowOf(raw.compact, model)
+  const window = windowOverride > 0 ? windowOverride : compactWindow || priceOf(model)[4]
   const context = last ? contextOf(last) : 0
 
   const totals = {
@@ -126,6 +136,7 @@ export function summarize(raw, opts = {}) {
     modelName: prettyModel(model),
     fast: !!last?.fast,
     window,
+    windowSource: windowOverride > 0 ? 'panel' : compactWindow ? 'compact' : 'model',
     context,
     contextPct: window ? context / window : 0,
     prompts: raw.prompts,
