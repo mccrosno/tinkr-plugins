@@ -70,8 +70,12 @@ export function summarize(raw, opts = {}) {
   const model = last?.model ?? ''
   // The panel's own setting first, then the auto-compact window from Claude Code's
   // settings (compaction happens there, so that is the real budget), then the model's.
-  const compactWindow = compactWindowOf(raw.compact, model)
-  const window = windowOverride > 0 ? windowOverride : compactWindow || priceOf(model)[4]
+  // A value at or above the model's window changes nothing (a top-level one can be set
+  // with a bigger model in mind), so it only counts when it is smaller.
+  const modelWindow = priceOf(model)[4]
+  const configured = compactWindowOf(raw.compact, model)
+  const compactWindow = configured < modelWindow ? configured : 0
+  const window = windowOverride > 0 ? windowOverride : compactWindow || modelWindow
   const context = last ? contextOf(last) : 0
 
   const totals = {

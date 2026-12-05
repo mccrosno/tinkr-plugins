@@ -48,7 +48,7 @@ Everything is under Settings > Plugin settings. The main ones:
 | Chart colors | Follow the theme, or use a colorblind-safe palette. Individual colors can be overridden with any CSS color. |
 | Refresh every (seconds) | How often session data is re-read (default 20). It also refreshes after every reply, and every 5 seconds while a subagent runs. |
 | Pin to a session id | Follow one specific session instead of the most recently active one. Useful if you also run Claude Code in a terminal. |
-| Context window (tokens) | `0` uses your auto-compact window from Claude Code's settings (`modelSettings.<model>.autoCompactWindow`, or a top-level `autoCompactWindow`) if you set one, else the model's window. Set it to measure against your own budget. |
+| Context window (tokens) | `0` uses your auto-compact window from Claude Code's settings (`modelSettings.<model>.autoCompactWindow`, or a top-level `autoCompactWindow`) if you set one below the model's window, else the model's window. Set it to measure against your own budget. |
 | Context warning / danger (%) | Thresholds for the meter. Danger also puts a dot on the panel icon. |
 | Agents: quiet after (seconds) | How long an unfinished agent can go without writing before it is shown as quiet. |
 | Count subagents' tool calls | Include subagent tool calls in the Tool calls card. |
