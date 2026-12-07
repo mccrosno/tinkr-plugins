@@ -1174,7 +1174,7 @@ export function activate(api) {
       // Not every log (or model list) says how big the window is: then only the size shows.
       kContext.value.textContent = data.window ? fmtPct(data.contextPct) : fmtTok(data.context)
       const lastCompact = data.compactions.at(-1)
-      kContext.sub.textContent = (data.window ? `${fmtTok(data.context)} / ${fmtTok(data.window)}` : 'window size unknown') + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
+      kContext.sub.textContent = (data.window ? `${fmtTok(data.context)} / ${fmtTok(data.window)}${data.windowSource === 'compact' ? ' (auto-compact)' : ''}` : 'window size unknown') + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
       meter.dataset.level = levelOf(data.contextPct)
       meter.firstChild.style.width = `${Math.min(100, data.contextPct * 100)}%`
       meter.setAttribute('aria-valuenow', String(Math.round(data.contextPct * 100)))
@@ -1429,7 +1429,7 @@ export function activate(api) {
           ctxPct.textContent = data.window ? fmtPct(data.contextPct) : '—'
           ctxPct.dataset.level = levelOf(data.contextPct)
           ctxTok.textContent = fmtTok(data.context)
-          ctxItem.title = data.window ? `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens` : `Context: ${fmtTok(data.context)} tokens (window size unknown)`
+          ctxItem.title = data.window ? `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens${data.windowSource === 'compact' ? ' (your auto-compact window)' : ''}` : `Context: ${fmtTok(data.context)} tokens (window size unknown)`
           cost.textContent = fmtCost(data.totals.allCost)
           out.textContent = fmtTok(data.totals.output + data.totals.subOutput)
           tools.textContent = String(data.toolCalls)
