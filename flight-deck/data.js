@@ -72,8 +72,8 @@ export function summarize(raw, opts = {}) {
   // no cost rather than a made-up one.
   const priced = !raw.agent || raw.agent === 'claude'
   const modelWindow = priced ? priceOf(model)[4] : raw.contextWindow || 0
-  // The panel's own setting first, then the auto-compact window from Claude Code's
-  // settings (compaction happens there, so that is the real budget), then the model's.
+  // The panel's own setting first, then the auto-compact window from Tinkr's or Claude
+  // Code's settings (compaction happens there, so that is the real budget), then the model's.
   // A value at or above the model's window changes nothing (a top-level one can be set
   // with a bigger model in mind), so it only counts when it is smaller.
   const configured = priced ? compactWindowOf(raw.compact, model) : 0
