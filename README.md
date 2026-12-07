@@ -8,7 +8,6 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 |---|---|
 | [aurora-fjord](aurora-fjord/) | A theme: northern lights over snowy peaks and a still lake, with a log cabin, chimney smoke and panels of dark ice. |
 | [chat-gallery](chat-gallery/) | A panel with every picture and HTML preview Claude showed in the chat and every picture you sent. Click one to see it full size. |
-| [chimes](chimes/) | A different sound for a finished reply, an error, and Claude needing your answer. |
 | [clawd](clawd/) | A little pet that lives on the message box, dresses for what Claude is doing, and climbs, parachutes and gets flung around the window. |
 | [flight-deck](flight-deck/) | Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts and subscription usage. Needs Node.js. |
 | [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: three levels, original monsters, an Esc menu, an automap and metal music, with all art and sound generated in code (effects made with ZzFX). Version 3, with a new WebGL2 engine and four new levels (Act 1), is in progress in its own panel, and version 0.3 (four levels ending in a boss fight, five weapons and five enemies) has a panel too. Its tests are in [infernal-dev](infernal-dev/). |
@@ -34,7 +33,6 @@ Each plugin folder follows Tinkr's convention: a `plugin.json` manifest (name, v
 tinkr-plugins/
   aurora-fjord/
   chat-gallery/
-  chimes/
   clawd/
   flight-deck/
   infernal/
