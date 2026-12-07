@@ -68,15 +68,19 @@ export function summarize(raw, opts = {}) {
   const sum = (list, f) => list.reduce((a, r) => a + f(r), 0)
   const last = main.at(-1) ?? null
   const model = last?.model ?? ''
-  // The panel's own setting first, then the auto-compact window from Claude Code's
-  // settings (compaction happens there, so that is the real budget), then the model's.
+  // Prices and window sizes here are Claude's. Another agent's log says its window, and has
+  // no cost rather than a made-up one.
+  const priced = !raw.agent || raw.agent === 'claude'
+  const modelWindow = priced ? priceOf(model)[4] : raw.contextWindow || 0
+  // The panel's own setting first, then the auto-compact window from Tinkr's or Claude
+  // Code's settings (compaction happens there, so that is the real budget), then the model's.
   // A value at or above the model's window changes nothing (a top-level one can be set
   // with a bigger model in mind), so it only counts when it is smaller.
-  const modelWindow = priceOf(model)[4]
-  const configured = compactWindowOf(raw.compact, model)
+  const configured = priced ? compactWindowOf(raw.compact, model) : 0
   const compactWindow = configured < modelWindow ? configured : 0
   const window = windowOverride > 0 ? windowOverride : compactWindow || modelWindow
-  const context = last ? contextOf(last) : 0
+  // A log that records usage per turn says how full the context is itself.
+  const context = raw.perTurn ? (raw.context ?? 0) : last ? contextOf(last) : 0
 
   const totals = {
     requests: main.length,
@@ -85,14 +89,14 @@ export function summarize(raw, opts = {}) {
     read: sum(main, (r) => r.r),
     output: sum(main, (r) => r.out),
     thinking: sum(main, (r) => r.think),
-    cost: sum(main, costOf),
-    subCost: sum(sub, costOf),
+    cost: priced ? sum(main, costOf) : null,
+    subCost: priced ? sum(sub, costOf) : null,
     subOutput: sum(sub, (r) => r.out),
     subRequests: sub.length,
   }
   const allInput = totals.input + totals.write + totals.read
   totals.cacheHit = allInput ? totals.read / allInput : 0
-  totals.allCost = totals.cost + totals.subCost
+  totals.allCost = priced ? totals.cost + totals.subCost : null
 
   const toolMap = {}
   const addTools = (map) => {
@@ -132,6 +136,9 @@ export function summarize(raw, opts = {}) {
   })
 
   return {
+    agent: raw.agent ?? 'claude',
+    perTurn: !!raw.perTurn,
+    logTurns: raw.turns ?? [],
     sessionId: raw.sessionId,
     project: prettyProject(raw.cwd, raw.project),
     branch: raw.branch,
@@ -165,9 +172,9 @@ export function summarizeUsage(raw) {
   const now = Date.now()
   const plan = raw.plan
   const limits = (plan?.limits ?? []).map((l) => {
-    const span = l.group === 'session' || l.kind === 'session' ? 5 * 3_600_000 : 7 * 24 * 3_600_000
+    const span = l.minutes ? l.minutes * 60_000 : l.group === 'session' || l.kind === 'session' ? 5 * 3_600_000 : 7 * 24 * 3_600_000
     const label =
-      l.kind === 'session' ? 'Session (5 h)' : l.model || l.surface ? `Weekly · ${l.model || l.surface}` : 'Weekly'
+      l.name || (l.kind === 'session' ? 'Session (5 h)' : l.model || l.surface ? `Weekly · ${l.model || l.surface}` : 'Weekly')
     const expired = !!l.resetsAt && l.resetsAt <= now
     const through = (t) => (l.resetsAt ? Math.min(1, Math.max(0, 1 - (l.resetsAt - t) / span)) : null)
     // Usage at the reading, spread over the part of the window that had gone by then.
@@ -208,13 +215,15 @@ export function summarizeUsage(raw) {
     fromTurn: !!plan?.fromTurn,
     // Signed in with an API key or a cloud provider: no plan limits exist.
     noLimits: plan?.limitsAvailable === false,
+    unavailable: plan?.unavailable ?? null,
     limits,
     session,
     weekly,
     // The fullest limit that's still current: what the tile and the strip lead with.
     top: current.reduce((a, l) => (!a || l.pct > a.pct ? l : a), null),
     extra: plan?.extra ?? null,
-    windows: { session: windowOf(raw.windows.session), day: windowOf(raw.windows.day), week: windowOf(raw.windows.week) },
+    // Measured from this machine's transcripts, which only Claude's reader does.
+    windows: raw.windows ? { session: windowOf(raw.windows.session), day: windowOf(raw.windows.day), week: windowOf(raw.windows.week) } : null,
   }
 }
 

@@ -202,6 +202,7 @@ subagents.sort((a, b) => a.start - b.start)
 
 // The user's auto-compact windows (Claude Code's modelSettings.<model>.autoCompactWindow,
 // or a top-level autoCompactWindow), from user, then project, then local settings.
+// Tinkr's own "Autocompact size" beats them all: Tinkr passes it to every chat it runs.
 function compactSettings(cwd) {
   const files = [join(homedir(), '.claude', 'settings.json')]
   if (cwd) files.push(join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json'))
@@ -219,6 +220,13 @@ function compactSettings(cwd) {
     for (const [model, m] of Object.entries(j.modelSettings ?? {})) {
       if (Number(m?.autoCompactWindow) > 0) out.models[model] = Number(m.autoCompactWindow)
     }
+  }
+  try {
+    const tinkr = JSON.parse(readFileSync(join(homedir(), '.config', 'tinkr', 'settings.json'), 'utf8'))
+    const size = Number(tinkr.app?.['chat.autoCompactWindow'])
+    if (size > 0) Object.assign(out, { window: size, models: {} })
+  } catch {
+    // Not run from Tinkr, or its settings can't be read.
   }
   return out
 }

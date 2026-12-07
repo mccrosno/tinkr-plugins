@@ -1,10 +1,14 @@
-// Flight Deck: a data-focused cockpit for the current Claude session.
+// Flight Deck: a data-focused cockpit for the session of the chat on screen (any agent but Gemini).
 //
 // Two data sources:
 // - Live: Tinkr's activity events (thinking, replying, tool, waiting), for the status light,
 //   the activity timeline and turn timing.
 // - Measured: Claude Code's own session transcript, read by telemetry.mjs through Node, for
-//   real token counts, context size, cache use, tool calls and an estimated cost.
+//   real token counts, context size, cache use, tool calls and an estimated cost. In a Codex
+//   chat codex.mjs reads Codex's session log instead, and opencode.mjs and grok.mjs do the
+//   same for theirs (no cost: only Claude's prices are known).
+//   A Tinkr without api.app.chat (before 1.1.0) can't say which chat is on screen, so there
+//   the newest Claude session is followed.
 // - Subscription: the plan's limits from Tinkr (api.usage), and usage.mjs for the usage
 //   measured across every session on this machine. That scans a week of transcripts, so it
 //   runs on its own, slower schedule.
@@ -75,7 +79,16 @@ export function activate(api) {
     const n = Number(S(key))
     return Number.isFinite(n) && n > 0 ? n : fallback
   }
-  const showCost = () => S('showCost') !== false
+  /** The chat on screen. An older Tinkr can't say: it's taken to be Claude's, session unknown. */
+  const LEGACY = { id: 'legacy', agent: 'claude', sessionId: undefined }
+  const knowsChats = typeof api.app.chat === 'function'
+  const chatNow = () => (knowsChats ? api.app.chat() : LEGACY)
+  let chat = chatNow()
+  // Who has a session log reader of its own. Claude's is telemetry.mjs; Gemini has none.
+  const READERS = { codex: 'codex.mjs', opencode: 'opencode.mjs', grok: 'grok.mjs' }
+  const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', grok: 'Grok', opencode: 'OpenCode' }
+  const agentName = (id = chat.agent) => AGENT_NAMES[id] ?? id
+  const showCost = () => S('showCost') !== false && chat.agent === 'claude'
 
   /** ok / warn / danger for a context fraction, using the user's thresholds. */
   function levelOf(p) {
@@ -144,36 +157,108 @@ export function activate(api) {
 
   const views = new Set() // things that re-render: { render(), tick() }
 
+  // Everything above belongs to one chat. The others' is kept here while they're off screen.
+  const kept = new Map()
+  function closeSegment(list, spent, now) {
+    const cur = list.at(-1)
+    if (!cur || cur.end) return
+    cur.end = now
+    spent[cur.kind] = (spent[cur.kind] ?? 0) + (now - cur.start)
+  }
+  const blankState = () => ({ data: null, error: '', loadedAt: 0, segments: [], timeIn: Object.fromEntries(KINDS.map((k) => [k, 0])), turns: [], turn: null })
+
+  /** Move to the chat now on screen, putting this one's numbers aside. True if anything changed. */
+  function syncChat() {
+    const next = chatNow()
+    if (next.id === chat.id && next.agent === chat.agent && next.sessionId === chat.sessionId) return false
+    const now = Date.now()
+    if (next.id === chat.id) {
+      // The same chat: a new one got its session, or its agent was picked.
+      if (next.agent !== chat.agent || chat.sessionId) {
+        data = null
+        error = ''
+        loadedAt = 0
+      }
+      chat = next
+    } else {
+      closeSegment(segments, timeIn, now)
+      kept.set(chat.id, { data, error, loadedAt, segments: [...segments], timeIn: { ...timeIn }, turns: [...turns], turn, sessionId: chat.sessionId })
+      const s = kept.get(next.id) ?? blankState()
+      kept.delete(next.id)
+      chat = next
+      const same = s.sessionId === undefined || s.sessionId === next.sessionId
+      data = same ? s.data : null
+      error = same ? s.error : ''
+      loadedAt = same ? s.loadedAt : 0
+      segments.splice(0, segments.length, ...s.segments)
+      Object.assign(timeIn, s.timeIn)
+      turns.splice(0, turns.length, ...s.turns)
+      turn = s.turn
+      activity = api.app.activity()
+      segments.push({ kind: activity.kind, tool: activity.tool, start: now, end: null })
+      if (activity.kind !== 'idle' && !turn) {
+        turn = { start: now, end: null, firstReply: null, outcome: 'running', tools: 0, base: snapshotBase(), out: null, cost: null }
+        turns.unshift(turn)
+      }
+    }
+    renderAll()
+    refresh()
+    if (S('showPlan') !== false) usageIfStale()
+    return true
+  }
+
   // ---------------------------------------------------------------- telemetry
+  /** The reader's arguments for a chat, or null if there is nothing of it to read. */
+  function readerArgs(of) {
+    if (READERS[of.agent]) return of.sessionId ? [scriptPath(READERS[of.agent]), of.sessionId] : null
+    if (of.agent !== 'claude') return null
+    const pinned = String(S('session') ?? '').trim()
+    if (pinned && !/^[\w-]+$/.test(pinned)) throw new Error(`"${pinned}" isn't a session id (letters, digits and dashes)`)
+    const session = pinned || of.sessionId
+    // A new chat has no session. Only a Tinkr that can't say falls back to the newest one.
+    if (!session && of.sessionId === null) return null
+    return [scriptPath('telemetry.mjs'), ...(session ? [session] : [])]
+  }
+
   async function refresh() {
     if (loading) return void (again = true)
     loading = true
+    // The chat this read is for: the user may switch before it comes back.
+    const of = chat
+    let next = null
+    let failed = ''
     try {
-      const args = [scriptPath('telemetry.mjs')]
-      const pinned = String(S('session') ?? '').trim()
-      if (pinned) {
-        if (!/^[\w-]+$/.test(pinned)) throw new Error(`"${pinned}" isn't a session id (letters, digits and dashes)`)
-        args.push(pinned)
+      const args = readerArgs(of)
+      if (args) {
+        const r = await api.programs.run('node', args, { timeoutMs: 20000 })
+        if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
+        const raw = JSON.parse(r.stdout)
+        if (!raw.ok) throw new Error(raw.reason)
+        next = summarize(raw, {
+          window: Number(S('contextWindow')) || 0,
+          subTools: !!S('subagentTools'),
+          staleMs: num('agentStaleSeconds', 90) * 1000,
+        })
       }
-      const r = await api.programs.run('node', args, { timeoutMs: 20000 })
-      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
-      const raw = JSON.parse(r.stdout)
-      if (!raw.ok) throw new Error(raw.reason)
-      data = summarize(raw, {
-        window: Number(S('contextWindow')) || 0,
-        subTools: !!S('subagentTools'),
-        staleMs: num('agentStaleSeconds', 90) * 1000,
-      })
-      error = ''
-      loadedAt = Date.now()
-      fillTurnDeltas()
     } catch (e) {
       const msg = String(e?.message || e)
-      error = /not found|ENOENT|cannot find|program/i.test(msg)
-        ? `Couldn't run Node.js (${msg}). Flight Deck needs Node on the PATH to read Claude Code's session data.`
+      failed = /ENOENT|cannot find|program/i.test(msg)
+        ? `Couldn't run Node.js (${msg}). Flight Deck needs Node on the PATH to read session data.`
         : `Couldn't read session data: ${msg}`
-      api.log.warn(error)
+      api.log.warn(failed)
     } finally {
+      // A result goes to the chat it was read for, on screen or not.
+      const here = of.id === chat.id
+      if (here && of.agent === chat.agent && of.sessionId === chat.sessionId) {
+        if (!failed) {
+          data = next
+          loadedAt = Date.now()
+          fillTurnDeltas()
+        }
+        error = failed
+      } else if (!here && kept.get(of.id)?.sessionId === of.sessionId) {
+        Object.assign(kept.get(of.id), failed ? { error: failed } : { data: next, error: '', loadedAt: Date.now() })
+      }
       loading = false
       renderAll()
       if (again) {
@@ -183,15 +268,22 @@ export function activate(api) {
     }
   }
 
+  /** Why there are no session numbers, when that isn't an error. */
+  function noDataNote() {
+    if (chat.agent !== 'claude' && !READERS[chat.agent]) return `Flight Deck can't read ${agentName()} sessions. Plan limits and activity still show.`
+    if (chat.sessionId === null) return 'This chat has no session yet. Its numbers appear after your first message.'
+    return ''
+  }
+
   // ---------------------------------------------------------------- subscription usage
-  // { plan, windows }: plan from Tinkr's api.usage, windows from usage.mjs. summarizeUsage()
-  // runs at draw time, as limits expire with the clock.
-  let usageRaw = null
-  let usageError = ''
-  let usageLoadedAt = 0
-  let usageLoading = false
-  let plan = null // the last plan reading that worked, kept when a later one fails
-  let loggedReport = false
+  // Per agent, so a read that finishes after a switch stays with the agent it was for.
+  // raw is { plan, windows }: plan from Tinkr's api.usage, windows from usage.mjs (Claude
+  // only). summarizeUsage() runs at draw time, as limits expire with the clock.
+  const usages = new Map()
+  const U = (agent = chat.agent) => {
+    if (!usages.has(agent)) usages.set(agent, { raw: null, error: '', loadedAt: 0, loading: false, plan: null, logged: false })
+    return usages.get(agent)
+  }
 
   /** Tinkr's UsageReport -> the limits, credits and reading time the card draws. */
   function toPlan(report) {
@@ -200,12 +292,17 @@ export function activate(api) {
       if (typeof w.used !== 'number') continue
       const label = String(w.label || '')
       // Tinkr's labels: "Current session (5 hours)", "Current week", "Current week (Opus)"...
-      const session = /session/i.test(label)
+      const minutes = typeof w.windowMinutes === 'number' ? w.windowMinutes : null
+      const session = minutes !== null ? minutes <= 1440 : /session/i.test(label)
       const scope = !session && /\(([^)]+)\)\s*$/.exec(label)?.[1]
+      // Claude's and Codex's windows get the deck's own names; the others keep theirs.
+      const name = report.agent && report.agent !== 'claude' && report.agent !== 'codex' ? label : null
       limits.push({
         kind: session ? 'session' : scope ? 'weekly_scoped' : 'weekly_all',
         group: session ? 'session' : 'weekly',
         model: scope || null,
+        name,
+        minutes,
         pct: w.used,
         resetsAt: w.resetsAt ? Date.parse(w.resetsAt) || null : null,
         severity: null,
@@ -218,55 +315,63 @@ export function activate(api) {
       fromTurn: !!report.asOf,
       name: report.plan || null,
       limitsAvailable: report.limitsAvailable !== false,
+      unavailable: report.unavailable || null,
       limits,
       // Claude Code reports credits in minor units (cents), as its own /usage cache does.
       extra: x ? { enabled: true, used: x.used != null ? x.used / 100 : null, limit: x.limit != null ? x.limit / 100 : null, currency: x.currency || 'USD', reached: false } : null,
     }
   }
 
-  async function refreshUsage(maxAgeMs = 60_000) {
-    if (usageLoading) return
-    usageLoading = true
+  async function refreshUsage(maxAgeMs = 60_000, agent = chat.agent) {
+    const state = U(agent)
+    if (state.loading) return
+    state.loading = true
     const errors = []
     try {
-      // The plan's limits, from Tinkr. Reading them starts a Claude Code process, so Tinkr
+      // The plan's limits, from Tinkr. Reading them starts the agent's program, so Tinkr
       // hands back a report up to maxAgeMs old.
       try {
-        const report = await api.usage.get({ maxAgeMs })
-        if (!loggedReport) {
-          loggedReport = true
+        const report = await api.usage.get(knowsChats ? { maxAgeMs, agent } : { maxAgeMs })
+        if (!state.logged) {
+          state.logged = true
           api.log.info(
-            `usage: plan ${report.plan ?? 'none'}, limits ${report.limitsAvailable ? 'available' : 'not available'}, ` +
+            `usage (${agent}): plan ${report.plan ?? 'none'}, limits ${report.limitsAvailable ? 'available' : 'not available'}, ` +
               `${report.windows?.length ?? 0} windows${report.asOf ? ` from the chat turn at ${report.asOf}` : ''}, ` +
               `extra ${report.extra ? `${report.extra.used} of ${report.extra.limit}` : 'off'}`,
           )
         }
-        plan = toPlan(report)
+        state.plan = toPlan(report)
       } catch (e) {
         errors.push(`plan limits: ${String(e?.message || e)}`)
       }
-      // Usage measured from the transcripts, with the windows lined up on the plan's resets.
-      const session = plan?.limits.find((l) => l.kind === 'session')
-      const weekly = plan?.limits.find((l) => l.kind === 'weekly_all')
-      const args = [scriptPath('usage.mjs'), String(session?.resetsAt ?? 0), String(weekly?.resetsAt ?? 0)]
-      const r = await api.programs.run('node', args, { timeoutMs: 30000 })
-      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
-      const raw = JSON.parse(r.stdout)
-      if (!raw.ok) throw new Error(raw.reason || 'no data')
-      usageRaw = { plan, windows: raw.windows }
-      usageLoadedAt = Date.now()
+      let windows = null
+      if (agent === 'claude') {
+        // Usage measured from the transcripts, with the windows lined up on the plan's resets.
+        const session = state.plan?.limits.find((l) => l.kind === 'session')
+        const weekly = state.plan?.limits.find((l) => l.kind === 'weekly_all')
+        const args = [scriptPath('usage.mjs'), String(session?.resetsAt ?? 0), String(weekly?.resetsAt ?? 0)]
+        const r = await api.programs.run('node', args, { timeoutMs: 30000 })
+        if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
+        const raw = JSON.parse(r.stdout)
+        if (!raw.ok) throw new Error(raw.reason || 'no data')
+        windows = raw.windows
+      }
+      if (state.plan || windows) {
+        state.raw = { plan: state.plan, windows }
+        state.loadedAt = Date.now()
+      }
     } catch (e) {
       errors.push(`measured usage: ${String(e?.message || e)}`)
     } finally {
-      usageError = errors.length ? `Couldn't read ${errors.join('; ')}` : ''
-      if (usageError) api.log.warn(usageError)
-      usageLoading = false
+      state.error = errors.length ? `Couldn't read ${errors.join('; ')}` : ''
+      if (state.error) api.log.warn(state.error)
+      state.loading = false
       renderAll()
     }
   }
-  const usage = () => (usageRaw ? summarizeUsage(usageRaw) : null)
+  const usage = () => (U().raw ? summarizeUsage(U().raw) : null)
   /** Refresh usage if the last read is older than a minute (on opening the deck, after a turn). */
-  const usageIfStale = () => Date.now() - usageLoadedAt > 60_000 && refreshUsage()
+  const usageIfStale = () => Date.now() - U().loadedAt > 60_000 && refreshUsage()
 
   /** Token and cost change for turns that finished since they started. */
   function fillTurnDeltas() {
@@ -277,7 +382,7 @@ export function activate(api) {
         if (!t.end) t.base = snapshotBase()
       } else if (t.end && t.out == null) {
         t.out = data.totals.output + data.totals.subOutput - t.base.out
-        t.cost = data.totals.allCost - t.base.cost
+        t.cost = data.totals.allCost == null || t.base.cost == null ? null : data.totals.allCost - t.base.cost
         t.calls = data.toolCalls - t.base.calls
         t.requests = data.main.length - t.base.n
       }
@@ -290,6 +395,7 @@ export function activate(api) {
   }
 
   api.app.onDidChangeActivity((a) => {
+    syncChat() // a switch can be told here first
     const now = Date.now()
     const cur = segments.at(-1)
     cur.end = now
@@ -309,18 +415,26 @@ export function activate(api) {
     renderAll()
   })
 
-  api.app.onDidFinishTurn(({ outcome }) => {
-    if (turn) {
-      turn.end = Date.now()
-      turn.outcome = outcome
-      turn = null
+  api.app.onDidFinishTurn(({ outcome, chatId, agent }) => {
+    syncChat()
+    // The receipt goes to the chat whose turn it was, which may be out of sight.
+    const state = chatId && chatId !== chat.id ? kept.get(chatId) : null
+    const ended = state ? state.turn : !chatId || chatId === chat.id ? turn : null
+    if (ended) {
+      ended.end = Date.now()
+      ended.outcome = outcome
+      if (state) state.turn = null
+      else turn = null
     }
-    // Give Claude Code a moment to finish writing the transcript.
-    later(refresh, 700)
-    // A turn brings Tinkr new limits: ask for a fresh report (the shortest age Tinkr allows).
-    later(() => Date.now() - usageLoadedAt > 30_000 && refreshUsage(15_000), 1500)
+    // Give the agent a moment to finish writing its log.
+    if (!state) later(refresh, 700)
+    // A turn brings new limits: ask for a fresh report (the shortest age Tinkr allows).
+    const whose = agent ?? chat.agent
+    later(() => Date.now() - U(whose).loadedAt > 30_000 && refreshUsage(15_000, whose), 1500)
     renderAll()
   })
+
+  if (knowsChats) api.app.onDidChangeChat(() => syncChat())
 
   if (activity.kind !== 'idle') {
     turn = { start: born, end: null, firstReply: null, outcome: 'running', tools: 0, base: null, out: null, cost: null }
@@ -437,6 +551,7 @@ export function activate(api) {
     )
     head.append(status, chips, h('div', 'fd-actions', null, [updated, refreshBtn, settingsBtn]))
     const errorBox = h('div', 'fd-error')
+    const noteBox = h('div', 'fd-note')
 
     // KPI tiles
     const kpis = h('div', 'fd-kpis')
@@ -483,7 +598,7 @@ export function activate(api) {
     const cTurns = card('Recent turns', 'showTurns')
     const allCards = [cContext, cPlan, cMix, cTools, cAgents, cAct, cTurns]
 
-    scroll.append(head, errorBox, kpis, cards)
+    scroll.append(head, errorBox, noteBox, kpis, cards)
 
     // Redraw the chart when its box changes size.
     let chartSize = { w: 0, h: 0 }
@@ -535,10 +650,10 @@ export function activate(api) {
       chartBox.replaceChildren()
       if (!cContext.shown()) return
       const MAX_POINTS = maxPoints()
-      const reqs = data?.main ?? []
+      const reqs = data?.perTurn ? [] : (data?.main ?? [])
       const { w, h: ht } = chartSize
       if (!reqs.length || w < 40 || ht < 30) {
-        if (data) chartBox.append(h('div', 'fd-empty', 'No requests yet.'))
+        if (data) chartBox.append(h('div', 'fd-empty', data.perTurn ? `${agentName(data.agent)} records usage per turn, not per request, so there's no chart.` : 'No requests yet.'))
         chartPoints = []
         return
       }
@@ -612,7 +727,7 @@ export function activate(api) {
         showTip(
           e,
           [
-            ['Context', `${fmtTok(contextOf(q))} (${fmtPct(contextOf(q) / data.window)})`],
+            ['Context', data.window ? `${fmtTok(contextOf(q))} (${fmtPct(contextOf(q) / data.window)})` : fmtTok(contextOf(q))],
             ['Cache read', fmtTok(q.r)],
             ['Cache write', fmtTok(q.w5 + q.w1)],
             ['Uncached in', fmtTok(q.in)],
@@ -678,7 +793,7 @@ export function activate(api) {
       const all = data.agents
       const running = all.filter((a) => a.status === 'running').length
       cAgents.right.textContent = all.length ? `${all.length} this session${running ? ` · ${running} running` : ''}` : ''
-      if (!all.length) return void cAgents.body.append(h('div', 'fd-empty', 'No subagents in this session yet.'))
+      if (!all.length) return void cAgents.body.append(h('div', 'fd-empty', data.agent === 'claude' ? 'No subagents in this session yet.' : `Subagent details aren't read for ${agentName(data.agent)}.`))
       const limit = Math.round(num('maxAgents', 6))
       // The most recent ones, oldest first so the lanes read left to right, top to bottom.
       const shown = all.slice(-limit)
@@ -738,6 +853,8 @@ export function activate(api) {
       planDrawnAt = Date.now()
       cPlan.body.replaceChildren()
       if (!cPlan.shown()) return
+      const usageError = U().error
+      const usageLoading = U().loading
       if (usageError) cPlan.body.append(h('div', 'fd-plan-error', usageError))
       const u = usage()
       if (!u) {
@@ -747,7 +864,7 @@ export function activate(api) {
       }
       const age = u.fetchedAt ? Date.now() - u.fetchedAt : null
       cPlan.right.textContent =
-        (u.planName ? `${u.planName[0].toUpperCase()}${u.planName.slice(1)} plan` : '') +
+        (u.planName ? (/\s/.test(u.planName) ? u.planName : `${u.planName[0].toUpperCase()}${u.planName.slice(1)} plan`) : '') +
         (u.planName && age != null ? ' · ' : '') +
         (age != null ? `read ${fmtDur(age)} ago` : u.planName ? '' : 'measured here')
 
@@ -769,7 +886,7 @@ export function activate(api) {
         cPlan.body.append(list)
         if (!u.limits.length) {
           cPlan.body.append(
-            h('div', 'fd-note', 'No limits reported yet. Claude Code reports them during a chat turn, so they appear after your next message.'),
+            h('div', 'fd-note', chat.agent === 'claude' ? 'No limits reported yet. Claude Code reports them during a chat turn, so they appear after your next message.' : `${agentName()} reported no usage windows.`),
           )
         } else if (u.fromTurn && age > 15 * 60_000) {
           // Limits from a chat turn don't change until the next one.
@@ -779,13 +896,14 @@ export function activate(api) {
         }
       } else if (u.noLimits) {
         cPlan.body.append(
-          h('div', 'fd-note', 'Claude Code is signed in with an API key or a cloud provider, which have no plan limits.'),
+          h('div', 'fd-note', u.unavailable || 'Claude Code is signed in with an API key or a cloud provider, which have no plan limits.'),
         )
       } else if (!usageError) {
         cPlan.body.append(h('div', 'fd-note', 'Reading plan limits…'))
       }
 
       // Measured from the transcripts on this machine.
+      if (!u.windows) return
       cPlan.body.append(h('div', 'fd-subhead', 'Measured on this machine'))
       const w = u.windows
       const list = h('div', 'fd-turns')
@@ -899,7 +1017,7 @@ export function activate(api) {
         : u.limits.length
           ? 'windows reset since the last reading'
           : 'no limits reported'
-      kPlan.t.title = `Your plan's usage limits${age != null ? `, read ${fmtDur(age)} ago` : ''}.`
+      kPlan.t.title = `Your ${agentName()} plan's usage limits${age != null ? `, read ${fmtDur(age)} ago` : ''}.`
       planMeter.dataset.level = planLevel(l)
       planMeter.firstChild.style.width = l ? `${Math.min(100, l.pct)}%` : '0'
       planMeter.setAttribute('aria-valuenow', l ? String(Math.round(l.pct)) : '0')
@@ -984,9 +1102,13 @@ export function activate(api) {
     function drawTurns() {
       cTurns.body.replaceChildren()
       cTurns.right.textContent = data ? `${data.prompts} prompts this session` : ''
-      if (!turns.length) return void cTurns.body.append(h('div', 'fd-empty', 'Turns appear here as you chat.'))
+      // Until a turn is seen live, show the ones the log records.
+      const listed = turns.length
+        ? turns
+        : (data?.logTurns ?? []).map((t) => ({ start: t.start, end: t.end ?? t.start, firstReply: t.firstReplyMs != null ? t.start + t.firstReplyMs : null, outcome: t.outcome, tools: null, out: null, cost: null })).reverse()
+      if (!listed.length) return void cTurns.body.append(h('div', 'fd-empty', 'Turns appear here as you chat.'))
       const list = h('div', 'fd-turns')
-      for (const t of turns.slice(0, Math.round(num('recentTurns', 5)))) {
+      for (const t of listed.slice(0, Math.round(num('recentTurns', 5)))) {
         const dur = (t.end ?? Date.now()) - t.start
         const label = { success: '✓ done', aborted: '■ stopped', error: '✗ error', running: '● running' }[t.outcome] ?? t.outcome
         const outcome = h('span', 'fd-turn-outcome', label)
@@ -995,7 +1117,7 @@ export function activate(api) {
         const stat = (txt) => stats.append(h('span', null, txt))
         stat(fmtDur(dur))
         if (t.firstReply) stat(`first reply ${fmtDur(t.firstReply - t.start)}`)
-        stat(`${t.calls ?? t.tools} tools`)
+        if ((t.calls ?? t.tools) != null) stat(`${t.calls ?? t.tools} tools`)
         if (t.out != null) stat(`${fmtTok(t.out)} out`)
         if (t.cost != null && showCost()) stat(fmtCost(t.cost))
         list.append(h('div', 'fd-turn', null, [outcome, stats, h('span', 'fd-turn-time', fmtClock(t.start))]))
@@ -1023,33 +1145,48 @@ export function activate(api) {
         chip(data.project + (data.branch && data.branch !== 'HEAD' ? ` · ${data.branch}` : ''), false, `Session ${data.sessionId}`)
       }
       errorBox.textContent = error
+      noteBox.textContent = error || data ? '' : noDataNote()
+      noteBox.hidden = !noteBox.textContent
       tickUpdated()
       // Subscription usage doesn't depend on this session's data.
       drawPlanTile()
       drawPlan()
       if (!data) {
         if (!error) statusText.textContent = loading ? 'Reading session data…' : KIND_LABEL[activity.kind]
+        // Nothing of the last chat's may stay behind.
+        for (const k of [kContext, kCost, kOut, kCache, kReq, kTools]) {
+          k.value.textContent = '–'
+          k.sub.textContent = ' '
+        }
+        meter.firstChild.style.width = '0'
+        meter.dataset.level = 'ok'
+        for (const c of [cContext, cMix, cTools, cAgents]) c.right.textContent = ''
+        drawContextChart()
+        drawMix()
+        drawTools()
+        drawAgents()
         drawTimeline()
         drawTurns()
         return
       }
       const t = data.totals
       // KPIs
-      kContext.value.textContent = fmtPct(data.contextPct)
+      // Not every log (or model list) says how big the window is: then only the size shows.
+      kContext.value.textContent = data.window ? fmtPct(data.contextPct) : fmtTok(data.context)
       const lastCompact = data.compactions.at(-1)
-      kContext.sub.textContent = `${fmtTok(data.context)} / ${fmtTok(data.window)}${data.windowSource === 'compact' ? ' (auto-compact)' : ''}` + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
+      kContext.sub.textContent = (data.window ? `${fmtTok(data.context)} / ${fmtTok(data.window)}${data.windowSource === 'compact' ? ' (auto-compact)' : ''}` : 'window size unknown') + (lastCompact?.pre ? ` · compacted at ${fmtTok(lastCompact.pre)}` : '')
       meter.dataset.level = levelOf(data.contextPct)
       meter.firstChild.style.width = `${Math.min(100, data.contextPct * 100)}%`
       meter.setAttribute('aria-valuenow', String(Math.round(data.contextPct * 100)))
-      meter.setAttribute('aria-label', `Context ${fmtPct(data.contextPct)} used`)
+      meter.setAttribute('aria-label', data.window ? `Context ${fmtPct(data.contextPct)} used` : 'Context window size unknown')
       kCost.value.textContent = fmtCost(t.allCost)
       kCost.sub.textContent = t.subCost ? `incl. ${fmtCost(t.subCost)} subagents` : 'API-equivalent'
       kCost.t.title = 'Estimated at first-party API prices. On a subscription plan this is not billed per token.'
       kOut.value.textContent = fmtTok(t.output + t.subOutput)
-      kOut.sub.textContent = t.thinking ? `${fmtTok(t.thinking)} thinking` : `avg ${fmtTok(t.output / Math.max(1, t.requests))} / request`
+      kOut.sub.textContent = t.thinking ? `${fmtTok(t.thinking)} thinking` : `avg ${fmtTok(t.output / Math.max(1, t.requests))} / ${data.perTurn ? 'turn' : 'request'}`
       kCache.value.textContent = fmtPct(t.cacheHit)
       kCache.sub.textContent = `${fmtTok(t.read)} read from cache`
-      kReq.value.textContent = String(t.requests + t.subRequests)
+      kReq.value.textContent = data.perTurn ? '—' : String(t.requests + t.subRequests)
       kReq.sub.textContent = `${data.prompts} prompts · ${data.compactions.length} compactions`
       kTools.value.textContent = String(data.toolCalls)
       kTools.sub.textContent =
@@ -1058,7 +1195,7 @@ export function activate(api) {
         (data.agentsRunning ? ` · ${data.agentsRunning} agent${data.agentsRunning > 1 ? 's' : ''} running` : '')
       // Cards
       const mp = maxPoints()
-      cContext.right.textContent = data.main.length > mp ? `last ${mp} of ${data.main.length}` : `${data.main.length} requests`
+      cContext.right.textContent = data.main.length > mp ? `last ${mp} of ${data.main.length}` : `${data.main.length} ${data.perTurn ? 'turns' : 'requests'}`
       drawContextChart()
       drawMix()
       drawTools()
@@ -1081,7 +1218,7 @@ export function activate(api) {
         if (turn) drawTurns()
         if (data?.agentsRunning) drawAgents()
         // Reset times, ages and pace ticks move with the clock; twice a minute is enough.
-        if (usageRaw && Date.now() - planDrawnAt > 30_000) {
+        if (U().raw && Date.now() - planDrawnAt > 30_000) {
           drawPlanTile()
           drawPlan()
         }
@@ -1289,10 +1426,10 @@ export function activate(api) {
 
         if (data) {
           ctxRing.set(data.contextPct, levelOf(data.contextPct))
-          ctxPct.textContent = fmtPct(data.contextPct)
+          ctxPct.textContent = data.window ? fmtPct(data.contextPct) : '—'
           ctxPct.dataset.level = levelOf(data.contextPct)
           ctxTok.textContent = fmtTok(data.context)
-          ctxItem.title = `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens${data.windowSource === 'compact' ? ' (your auto-compact window)' : ''}`
+          ctxItem.title = data.window ? `Context: ${fmtTok(data.context)} of ${fmtTok(data.window)} tokens${data.windowSource === 'compact' ? ' (your auto-compact window)' : ''}` : `Context: ${fmtTok(data.context)} tokens (window size unknown)`
           cost.textContent = fmtCost(data.totals.allCost)
           out.textContent = fmtTok(data.totals.output + data.totals.subOutput)
           tools.textContent = String(data.toolCalls)

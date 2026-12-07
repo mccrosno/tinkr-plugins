@@ -1,6 +1,30 @@
 # Flight Deck
 
-A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that shows what your current Claude session is doing: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
+A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that shows what the session of the chat on screen is doing, for Claude, Codex, OpenCode and Grok chats: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
+
+## The agents
+
+Following the chat on screen needs Tinkr 1.1.0. An older Tinkr can't say which chat that is, so there the deck follows the most recently active Claude session.
+
+| | Claude | Codex | OpenCode | Grok | Gemini |
+|---|---|---|---|---|---|
+| Context, tokens, cache hits | yes | yes | yes | yes | no |
+| Context chart, request count | yes | yes | yes | no: usage is per turn | no |
+| Tool calls | yes | yes | yes | yes | no |
+| Estimated cost | yes | no | no | no | no |
+| Subagents | yes | not read | not read | not read | no |
+| Usage measured across this machine | yes | no | no | no | no |
+| Activity and turn receipts | yes | yes | yes | yes | yes |
+
+Plan limits show for whatever each agent reports to Tinkr. Cost is Claude only because the deck knows no other prices.
+
+| Agent | Reader | Where it reads |
+|---|---|---|
+| Codex | `codex.mjs` | `~/.codex/sessions` |
+| OpenCode | `opencode.mjs` (needs Node 22.13 or newer) | `~/.local/share/opencode/opencode.db` |
+| Grok | `grok.mjs` | `~/.grok/sessions` |
+
+The percentage of the context window shows only when the agent's files say how big it is.
 
 ## What it shows
 
@@ -47,8 +71,8 @@ Everything is under Settings > Plugin settings. The main ones:
 | Refresh subscription usage every (seconds) | How often plan limits and cross-session usage are re-read (default 120). |
 | Chart colors | Follow the theme, or use a colorblind-safe palette. Individual colors can be overridden with any CSS color. |
 | Refresh every (seconds) | How often session data is re-read (default 20). It also refreshes after every reply, and every 5 seconds while a subagent runs. |
-| Pin to a session id | Follow one specific session instead of the most recently active one. Useful if you also run Claude Code in a terminal. |
-| Context window (tokens) | `0` uses your auto-compact window from Claude Code's settings (`modelSettings.<model>.autoCompactWindow`, or a top-level `autoCompactWindow`) if you set one below the model's window, else the model's window. Set it to measure against your own budget. |
+| Pin to a session id | Claude chats only. Follow one specific session instead of the chat on screen. |
+| Context window (tokens) | `0` uses your auto-compact window (Tinkr's **Autocompact size** under Settings, Chat; if that is 0, Claude Code's `modelSettings.<model>.autoCompactWindow` or top-level `autoCompactWindow`) if you set one below the model's window, else the model's window. Set it to measure against your own budget. |
 | Context warning / danger (%) | Thresholds for the meter. Danger also puts a dot on the panel icon. |
 | Agents: quiet after (seconds) | How long an unfinished agent can go without writing before it is shown as quiet. |
 | Count subagents' tool calls | Include subagent tool calls in the Tool calls card. |
