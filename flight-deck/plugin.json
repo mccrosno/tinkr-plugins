@@ -1,7 +1,7 @@
 {
   "name": "flight-deck",
   "displayName": "Flight Deck",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity, turn receipts and subscription usage (plan limits and usage across sessions). Reads those agents' session logs (read only) through Node.js.",
   "main": "index.js",
   "minTinkr": "2.2.0",

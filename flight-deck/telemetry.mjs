@@ -107,7 +107,9 @@ function parse(file) {
       const req = usageOf(e)
       req.side = e.isSidechain ? 1 : 0
       if (prev) req.t = prev.t
-      seen.set(key, req)
+      // Claude Code's placeholder replies (an interrupt, an error) used no tokens: counted,
+      // they would plot as the context emptying.
+      if (req.model !== '<synthetic>') seen.set(key, req)
       if (e.message.stop_reason) lastStop = e.message.stop_reason
       for (const block of e.message.content || []) {
         // A subagent ends by handing its report back; that call isn't real work.
