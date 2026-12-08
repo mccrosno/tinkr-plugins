@@ -4,8 +4,6 @@ A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that sh
 
 ## The agents
 
-Following the chat on screen needs Tinkr 1.1.0. An older Tinkr can't say which chat that is, so there the deck follows the most recently active Claude session.
-
 | | Claude | Codex | OpenCode | Grok | Gemini |
 |---|---|---|---|---|---|
 | Context, tokens, cache hits | yes | yes | yes | yes | no |
@@ -28,16 +26,12 @@ The percentage of the context window shows only when the agent's files say how b
 
 ## What it shows
 
-- **Telemetry strip.** A one-line readout above the message box with the live activity, context usage, plan usage, estimated cost, output tokens, tool calls and agents. Click it to open the full deck.
-- **Plan usage.** Your plan's session and weekly limits and usage credits, plus usage measured across every Claude Code session on this machine, broken down by model.
-- **Context per request.** A chart of context size across recent requests, with warning and danger thresholds.
-- **Token mix.** Cache reads, cache writes, uncached input and output.
-- **Tool calls.** Which tools were used and how often.
-- **Agents.** Subagents that are running, finished, or have gone quiet (and may have stopped).
-- **Activity.** A timeline of thinking, replying, running tools and waiting for you.
-- **Recent turns.** A receipt for each of the latest turns.
+- **Always in view:** what the agent is doing, how full the context is (with a small chart per request), your plan limits and usage credits, and cost, output, cache hits and tool calls.
+- **Sections that open and close:** Activity (a timeline of the last 10 minutes by default), Agents, Tokens, Tools, Turns and This machine (usage across every Claude Code session, by model). The panel remembers which are open.
+- **Agents** are a tree like the chat list, each under the chat that started it. Click one to open the Tasks panel. Chat titles come from Claude's session log, so a chat the plugin hasn't read shows as, say, "Claude chat".
+- **Usage tab:** your 5-hour and weekly limits, cost, output, cache hits, tool calls and running agents, in a tab on the message box. The notch on each ring marks how much of the window has gone by. While messages are queued it stands on its own.
 
-It also adds a title bar button, three commands (show or hide the deck, refresh session data, show or hide the strip) and a "Flight Deck cockpit" layout preset.
+Turns and activity are saved in the plugin's data folder, so a reload keeps them. It also adds a title bar button, three commands and a "Flight Deck cockpit" layout preset.
 
 ## How it works
 
@@ -51,7 +45,7 @@ The cost shown is an estimate of what the usage would cost at API prices. If you
 
 ## Requirements
 
-- Tinkr 0.5.0 or newer.
+- Tinkr 2.2.0 or newer.
 - Node.js on your `PATH`. The plugin runs `node` to read the transcripts (it asks for the `run:node` permission).
 - Claude Code session transcripts in `~/.claude/projects`.
 
@@ -61,29 +55,27 @@ Copy the `flight-deck` folder into your Tinkr plugins folder (`~/.config/tinkr/p
 
 ## Settings
 
-Everything is under Settings > Plugin settings. The main ones:
+Under Settings > Plugin settings:
 
 | Setting | What it does |
 |---|---|
-| Telemetry strip / contents | Turn the strip on or off, and pick the full or compact version. |
-| Show ... card | Show or hide each card in the deck. |
-| Show subscription usage | Show or hide the Plan usage card and the Plan limit tile. |
-| Refresh subscription usage every (seconds) | How often plan limits and cross-session usage are re-read (default 120). |
-| Chart colors | Follow the theme, or use a colorblind-safe palette. Individual colors can be overridden with any CSS color. |
+| Usage tab on the message box | Turn the tab on or off. |
+| Activity timeline length (minutes) | How far back the timeline goes (default 10, at most 60). |
+| Show estimated cost | Hide the cost if it isn't useful on your plan. |
 | Refresh every (seconds) | How often session data is re-read (default 20). It also refreshes after every reply, and every 5 seconds while a subagent runs. |
-| Pin to a session id | Claude chats only. Follow one specific session instead of the chat on screen. |
-| Context window (tokens) | `0` uses your auto-compact window (Tinkr's **Autocompact size** under Settings, Chat; if that is 0, Claude Code's `modelSettings.<model>.autoCompactWindow` or top-level `autoCompactWindow`) if you set one below the model's window, else the model's window. Set it to measure against your own budget. |
+| Context window (tokens) | `0` uses your auto-compact window (Tinkr's **Autocompact size**, else Claude Code's `autoCompactWindow` settings) if it is below the model's window, else the model's window. |
 | Context warning / danger (%) | Thresholds for the meter. Danger also puts a dot on the panel icon. |
-| Agents: quiet after (seconds) | How long an unfinished agent can go without writing before it is shown as quiet. |
-| Count subagents' tool calls | Include subagent tool calls in the Tool calls card. |
-| Animate status lights | Turn off pulsing lights. Always still when your system asks for reduced motion. |
+| Count subagents' tool calls | Include them in the Tools section. |
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `plugin.json` | Manifest: name, permissions, settings and what the plugin contributes. |
-| `index.js` | The plugin itself: panel, strip, commands, layout and refresh logic. |
+| `index.js` | Data, state, saved history, commands and refresh logic. |
+| `deck.js` | The panel. |
+| `strip.js` | The tab on the message box. |
+| `dom.js` | Small DOM helpers and the ring gauge. |
 | `data.js` | Turns the transcript summary into numbers: cost, context percentage, formatting helpers. |
 | `style.js` | The plugin's CSS. |
 | `telemetry.mjs` | Node script that reads and summarizes the session transcript. |

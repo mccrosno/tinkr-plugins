@@ -79,6 +79,8 @@ function parse(file) {
   const compactions = []
   const prompts = new Set()
   let effort = null
+  let title = null
+  let renamed = null
   let cwd = null
   let branch = null
   let firstT = 0
@@ -94,6 +96,8 @@ function parse(file) {
       lastT = t
     }
     if (e.cwd) cwd = e.cwd
+    if (e.type === 'ai-title') title = e.aiTitle
+    if (e.type === 'custom-title') renamed = e.customTitle
     if (e.gitBranch) branch = e.gitBranch
     if (e.type === 'assistant' && e.message?.usage) {
       if (e.effort) effort = e.effort
@@ -144,6 +148,7 @@ function parse(file) {
     compactions,
     prompts: prompts.size,
     effort,
+    title: renamed || title,
     cwd,
     branch,
     firstT,
@@ -241,6 +246,7 @@ process.stdout.write(
     branch: main.branch,
     modified: session.mtime,
     effort: main.effort,
+    title: main.title,
     prompts: main.prompts,
     requests: main.requests,
     tools: main.tools,
