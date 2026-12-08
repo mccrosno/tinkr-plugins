@@ -125,7 +125,8 @@ export function buildDeck(host, ctx) {
   /** Context size per request, as a small area, with a dashed line where it was compacted. */
   function chart(reqs, data) {
     const vals = reqs.map(contextOf)
-    const max = Math.max(...vals) * 1.1 || 1
+    // The room above the highest point is where "compacted" is written.
+    const max = Math.max(...vals) * 1.28 || 1
     const W = 300
     const H = 34
     const line = vals.map((v, i) => `${i ? 'L' : 'M'}${((i / (vals.length - 1)) * W).toFixed(1)},${(H - (v / max) * H).toFixed(1)}`).join('')
