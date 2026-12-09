@@ -1,0 +1,291 @@
+// The pictures and everything done to them. No page and no Tinkr here, so it can be
+// tested on its own. A frame's pixels are an array of w*h strings: '' or '#rrggbb'.
+
+export const VERSION = 1
+export const MAX_SIZE = 128
+export const MAX_FRAMES = 64
+
+const KEYS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+
+export const newId = () => Math.random().toString(36).slice(2, 9)
+
+export function emptyDoc() {
+  return { version: VERSION, activeId: null, kits: [defaultKit()], characters: [] }
+}
+
+export function defaultKit(name = 'Default') {
+  return {
+    name,
+    outline: '#1b1420',
+    light: 'top left',
+    notes: '',
+    ramps: [
+      { name: 'Ink', colors: ['#1b1420', '#4a4256', '#f4f0f7'] },
+      { name: 'Warm', colors: ['#6b3f22', '#9a6134', '#c99765'] },
+      { name: 'Cool', colors: ['#2c4a8f', '#4a7fd6', '#8fc0ff'] },
+    ],
+  }
+}
+
+export function hex(value) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(value).trim())
+  if (!m) return null
+  const s = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]
+  return `#${s.toLowerCase()}`
+}
+
+export const kitColors = (kit) => [...new Set(kit.ramps.flatMap((r) => r.colors))]
+
+export function newCharacter(name, w, h, kit) {
+  const size = (n) => {
+    if (!Number.isInteger(n) || n < 4 || n > MAX_SIZE) throw new Error(`Sizes are whole numbers from 4 to ${MAX_SIZE}`)
+    return n
+  }
+  return { id: newId(), name, w: size(w), h: size(h), kit, anims: [{ name: 'idle', fps: 6, frames: [blank(w, h)] }], reference: null }
+}
+
+export const blank = (w, h) => new Array(w * h).fill('')
+
+/** The letter each color has in text grids: the kit's colors first, so they stay put. */
+export function colorKeys(kit, pixels = []) {
+  const keys = new Map()
+  for (const color of [...kitColors(kit), ...pixels.filter(Boolean)]) {
+    if (!keys.has(color) && keys.size < KEYS.length) keys.set(color, KEYS[keys.size])
+  }
+  return keys
+}
+
+export function textGrid(c, pixels, kit) {
+  const keys = colorKeys(kit, pixels)
+  const tens = Array.from({ length: c.w }, (_, x) => (x % 10 ? ' ' : String(Math.floor(x / 10) % 10))).join('')
+  const ones = Array.from({ length: c.w }, (_, x) => x % 10).join('')
+  const rows = Array.from({ length: c.h }, (_, y) =>
+    `${String(y).padStart(3)} ${pixels.slice(y * c.w, (y + 1) * c.w).map((p) => (p ? (keys.get(p) ?? '?') : '.')).join('')}`,
+  )
+  const used = new Set(pixels)
+  const legend = [...keys].filter(([color]) => used.has(color) || kitColors(kit).includes(color)).map(([color, k]) => `${k}=${color}`)
+  return `    ${tens}\n    ${ones}\n${rows.join('\n')}\nKey: ${legend.join(' ')} .=empty`
+}
+
+/** A color written as '.', a key letter or hex. */
+function readColor(word, keys) {
+  if (word === '.') return ''
+  for (const [color, key] of keys) if (key === word) return color
+  // A single letter is a key, never short hex.
+  const color = word && word.length > 1 ? hex(word) : null
+  if (color === null) throw new Error(`"${word}" is not a color: use a key letter, #hex or . for empty`)
+  return color
+}
+
+export function linePoints(x0, y0, x1, y1) {
+  const points = []
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0)
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1
+  let err = dx + dy
+  for (;;) {
+    points.push([x0, y0])
+    if (x0 === x1 && y0 === y1) return points
+    const e2 = 2 * err
+    if (e2 >= dy) { err += dy; x0 += sx }
+    if (e2 <= dx) { err += dx; y0 += sy }
+  }
+}
+
+export function setPixel(c, pixels, x, y, color) {
+  if (x >= 0 && y >= 0 && x < c.w && y < c.h) pixels[y * c.w + x] = color
+}
+
+export function floodFill(c, pixels, x, y, color) {
+  if (x < 0 || y < 0 || x >= c.w || y >= c.h) return
+  const from = pixels[y * c.w + x]
+  if (from === color) return
+  const stack = [[x, y]]
+  while (stack.length) {
+    const [px, py] = stack.pop()
+    if (px < 0 || py < 0 || px >= c.w || py >= c.h || pixels[py * c.w + px] !== from) continue
+    pixels[py * c.w + px] = color
+    stack.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1])
+  }
+}
+
+function addOutline(c, pixels, color) {
+  const next = pixels.slice()
+  for (let y = 0; y < c.h; y++) {
+    for (let x = 0; x < c.w; x++) {
+      if (pixels[y * c.w + x]) continue
+      const touches = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => at(c, pixels, x + a, y + b))
+      if (touches) next[y * c.w + x] = color
+    }
+  }
+  return next
+}
+
+const at = (c, pixels, x, y) => (x >= 0 && y >= 0 && x < c.w && y < c.h ? pixels[y * c.w + x] : '')
+
+export const COMMANDS = `pixel X Y COLOR
+line X1 Y1 X2 Y2 COLOR
+rect X Y W H COLOR [fill]
+ellipse X Y W H COLOR [fill]   (the box it fits in)
+fill X Y COLOR                 (flood fill)
+replace COLOR COLOR
+mirror left|right              (copy that half onto the other)
+shift DX DY                    (the whole layer)
+polygon COLOR X1 Y1 X2 Y2 X3 Y3 ...   (filled, edges included)
+limb COLOR WIDTH X1 Y1 X2 Y2 ...      (thick rounded stroke through the points, for arms and necks)
+move X Y W H DX DY             (move what is in that box)
+copy X Y W H DX DY [flip]      (copy it, optionally mirrored)
+erase X Y W H
+outline [COLOR]                (around everything on the layer; the kit's outline color if left out)
+clear
+rows X Y                       (then text rows of key letters, "." empty, " " or "_" keeps what's there)
+end                            (closes rows)`
+
+/** Runs commands on a copy of `pixels`. Any bad line throws and nothing changes. */
+export function runCommands(c, pixels, kit, text, keys = colorKeys(kit, pixels)) {
+  let out = pixels.slice()
+  const lines = String(text).split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const words = lines[i].trim().split(/\s+/)
+    const [op, ...args] = words
+    if (!op || op.startsWith('//')) continue
+    const num = (n) => {
+      const value = Number(args[n])
+      if (!Number.isInteger(value) || Math.abs(value) > 1000) throw new Error(`"${args[n]}" is not a whole number`)
+      return value
+    }
+    const color = (n) => readColor(args[n], keys)
+    try {
+      if (op === 'pixel') setPixel(c, out, num(0), num(1), color(2))
+      else if (op === 'line') for (const [x, y] of linePoints(num(0), num(1), num(2), num(3))) setPixel(c, out, x, y, color(4))
+      else if (op === 'rect' || op === 'ellipse') {
+        const [x0, y0, w, h, paint] = [num(0), num(1), num(2), num(3), color(4)]
+        // A strict test gives small circles pointed tips; a little slack rounds them.
+        const limit = Math.min(w, h) >= 7 ? 1 + 0.8 / Math.min(w, h) : 1
+        const inside = (x, y) =>
+          x >= 0 && y >= 0 && x < w && y < h &&
+          (op === 'rect' || ((x + 0.5 - w / 2) / (w / 2)) ** 2 + ((y + 0.5 - h / 2) / (h / 2)) ** 2 <= limit)
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const edge = ![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => inside(x + a, y + b))
+            if (inside(x, y) && (args[5] === 'fill' || edge)) setPixel(c, out, x0 + x, y0 + y, paint)
+          }
+        }
+      } else if (op === 'fill') floodFill(c, out, num(0), num(1), color(2))
+      else if (op === 'replace') {
+        const [from, to] = [color(0), color(1)]
+        out = out.map((p) => (p === from ? to : p))
+      } else if (op === 'mirror') {
+        if (args[0] !== 'left' && args[0] !== 'right') throw new Error('mirror takes left or right')
+        for (let y = 0; y < c.h; y++) {
+          for (let x = 0; x < Math.floor(c.w / 2); x++) {
+            const [l, r] = [y * c.w + x, y * c.w + c.w - 1 - x]
+            if (args[0] === 'left') out[r] = out[l]
+            else out[l] = out[r]
+          }
+        }
+      } else if (op === 'shift') {
+        const [dx, dy] = [num(0), num(1)]
+        const from = out
+        out = blank(c.w, c.h)
+        for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) setPixel(c, out, x + dx, y + dy, from[y * c.w + x])
+      } else if (op === 'polygon') {
+        const paint = color(0)
+        if (args.length < 7 || args.length % 2 === 0) throw new Error('polygon takes a color and at least 3 points')
+        const p = []
+        for (let n = 1; n < args.length; n += 2) p.push([num(n), num(n + 1)])
+        for (let y = 0; y < c.h; y++) {
+          for (let x = 0; x < c.w; x++) {
+            let inside = false
+            for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+              const [[ax, ay], [bx, by]] = [p[a], p[b]]
+              if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside
+            }
+            if (inside) setPixel(c, out, x, y, paint)
+          }
+        }
+        p.forEach(([x, y], n) => {
+          for (const [px, py] of linePoints(x, y, ...p[(n + 1) % p.length])) setPixel(c, out, px, py, paint)
+        })
+      } else if (op === 'limb') {
+        const [paint, width] = [color(0), num(1)]
+        if (width < 1 || width > 32 || args.length < 6 || args.length % 2) throw new Error('limb takes a color, a width (1 to 32) and at least 2 points')
+        const r = width / 2
+        const shift = width % 2 ? 0 : 0.5
+        for (let n = 2; n + 3 < args.length; n += 2) {
+          for (const [px, py] of linePoints(num(n), num(n + 1), num(n + 2), num(n + 3))) {
+            for (let y = -Math.ceil(r); y <= Math.ceil(r); y++) {
+              for (let x = -Math.ceil(r); x <= Math.ceil(r); x++) {
+                if ((x - shift) ** 2 + (y - shift) ** 2 <= r * r) setPixel(c, out, px + x, py + y, paint)
+              }
+            }
+          }
+        }
+      } else if (op === 'move' || op === 'copy' || op === 'erase') {
+        const [x0, y0, w, h] = [num(0), num(1), num(2), num(3)]
+        const [dx, dy] = op === 'erase' ? [0, 0] : [num(4), num(5)]
+        const from = out.slice()
+        if (op !== 'copy') for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) setPixel(c, out, x0 + x, y0 + y, '')
+        if (op !== 'erase') {
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const p = at(c, from, x0 + x, y0 + y)
+              if (p) setPixel(c, out, x0 + (args[6] === 'flip' ? w - 1 - x : x) + dx, y0 + y + dy, p)
+            }
+          }
+        }
+      } else if (op === 'outline') {
+        const paint = args[0] ? color(0) : kit.outline
+        if (!paint) throw new Error('The kit has no outline color; give one')
+        out = addOutline(c, out, paint)
+      } else if (op === 'clear') out = blank(c.w, c.h)
+      else if (op === 'rows') {
+        const [x0, y0] = [num(0), num(1)]
+        let y = y0
+        for (i++; i < lines.length && lines[i].trim() !== 'end'; i++, y++) {
+          const row = lines[i].trim()
+          for (let x = 0; x < row.length; x++) if (row[x] !== '_' && row[x] !== ' ') setPixel(c, out, x0 + x, y, readColor(row[x], keys))
+        }
+        if (i >= lines.length) throw new Error('rows needs a closing "end"')
+      } else throw new Error(`Unknown command "${op}"`)
+    } catch (error) {
+      throw new Error(`Line ${i + 1}: ${error.message}`)
+    }
+  }
+  return out
+}
+
+const rgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+
+/** Likely mistakes, as { text, x?, y? }. Advice, not rules. */
+export function checks(c, pixels, kit) {
+  const found = []
+  const used = [...new Set(pixels.filter(Boolean))]
+  if (!used.length) return found
+  const strays = []
+  const bare = []
+  for (let y = 0; y < c.h; y++) {
+    for (let x = 0; x < c.w; x++) {
+      const p = pixels[y * c.w + x]
+      if (!p) continue
+      let near = 0
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((a || b) && at(c, pixels, x + a, y + b)) near++
+      if (!near) strays.push([x, y])
+      const onEdge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !at(c, pixels, x + a, y + b))
+      if (kit.outline && onEdge && p !== kit.outline) bare.push([x, y])
+    }
+  }
+  for (const [x, y] of strays.slice(0, 5)) found.push({ text: `Stray pixel at ${x},${y}`, x, y })
+  if (bare.length) found.push({ text: `${bare.length} edge pixels lack the outline, first at ${bare[0]}`, x: bare[0][0], y: bare[0][1] })
+  const allowed = new Set([...kitColors(kit), kit.outline])
+  const off = used.filter((color) => !allowed.has(color))
+  if (off.length) found.push({ text: `${off.length} color${off.length > 1 ? 's' : ''} outside the kit: ${off.slice(0, 6).join(' ')}` })
+  for (let i = 0; i < used.length; i++) {
+    for (let j = i + 1; j < used.length; j++) {
+      const [a, b] = [rgb(used[i]), rgb(used[j])]
+      if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 18) found.push({ text: `Nearly the same color: ${used[i]} and ${used[j]}` })
+    }
+  }
+  return found.slice(0, 12)
+}
+
+export const changed = (a, b) => a.reduce((n, p, i) => n + (p !== b[i] ? 1 : 0), 0)

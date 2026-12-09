@@ -1,0 +1,13 @@
+{
+  "name": "pixel-studio",
+  "displayName": "Pixel Studio",
+  "version": "0.1.0",
+  "description": "Draw pixel art and animations together with Claude, with style kits, checks and compare views.",
+  "main": "index.js",
+  "minTinkr": "2.2.0",
+  "permissions": ["agent", "agent:tools", "fs"],
+  "settings": [
+    { "key": "size", "label": "Size of a new canvas", "type": "number", "default": 32, "min": 4, "max": 128 },
+    { "key": "grid", "label": "Show the pixel grid", "type": "boolean", "default": true }
+  ]
+}
