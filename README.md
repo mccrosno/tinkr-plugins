@@ -10,9 +10,9 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 | [chat-gallery](chat-gallery/) | A panel with every picture and HTML preview Claude showed in the chat and every picture you sent. Click one to see it full size. |
 | [clawd](clawd/) | A little pet that lives on the message box, dresses for what Claude is doing, and climbs, parachutes and gets flung around the window. |
 | [flight-deck](flight-deck/) | Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts and subscription usage. Needs Node.js. |
-| [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: three levels, original monsters, an Esc menu, an automap and metal music, with all art and sound generated in code (effects made with ZzFX). Version 3, with a new WebGL2 engine and four new levels (Act 1), is in progress in its own panel, and version 0.3 (four levels ending in a boss fight, five weapons and five enemies) has a panel too. Its tests are in [infernal-dev](infernal-dev/). |
+| [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: four levels with jumping and dashing, a boss fight, keycards, secrets and metal music, with all art and sound generated in code (effects made with ZzFX). Needs WebGL2. |
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
-| [lot-map](lot-map/) | A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Needs Node.js. Its tests are in [lot-map-dev](lot-map-dev/). |
+| [lot-map](lot-map/) | A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Needs Node.js. |
 | [pixel-kitchen](pixel-kitchen/) | A cozy little pixel-art kitchen panel: click the stove, toaster, sink, fridge or cat. |
 | [pixel-studio](pixel-studio/) | A panel to draw and animate pixel art, by hand or with Claude: style kits, checks, compare views and a lineup, a reference picture, several panels open at once, and tools for Claude. Needs Tinkr 2.2. |
 | [voxel-valley](voxel-valley/) | A block-building survival sandbox in a panel: generated worlds, crafting and tools, hunger, villages, monsters and a boss, with all art and sound generated in code. |
@@ -37,10 +37,8 @@ tinkr-plugins/
   clawd/
   flight-deck/
   infernal/
-  infernal-dev/       (tests, not a plugin)
   lavender-synthwave/
   lot-map/
-  lot-map-dev/        (tests, not a plugin)
   pixel-kitchen/
   pixel-studio/
   voxel-valley/
