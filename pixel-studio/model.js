@@ -36,6 +36,38 @@ export function hex(value) {
 
 export const kitColors = (kit) => [...new Set(kit.ramps.flatMap((r) => r.colors))]
 
+/**
+ * Changes a character's canvas size without scaling: every frame and layer is copied onto
+ * the new canvas with its top-left corner at (dx, dy). Throws, changing nothing, if any
+ * drawn pixel would fall outside.
+ */
+export function resizeCharacter(c, w, h, dx = 0, dy = 0) {
+  for (const n of [w, h]) if (!Number.isInteger(n) || n < 4 || n > MAX_SIZE) throw new Error(`Sizes are whole numbers from 4 to ${MAX_SIZE}`)
+  if (!Number.isInteger(dx) || !Number.isInteger(dy)) throw new Error('Offsets are whole numbers')
+  const place = (pixels) => {
+    const out = blank(w, h)
+    for (let y = 0; y < c.h; y++) {
+      for (let x = 0; x < c.w; x++) {
+        const color = pixels[y * c.w + x]
+        if (!color) continue
+        const nx = x + dx
+        const ny = y + dy
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) throw new Error(`That would cut off drawn pixels (for example at ${x},${y}). Make the canvas bigger or change the offset.`)
+        out[ny * w + nx] = color
+      }
+    }
+    return out
+  }
+  const anims = c.anims.map((a) => {
+    const next = { ...a, frames: a.frames.map(place) }
+    if (a.stacks) next.stacks = Object.fromEntries(Object.entries(a.stacks).map(([k, layers]) => [k, layers.map((l) => ({ ...l, pixels: place(l.pixels) }))]))
+    return next
+  })
+  c.anims = anims
+  c.w = w
+  c.h = h
+}
+
 export function newCharacter(name, w, h, kit) {
   const size = (n) => {
     if (!Number.isInteger(n) || n < 4 || n > MAX_SIZE) throw new Error(`Sizes are whole numbers from 4 to ${MAX_SIZE}`)
@@ -271,13 +303,14 @@ export function checks(c, pixels, kit) {
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((a || b) && at(c, pixels, x + a, y + b)) near++
       if (!near) strays.push([x, y])
       const onEdge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !at(c, pixels, x + a, y + b))
-      if (kit.outline && onEdge && p !== kit.outline) bare.push([x, y])
+      // A kit can turn this off (outlineCheck: false), for styles without a plain outline.
+      if (kit.outline && kit.outlineCheck !== false && onEdge && p !== kit.outline) bare.push([x, y])
     }
   }
   for (const [x, y] of strays.slice(0, 5)) found.push({ text: `Stray pixel at ${x},${y}`, x, y })
   if (bare.length) found.push({ text: `${bare.length} edge pixels lack the outline, first at ${bare[0]}`, x: bare[0][0], y: bare[0][1] })
   const allowed = new Set([...kitColors(kit), kit.outline])
-  const off = used.filter((color) => !allowed.has(color))
+  const off = kit.paletteLock === false ? [] : used.filter((color) => !allowed.has(color))
   if (off.length) found.push({ text: `${off.length} color${off.length > 1 ? 's' : ''} outside the kit: ${off.slice(0, 6).join(' ')}` })
   for (let i = 0; i < used.length; i++) {
     for (let j = i + 1; j < used.length; j++) {

@@ -3,8 +3,10 @@
 // a new one in), so history can share them.
 
 import { emptyDoc, defaultKit, VERSION } from './model.js'
+import { seedLessons } from './lessons.js'
 
 const FILE = 'studio.json'
+const LESSONS = 'lessons.json'
 const HISTORY = 60
 
 const snapshot = (c) => c.anims.map((a) => ({ ...a, frames: a.frames.slice() }))
@@ -16,6 +18,15 @@ export async function createStore(api) {
     // A file that can't be read throws here, so it is never saved over.
     doc = JSON.parse(await api.data.readText(FILE))
     if (doc.version !== VERSION) throw new Error(`studio.json is version ${doc.version}, this plugin reads ${VERSION}`)
+  }
+
+  // Lessons live in their own file. A first run starts from the seed lessons; after that
+  // whatever is in the file (even nothing) is what there is.
+  let lessons
+  if (files.some((f) => f.name === LESSONS)) lessons = JSON.parse(await api.data.readText(LESSONS))
+  else {
+    lessons = seedLessons()
+    await api.data.writeText(LESSONS, JSON.stringify(lessons))
   }
 
   const listeners = new Set()
@@ -72,6 +83,17 @@ export async function createStore(api) {
     },
     setActive(id) {
       doc.activeId = id
+    },
+    get lessons() { return lessons },
+    /** The lessons list changed: save it and redraw. */
+    lessonsChanged() {
+      saving = saving
+        .then(() => api.data.writeText(LESSONS, JSON.stringify(lessons)))
+        .catch((error) => {
+          api.log.error('Saving lessons failed', String(error))
+          api.notifications.error('Pixel Studio could not save its lessons. See the Console.')
+        })
+      store.emit()
     },
     /**
      * The store as a copy of the panel sees it: the same artwork, history and saving, with

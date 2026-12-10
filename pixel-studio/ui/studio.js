@@ -7,7 +7,7 @@ import { mountDraw } from './draw.js'
 import { mountTimeline } from './timeline.js'
 import * as views from './views.js'
 
-const SCREENS = { compare: views.compare, lineup: views.lineup, kit: views.kit, new: views.create }
+const SCREENS = { compare: views.compare, lineup: views.lineup, kit: views.kit, lessons: views.lessons, new: views.create }
 
 export function mountStudio(root, deps) {
   const { api, store } = deps
@@ -36,16 +36,46 @@ export function mountStudio(root, deps) {
   const actions = createActions(deps)
   const screenDeps = { ...deps, actions }
 
-  function openMenu() {
-    if (menu) return closeMenu()
-    const item = (name, label, run) => el('button', { type: 'button', class: 'tk-menu-item', onClick: () => { closeMenu(); run() } }, el('span', {}, label), icon(name))
-    menu = el('div', { class: 'tk-menu px-menu' }, item('save', 'Save sprite file…', actions.save), item('image', 'Export PNG sheet…', actions.exportPng))
+  // Items are [icon, label, run] (a falsy entry is a divider; a fourth value 'danger' reddens it).
+  // With a point the menu opens there (a right-click); without, under the top bar's button.
+  function openMenu(items, point) {
+    closeMenu()
+    menu = el(
+      'div',
+      { class: 'tk-menu px-menu', role: 'menu' },
+      items.map((entry) =>
+        entry
+          ? el('button', { type: 'button', role: 'menuitem', class: `tk-menu-item ${entry[3] === 'danger' ? 'px-danger' : ''}`, onClick: () => { closeMenu(); entry[2]() } }, el('span', {}, entry[1]), icon(entry[0]))
+          : el('hr'),
+      ),
+    )
     studio.append(menu)
+    if (point) {
+      const area = studio.getBoundingClientRect()
+      const size = menu.getBoundingClientRect()
+      menu.style.right = 'auto'
+      menu.style.left = `${Math.max(2, Math.min(point.x - area.left, area.width - size.width - 2))}px`
+      menu.style.top = `${Math.max(2, Math.min(point.y - area.top, area.height - size.height - 2))}px`
+    }
+    menu.querySelector('button')?.focus()
   }
+  const toggleMenu = (items) => (menu ? closeMenu() : openMenu(items))
   const outside = (event) => {
-    if (menu && !menu.contains(event.target) && !event.target.closest('.px-save')) closeMenu()
+    if (menu && !menu.contains(event.target) && !event.target.closest('.px-menu-button')) closeMenu()
   }
+  const escape = (event) => event.key === 'Escape' && menu && closeMenu()
   window.addEventListener('pointerdown', outside)
+  window.addEventListener('keydown', escape)
+
+  const saveItems = (c) => [['save', 'Save sprite file…', () => actions.save(c)], ['image', 'Export PNG sheet…', () => actions.exportPng(c)]]
+  const tabItems = (c, active) => [
+    ...(active ? [] : [['pencil', 'Open', () => { view.screen = 'draw'; store.select(c) }]]),
+    ['rename', 'Rename…', () => actions.rename(c)],
+    ['copy', 'Duplicate', () => actions.duplicate(c)],
+    ...saveItems(c),
+    null,
+    ['trash', 'Delete…', () => actions.remove(c), 'danger'],
+  ]
 
   function update() {
     const c = store.active()
@@ -72,22 +102,51 @@ export function mountStudio(root, deps) {
         store.doc.characters.map((item) =>
           el(
             'span',
-            { class: 'px-tab', 'data-on': item === c ? '' : undefined },
+            {
+              class: 'px-tab', 'data-on': item === c ? '' : undefined,
+              onContextmenu: (event) => {
+                event.preventDefault()
+                openMenu(tabItems(item, item === c), { x: event.clientX, y: event.clientY })
+              },
+            },
             el('button', { type: 'button', class: 'px-name', title: `${item.name} · ${item.w}×${item.h}`, 'aria-pressed': String(item === c), onClick: () => { view.screen = 'draw'; store.select(item) } }, item.name),
             item === c ? button('trash', `Delete ${item.name}`, () => actions.remove(item), { className: 'px-delete' }) : '',
           ),
         ),
       ),
       button('plus', 'New sprite', go('new'), { pressed: screen === 'new' }),
-      button('open', 'Open a sprite file or PNG', actions.open),
-      ...(c
-        ? [
-            button('compare', 'Compare: before, silhouette, values, reference', go('compare'), { pressed: screen === 'compare' }),
-            button('lineup', 'Lineup: all characters side by side', go('lineup'), { pressed: screen === 'lineup' }),
-            button('kit', 'Style kit', go('kit'), { pressed: screen === 'kit' }),
-            button('save', 'Save or export', openMenu, { className: 'px-save' }),
-          ]
-        : []),
+      // Wide: every button. Small: just the ones above, plus a menu holding the rest.
+      el(
+        'span',
+        { class: 'px-extras' },
+        button('open', 'Open a sprite file or PNG', actions.open),
+        ...(c
+          ? [
+              button('compare', 'Compare: before, silhouette, values, reference', go('compare'), { pressed: screen === 'compare' }),
+              button('lineup', 'Lineup: all characters side by side', go('lineup'), { pressed: screen === 'lineup' }),
+              button('kit', 'Style kit', go('kit'), { pressed: screen === 'kit' }),
+              button('lessons', 'Lessons Claude has learned', go('lessons'), { pressed: screen === 'lessons' }),
+              button('save', 'Save or export', () => toggleMenu(saveItems(c)), { className: 'px-menu-button' }),
+            ]
+          : []),
+      ),
+      el(
+        'span',
+        { class: 'px-more' },
+        button('more', 'More', () => toggleMenu([
+          ['open', 'Open a file…', actions.open],
+          ...(c
+            ? [
+                ['compare', 'Compare', go('compare')],
+                ['lineup', 'Lineup', go('lineup')],
+                ['kit', 'Style kit', go('kit')],
+                ['lessons', 'Lessons', go('lessons')],
+                null,
+                ...saveItems(c),
+              ]
+            : []),
+        ]), { className: 'px-menu-button' }),
+      ),
     )
     const tabs = top.querySelector('.px-tabs')
     tabs.scrollLeft = scrolled
@@ -119,6 +178,7 @@ export function mountStudio(root, deps) {
     unsubscribe()
     theme.dispose?.()
     window.removeEventListener('pointerdown', outside)
+    window.removeEventListener('keydown', escape)
     for (const section of sections) section.destroy()
     studio.remove()
   }

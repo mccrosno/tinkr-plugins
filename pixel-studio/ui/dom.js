@@ -27,6 +27,12 @@ const ICONS = {
   x: 'M6 6l12 12M18 6L6 18',
   open: 'M3 18V6h6l2 2h8v3M3 18l3-7h15l-3 7z',
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
+  hand: 'M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7M17 9.5a1.5 1.5 0 013 0V15a6 6 0 01-6 6h-1.5a6 6 0 01-4.7-2.3L4.5 14.5a1.6 1.6 0 012.4-2L8 14',
+  zoomIn: 'M5 10a5 5 0 1010 0 5 5 0 00-10 0zM15 15l5 5M10 8v4M8 10h4',
+  zoomOut: 'M5 10a5 5 0 1010 0 5 5 0 00-10 0zM15 15l5 5M8 10h4',
+  fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  rename: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  lessons: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0012 3z',
 }
 
 export function el(tag, props = {}, ...children) {

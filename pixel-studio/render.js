@@ -40,10 +40,12 @@ function checker(ctx, x, y, w, h, size) {
 }
 
 /** Enlarged, gridded and numbered, with actual size and 2x beside it. */
-export function inspection(c, pixels, { marks = [] } = {}) {
-  const s = Math.max(4, Math.min(32, Math.floor(640 / Math.max(c.w, c.h))))
+/** The box is a part of the sprite to show larger ({x, y, w, h}); the numbers on the edges stay the sprite's own. */
+export function inspection(c, pixels, { marks = [], box } = {}) {
+  const b = box ?? { x: 0, y: 0, w: c.w, h: c.h }
+  const s = Math.max(4, Math.min(box ? 40 : 32, Math.floor(640 / Math.max(b.w, b.h))))
   const pad = 20
-  const [w, h] = [c.w * s, c.h * s]
+  const [w, h] = [b.w * s, b.h * s]
   const canvas = document.createElement('canvas')
   canvas.width = pad + w + 16 + c.w * 2
   canvas.height = pad + Math.max(h, c.h * 3 + 16)
@@ -51,29 +53,43 @@ export function inspection(c, pixels, { marks = [] } = {}) {
   ctx.fillStyle = '#2a2a31'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   checker(ctx, pad, pad, w, h, s)
-  drawPixels(ctx, c, pixels, s, { x: pad, y: pad })
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(pad, pad, w, h)
+  ctx.clip()
+  drawPixels(ctx, c, pixels, s, { x: pad - b.x * s, y: pad - b.y * s })
+  ctx.restore()
   ctx.font = '10px monospace'
   ctx.textBaseline = 'middle'
   const every = s >= 14 ? 2 : 8
-  for (let i = 0; i <= c.w; i++) {
+  for (let i = b.x; i <= b.x + b.w; i++) {
+    const at = pad + (i - b.x) * s
     ctx.fillStyle = i % 8 ? '#00000030' : '#00000080'
-    ctx.fillRect(pad + i * s, pad, 1, h)
+    ctx.fillRect(Math.min(at, pad + w - 1), pad, 1, h)
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
-    if (i < c.w && i % every === 0) ctx.fillText(String(i), pad + i * s + s / 2, pad / 2)
+    if (i < b.x + b.w && i % every === 0) ctx.fillText(String(i), at + s / 2, pad / 2)
   }
-  for (let j = 0; j <= c.h; j++) {
+  for (let j = b.y; j <= b.y + b.h; j++) {
+    const at = pad + (j - b.y) * s
     ctx.fillStyle = j % 8 ? '#00000030' : '#00000080'
-    ctx.fillRect(pad, pad + j * s, w, 1)
+    ctx.fillRect(pad, Math.min(at, pad + h - 1), w, 1)
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'right'
-    if (j < c.h && j % every === 0) ctx.fillText(String(j), pad - 4, pad + j * s + s / 2)
+    if (j < b.y + b.h && j % every === 0) ctx.fillText(String(j), pad - 4, at + s / 2)
   }
   ctx.strokeStyle = '#ff2d6f'
   ctx.lineWidth = 2
-  for (const m of marks) ctx.strokeRect(pad + m.x * s, pad + m.y * s, s, s)
+  for (const m of marks) if (m.x >= b.x && m.y >= b.y && m.x < b.x + b.w && m.y < b.y + b.h) ctx.strokeRect(pad + (m.x - b.x) * s, pad + (m.y - b.y) * s, s, s)
   drawPixels(ctx, c, pixels, 1, { x: pad + w + 16, y: pad })
   drawPixels(ctx, c, pixels, 2, { x: pad + w + 16, y: pad + c.h + 16 })
+  if (box) {
+    // Where the box sits in the whole sprite, at actual size beside it.
+    ctx.strokeStyle = '#ffd23f'
+    ctx.lineWidth = 1
+    ctx.strokeRect(pad + w + 16 + b.x - 0.5, pad + b.y - 0.5, b.w + 1, b.h + 1)
+    ctx.strokeRect(pad + w + 16 + b.x * 2 - 0.5, pad + c.h + 16 + b.y * 2 - 0.5, b.w * 2 + 1, b.h * 2 + 1)
+  }
   return canvas
 }
 

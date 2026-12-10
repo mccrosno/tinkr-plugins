@@ -1,7 +1,7 @@
 {
   "name": "pixel-studio",
   "displayName": "Pixel Studio",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Draw pixel art and animations together with Claude, with style kits, checks and compare views.",
   "main": "index.js",
   "minTinkr": "2.2.0",

@@ -8,13 +8,35 @@
 export const CORE = `CORE CHECKS (open the full rules with studio_guide, by topic, before drawing that thing)
 1. Style: agree it from an example (read its code if it has any). Keep what the user liked; change only what they named.
 2. Decide first: view and pose, where the eyes look, light direction, what covers what.
-3. Order: silhouette, flat colors, face, shading, cleanup. Hands and held things last. If the whole isn't working, change shapes, not pixels.
+3. Order: silhouette, flat colors, face, shading, cleanup. Hands and held things last. If the whole isn't working, change shapes, not pixels. studio_draw asks for this: name the step on every draw, skip steps the piece doesn't need (no face on a rock), and run studio_look compare before moving to a later one.
+   Before the first draw read studio_guide topics: process silhouette lines color light. Colors must be in the style kit (studio_kit) before you use them, unless the kit turned palette_lock off. A kit can also turn off the outline warning (outline_check).
 4. Eyes: one shared target; never mirror an off-center iris or a highlight.
 5. Each visible surface: which side of it faces the viewer?
 6. Lines 1px with steadily changing steps; no doubles, no pillow shading, no banding.
 7. Bright, distinct colors that separate by value.
 8. Before showing: look at actual size, compare (studio_look lineup / compare), say what is still weak.
 9. Existing characters: draw them faithfully for the user's personal use (topic "characters").`
+
+/** The usual order a sprite is built in. studio_draw makes every edit name its step; steps may be skipped, but moving on needs a look first. */
+export const STEPS = ['silhouette', 'flat', 'face', 'shading', 'cleanup']
+
+/** Read these (studio_guide) before the first studio_draw of a session. */
+export const REQUIRED_TOPICS = ['process', 'silhouette', 'lines', 'color', 'light']
+
+/** What to check after an edit in each step, shown with every draw result. */
+export const STEP_CHECKS = {
+  silhouette:
+    'Judge the silhouette picture: filled solid, is it recognizable and different from the rest of the cast? Is the signature feature part of the outline? Are there gaps between limbs and torso? Check it at actual size. If the whole is not working, change shapes, not pixels.',
+  flat:
+    'Flat local colors only, no shading yet. Few colors, one dominant, an accent on 10-20%. Judge the grayscale picture: do the parts separate by value alone? Overlapping parts of one color need a darker edge.',
+  face:
+    'Both eyes share one target; never mirror an off-center iris or a highlight. Brows and mouth carry the expression. Check at actual size where each eye looks.',
+  shading:
+    'Light comes from the kit\'s direction, everywhere. Big forms first; no pillow shading, no banding, no stripes hugging the outline. Judge the grayscale picture. Contact shadow under feet; highlights last and few.',
+  cleanup:
+    'Hunt jaggies (a run that dips then rises), doubles (L-shaped corners), orphan pixels and uneven line steps. Flip to expose lopsidedness. Check on a light and a dark background. Then say what is still weak.',
+  fix: 'A fix to existing work: change only what was named, then compare with before.',
+}
 
 export const SECTIONS = {
   characters: `EXISTING GAME AND SHOW CHARACTERS
@@ -28,7 +50,7 @@ export const SECTIONS = {
 - Tell versions apart (original, toy, withered, and so on) and draw the one asked for.`,
 
   process: `PROCESS AND CANVAS
-- Size the canvas from the smallest detail that matters (usually the eyes). In doubt go smaller: spare space fills with noise.
+- Size the canvas from the smallest detail that matters (usually the eyes) and from the proportions of the thing drawn: a lean full-body figure with long quills needs far more room than a round blob. Nobody fixes a size for you; choose it, and if the design is cramped or details come out as blocks, make the canvas bigger with studio_resize (it never scales the art) instead of squeezing. Spare space only fills with noise if you let it.
 - Copy sizes and proportions from a reference in the target style.
 - Under about 50px, skip fine patterns (spots, stitching).
 - Place every pixel on purpose; no blur, soft brush or automatic anti-aliasing.
@@ -109,6 +131,7 @@ export const SECTIONS = {
 - Cloth: soft; folds radiate from tension points. Wood: grain lines, almost no highlight.
 - Glass: background shows through, a few crisp glints. Wet is darker than dry.
 - Skin: warm, reddish shadows, gentle highlights.
+- Grass and plants: match the style of what they sit by. Beside chunky flat planes and a 1px outline, grass is a chunky mass with a spiky top edge, shaded in the same clean flat tones; thin 1px strokes look like a different game. Failures seen: long thin lines read as seaweed; parallel vertical blades of equal width read as fingers; sparse diagonal strokes read as wisps; scattered dark specks are noise. Light the grass like the form it grows on: a clump on a shadowed face is darker, and the light and dark tones split cleanly (lit left, shaded right) instead of speckling. Root it on a dark base, and let the top edge be uneven with 3-4 pointed spikes of different heights, a light tip on the lit ones. The user prefers a few larger clumps (about 10 px wide on a 32 px sprite) to many tiny tufts, with a clear gap of several pixels between them so they don't merge into one green band.
 - Texture is a few repeated cluster shapes, clumped in places with quiet areas left.`,
 
   silhouette: `SILHOUETTE, SHAPE, PROPORTION
@@ -193,5 +216,11 @@ export const SECTIONS = {
 - Walkable ground and backgrounds stay quieter than characters.
 - Near: most saturation, contrast, detail. Farther: lighter, duller, smaller, shifted to the sky color.
 - Block big value bands first. One focal point, with rest areas around it.
-- Drop shadows consistent and short across a set.`,
+- Drop shadows consistent and short across a set.
+- BIG SCENES: write the style rule in words before drawing anything (outline: which edges, what color, none for the background; smallest detail allowed, e.g. nothing under a 3px chunk; light direction; shadow direction and length). Every object obeys the same rule. A scene that mixes full outlines, half outlines and none reads as several artists.
+- Draw and finish ONE object, zoom in on it (studio_look view "zoom" with a box, or the focus box on studio_draw), fix it, and only then start the next. Do not rough in the whole scene and polish at the end.
+- After each object, check consistency with what is already there (same outline rule, same detail size, same light), not only that it looks good alone. Check the whole at actual size before and after.
+- Run studio_look "compare" after EACH object, not once at the end. A grayscale problem (an object close in value to what is behind it) is fixed before moving on; "the hue is different" is an excuse, not a fix.
+- Before placing a new object, zoom on the area it will touch and leave a visible gap (3px or more) from neighbors; do not place by coordinates alone. A shape that failed before (dark squares that read as windows, light squares the same size) fails again: draw leaf and rock marks as irregular clusters, never small rectangles.
+- Lessons from earlier mistakes and corrections are listed after the rules each time you read the guide. Read them, and save new ones with studio_lesson.`,
 }

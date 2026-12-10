@@ -2,6 +2,7 @@
 
 import { toFile, fromFile, fromImage, uniqueName } from '../files.js'
 import { exportSheet, bytes } from '../render.js'
+import { newId } from '../model.js'
 
 async function readImage(file) {
   const image = await createImageBitmap(file)
@@ -55,9 +56,30 @@ export function createActions({ api, store }) {
       }
       input.click()
     },
-    async save() {
+    async rename(c) {
+      const others = store.doc.characters.filter((o) => o !== c).map((o) => o.name.toLowerCase())
+      const answer = await api.alerts.fire({
+        title: `Rename ${c.name}`, input: 'text', inputValue: c.name, confirmButton: 'Rename', cancelButton: 'Cancel',
+        validate: (v) => (!String(v).trim() ? 'Give it a name' : others.includes(String(v).trim().toLowerCase()) ? 'Already used' : undefined),
+      })
+      if (!answer.isConfirmed) return
+      c.name = String(answer.value).trim()
+      store.changed()
+    },
+    async duplicate(c) {
+      const copy = structuredClone(c)
+      copy.id = newId()
+      copy.name = uniqueName(`${c.name} copy`, store.doc.characters.map((o) => o.name))
+      copy.reference = null
+      const reference = await store.reference(c)
+      store.doc.characters.splice(store.doc.characters.indexOf(c) + 1, 0, copy)
+      store.view.screen = 'draw'
+      store.select(copy)
+      if (reference) await store.setReference(copy, reference)
+    },
+    async save(target) {
       try {
-        const c = store.active()
+        const c = target ?? store.active()
         const text = toFile(c, store.kitOf(c), await store.reference(c))
         const path = await api.files.save({ name: `${c.name}.sprite.json`, data: new TextEncoder().encode(text) })
         if (path) api.notifications.info(`Saved ${path}`)
@@ -65,9 +87,9 @@ export function createActions({ api, store }) {
         report(error)
       }
     },
-    async exportPng() {
+    async exportPng(target) {
       try {
-        const c = store.active()
+        const c = target ?? store.active()
         const path = await api.files.save({ name: `${c.name}.png`, data: await bytes(exportSheet(c).canvas) })
         if (path) api.notifications.info(`Saved ${path}`)
       } catch (error) {

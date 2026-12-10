@@ -2,7 +2,8 @@
 // text grid, so it can see exactly what it did.
 
 import * as m from './model.js'
-import { CORE, SECTIONS } from './guide.js'
+import { CORE, SECTIONS, STEPS, STEP_CHECKS, REQUIRED_TOPICS } from './guide.js'
+import { lessonsText, addLesson, editLesson, removeLesson, relevant } from './lessons.js'
 import { matchView } from './match.js'
 import { layersOf, runLayered, flatten, LAYER_COMMANDS } from './layers.js'
 import { inspection, sheet, attachment, exportSheet, bytes, sprite } from './render.js'
@@ -26,16 +27,55 @@ export function registerTools(api, store) {
     return { c, anim, index, pixels: c.anims[anim].frames[index], kit: store.kitOf(c) }
   }
 
-  const report = async ({ c, anim, index }, lead, focus) => {
+  // What this session has done, so the process can be enforced. Lost when the plugin
+  // reloads, which is fine: a new session reads the guide again.
+  const read = new Set()
+  const progress = new Map() // character id -> { reached: index in STEPS or -1, compared: looked since the last edit }
+
+  const progressOf = (c) => {
+    let s = progress.get(c.id)
+    if (!s) {
+      // Art that was there before this session counts as finished.
+      const drawn = c.anims.some((a) => a.frames.some((f) => f.some(Boolean)))
+      s = { reached: drawn ? STEPS.length - 1 : -1, compared: true }
+      progress.set(c.id, s)
+    }
+    return s
+  }
+
+  /** Throws unless this edit follows the process. */
+  const gate = (c, step) => {
+    const missing = REQUIRED_TOPICS.filter((n) => !read.has(n))
+    if (missing.length) throw new Error(`Read the rules before drawing: studio_guide with topics "${missing.join(' ')}". Real pixel artists decide the silhouette, palette and light first; this takes one call.`)
+    const s = progressOf(c)
+    // Steps may be skipped (a rock has no face, a tile no silhouette step), but moving
+    // on to a later one means looking at the work so far first.
+    const at = STEPS.indexOf(step)
+    if (at > s.reached && !s.compared) {
+      throw new Error(`Before moving on to "${step}", look at what you have: studio_look with view "compare" (silhouette and grayscale values). Say what is weak, fix it with step "${STEPS[s.reached] ?? 'fix'}", then continue.`)
+    }
+    return s
+  }
+
+  const report = async ({ c, anim, index }, lead, focus, { step, marks = [] } = {}) => {
     const kit = store.kitOf(c)
     const pixels = c.anims[anim].frames[index]
     const problems = m.checks(c, pixels, kit)
     const reference = await store.reference(c)
-    const attachments = [attachment(inspection(c, pixels), 'enlarged, with actual size')]
+    // A focus box ("X Y W H") zooms in: the enlarged picture shows just that part, as big as it will go.
+    let region = null
+    if (focus) {
+      const n = focus.trim().split(/\s+/).map(Number)
+      if (n.length !== 4 || !n.every(Number.isInteger) || n[2] < 2 || n[3] < 2) throw new Error('The box is "X Y W H": whole numbers, at least 2 wide and tall, in sprite pixels (see the numbers on the picture edges)')
+      const [x, y] = [Math.max(0, Math.min(c.w - 1, n[0])), Math.max(0, Math.min(c.h - 1, n[1]))]
+      region = { x, y, w: Math.min(n[2], c.w - x), h: Math.min(n[3], c.h - y) }
+    }
+    const attachments = [attachment(inspection(c, pixels, { marks, box: region }), `${region ? `zoomed on ${region.x},${region.y} ${region.w}x${region.h} (yellow boxes at right show where it sits); ` : ''}enlarged, with actual size${marks.length ? '; pink boxes are the pixels this edit changed' : ''}`)]
+    if (step === 'silhouette') attachments.push(attachment(sheet([{ c, pixels, label: 'silhouette', mode: 'silhouette' }]), 'silhouette'))
+    else if (step && step !== 'fix') attachments.push(attachment(sheet([{ c, pixels, label: 'values', mode: 'values' }]), 'grayscale values'))
     let match = null
     if (reference) {
-      const box = focus ? focus.trim().split(/\s+/).map(Number) : [0, 0, c.w, c.h]
-      if (box.length !== 4 || !box.every(Number.isInteger) || box[2] < 4 || box[3] < 4 || box[2] > 128 || box[3] > 128) throw new Error('focus is "X Y W H"')
+      const box = region && region.w >= 4 && region.h >= 4 ? [region.x, region.y, region.w, region.h] : [0, 0, c.w, c.h]
       match = await matchView(reference, c, pixels, box)
       attachments.push(attachment(match.canvas, 'original, yours, shape difference'))
     }
@@ -48,6 +88,9 @@ export function registerTools(api, store) {
         `${c.name} (${c.w}x${c.h}), ${c.anims[anim].name} frame ${index + 1} of ${c.anims[anim].frames.length}. Kit "${kit.name}": outline ${kit.outline || 'none'}, light from ${kit.light}. ${kit.notes}`,
         m.textGrid(c, pixels, kit),
         problems.length ? `Checks:\n- ${problems.map((p) => p.text).join('\n- ')}` : 'Checks: nothing found.',
+        step
+          ? `Step "${step}". ${STEP_CHECKS[step]}\nNext: judge it (studio_look view "compare"), fix what is weak, and only then ${step === 'fix' ? 'finish' : STEPS[STEPS.indexOf(step) + 1] ? `move on (usually "${STEPS[STEPS.indexOf(step) + 1]}"; skip steps this piece doesn't need)` : 'say what is still weak'}.`
+          : '',
       ].join('\n\n'),
       attachments,
     }
@@ -74,7 +117,7 @@ export function registerTools(api, store) {
       message: [
         `Characters: ${store.doc.characters.map((c) => `${c.name} ${c.w}x${c.h} kit "${c.kit}" [${c.anims.map((a) => `${a.name}:${a.frames.length}`).join(' ')}]${c.reference ? ' has reference' : ''}`).join('; ') || 'none'}`,
         `On screen: ${store.active()?.name ?? 'none'}`,
-        ...store.doc.kits.map((k) => `Kit "${k.name}": outline ${k.outline || 'none'}, light ${k.light}, ${k.ramps.map((r) => `${r.name} ${r.colors.join(' ')}`).join(' | ')}. ${k.notes}`),
+        ...store.doc.kits.map((k) => `Kit "${k.name}": outline ${k.outline || 'none'}${k.outlineCheck === false ? ' (warning off)' : ''}, ${k.paletteLock === false ? 'palette lock off, ' : ''}light ${k.light}, ${k.ramps.map((r) => `${r.name} ${r.colors.join(' ')}`).join(' | ')}. ${k.notes}`),
         CORE,
       ].join('\n'),
     }),
@@ -89,7 +132,48 @@ export function registerTools(api, store) {
       const names = topics.trim() === 'all' ? Object.keys(SECTIONS) : topics.split(/[\s,]+/).filter(Boolean)
       const unknown = names.filter((n) => !Object.hasOwn(SECTIONS, n))
       if (unknown.length || !names.length) throw new Error(`Topics: ${Object.keys(SECTIONS).join(', ')}, all`)
-      return { ok: true, message: names.map((n) => SECTIONS[n]).join('\n\n') }
+      names.forEach((n) => read.add(n))
+      // Lessons come with every read, for the character on screen, so the required read
+      // always includes them.
+      return { ok: true, message: [...names.map((n) => SECTIONS[n]), lessonsText(store.lessons, store.active()?.kit)].join('\n\n') }
+    },
+  })
+
+  tool({
+    name: 'studio_lesson',
+    description: 'Pixel Studio: the lessons list, what went wrong before so it is not repeated. studio_guide shows the relevant ones. Save one when the user corrects you, or when you only spot a weak spot on a second look. Write it as a check that holds in any style (general); a preference for how ONE style kit should look goes in with "kit". Keep them short, and edit an existing lesson instead of adding a near copy.',
+    input: {
+      action: text('What to do', false, { enum: ['add', 'edit', 'remove', 'list'] }),
+      id: text('Lesson id, for edit and remove', true),
+      rule: text('One sentence: what to do or avoid (add; edit to change)', true),
+      wrong: text('What went wrong, concretely (optional)', true),
+      check: text('How to notice it in any style; required for a general lesson', true),
+      kit: text('A kit name makes it a lesson for that kit only; leave out for a general one', true),
+      source: text('"user" if the user corrected this, "self" if you noticed it (default)', true, { enum: ['user', 'self'] }),
+    },
+    run(input) {
+      const { action, id } = input
+      if (action === 'list') {
+        const kit = store.active()?.kit
+        const { general, forKit } = relevant(store.lessons, kit)
+        const others = store.lessons.filter((l) => l.scope === 'kit' && l.kit !== kit)
+        const show = (l) => `[${l.id}] ${l.rule} | went wrong: ${l.wrong || '-'} | check: ${l.check || '-'} | ${l.source} ${l.date}`
+        return {
+          ok: true,
+          message: [`General (${general.length}):`, ...general.map(show), `Kit "${kit}" (${forKit.length}):`, ...forKit.map(show), others.length ? `Other kits (${others.length}):` : '', ...others.map((l) => `[${l.id}] (${l.kit}) ${show(l)}`)].filter(Boolean).join('\n'),
+        }
+      }
+      let lesson
+      if (action === 'add') lesson = addLesson(store.lessons, input, store.doc.kits)
+      else if (action === 'edit') {
+        if (!id) throw new Error('Give the lesson "id" (studio_lesson list shows them)')
+        lesson = editLesson(store.lessons, id, input, store.doc.kits)
+      } else if (action === 'remove') {
+        if (!id) throw new Error('Give the lesson "id" (studio_lesson list shows them)')
+        lesson = removeLesson(store.lessons, id)
+      } else throw new Error('action is add, edit, remove or list')
+      store.lessonsChanged()
+      return { ok: true, message: `${action === 'add' ? 'Saved' : action === 'edit' ? 'Changed' : 'Removed'} lesson [${lesson.id}] (${lesson.scope === 'kit' ? `kit "${lesson.kit}"` : 'any style'}): ${lesson.rule}` }
     },
   })
 
@@ -111,6 +195,50 @@ export function registerTools(api, store) {
       store.view.screen = 'draw'
       store.select(c)
       return report({ c, anim: 0, index: 0 }, `Made.\n\n${CORE}`)
+    },
+  })
+
+  tool({
+    name: 'studio_resize',
+    description: "Pixel Studio: change a character's canvas size, any time, without scaling the art. Existing pixels keep their size and are placed with their top-left corner at offset_x, offset_y on the new canvas (default 0, 0); use offsets to add room on the left or top. Refuses if it would cut off drawn pixels. Cannot be undone with undo. Don't squeeze a design into a canvas that is too small: make it bigger (up to 128) when detail needs room, and bigger early is cheaper than late.",
+    input: {
+      character: WHO,
+      width: number('New width, 4 to 128'),
+      height: number('New height, 4 to 128'),
+      offset_x: number('Where the old canvas starts on the new one, from the left (default 0)', true),
+      offset_y: number('Where the old canvas starts on the new one, from the top (default 0)', true),
+    },
+    run({ character, width, height, offset_x = 0, offset_y = 0 }) {
+      const c = store.find(character)
+      if (!c) throw new Error(character ? `No character "${character}"` : 'No characters yet: use studio_new')
+      const was = `${c.w}x${c.h}`
+      m.resizeCharacter(c, width, height, offset_x, offset_y)
+      // Undo snapshots hold pixels of the old size, so they can't be used any more.
+      const h = store.history(c)
+      h.undo.length = 0
+      h.redo.length = 0
+      store.changed()
+      return { ok: true, message: `${c.name} is now ${c.w}x${c.h} (was ${was}). Pixels were moved by ${offset_x},${offset_y}; nothing was scaled. Undo history for it was cleared.` }
+    },
+  })
+
+  tool({
+    name: 'studio_delete',
+    description: "Pixel Studio: delete a character and all its frames. This can't be undone, so only use it when the user has asked for that character to go. The exact name is required; there is no default.",
+    input: { character: text('Exact name of the character to delete') },
+    async run({ character }) {
+      const c = store.doc.characters.find((item) => item.name.toLowerCase() === character.trim().toLowerCase())
+      if (!c) throw new Error(`No character "${character}". Characters: ${store.doc.characters.map((item) => item.name).join(', ') || 'none'}`)
+      const wasActive = store.active() === c
+      store.doc.characters = store.doc.characters.filter((other) => other !== c)
+      if (wasActive) {
+        store.setActive(store.doc.characters[0]?.id ?? null)
+        Object.assign(store.view, { anim: 0, frame: 0, mark: null, playing: false })
+        if (store.view.screen !== 'lineup') store.view.screen = 'draw'
+      }
+      if (c.reference) await api.data.remove(c.reference).catch((e) => api.log.warn(String(e)))
+      store.changed()
+      return { ok: true, message: `Deleted ${c.name}. Left: ${store.doc.characters.map((item) => item.name).join(', ') || 'none'}.` }
     },
   })
 
@@ -143,8 +271,10 @@ export function registerTools(api, store) {
       outline: text('Hex color of outlines, or "none"', true),
       light: text('Where the light comes from, e.g. "top left"', true),
       notes: text('Proportions and style rules in words', true),
+      outline_check: { type: 'boolean', optional: true, description: 'false stops the "edge pixels lack the outline" warning, for styles with no plain outline (none, selective, colored). Default true.' },
+      palette_lock: { type: 'boolean', optional: true, description: 'false lets studio_draw use colors that are not in the kit (and stops the off-kit warning), for sketching or styles with many colors. Default true.' },
     },
-    run({ name, ramps, outline, light, notes }) {
+    run({ name, ramps, outline, light, notes, outline_check, palette_lock }) {
       const color = (value) => {
         const result = m.hex(value)
         if (!result) throw new Error(`"${value}" is not a hex color`)
@@ -158,23 +288,44 @@ export function registerTools(api, store) {
       if (line !== undefined) kit.outline = line
       if (light !== undefined) kit.light = light
       if (notes !== undefined) kit.notes = notes
+      // Kept only when off, so a kit that never touched them stays as it was.
+      for (const [key, value] of [['outlineCheck', outline_check], ['paletteLock', palette_lock]]) {
+        if (value === undefined) continue
+        if (value === false) kit[key] = false
+        else delete kit[key]
+      }
       store.changed()
-      return { ok: true, message: `Kit "${name}" saved: outline ${kit.outline || 'none'}, light ${kit.light}, ${kit.ramps.map((r) => `${r.name} ${r.colors.join(' ')}`).join(' | ')}` }
+      return { ok: true, message: `Kit "${name}" saved: outline ${kit.outline || 'none'}${kit.outlineCheck === false ? ' (outline warning off)' : ''}, light ${kit.light}, ${kit.paletteLock === false ? 'palette lock off, ' : ''}${kit.ramps.map((r) => `${r.name} ${r.colors.join(' ')}`).join(' | ')}` }
     },
   })
 
   tool({
     name: 'studio_draw',
-    description: `Pixel Studio: draw on one frame and get back an enlarged picture with coordinates, the pixels as text and checks. x goes right and y down, from 0. COLOR is a key letter from the grid, #hex or . for empty. One command a line:\n${LAYER_COMMANDS}\n${m.COMMANDS}\nDrawing commands change only the current layer; the grid shows all layers together. Keep parts that overlap (body, held object, arms) on their own layers.`,
+    description: `Pixel Studio: draw on one frame and get back an enlarged picture with coordinates, the pixels as text and checks. x goes right and y down, from 0. COLOR is a key letter from the grid, #hex or . for empty. One command a line:\n${LAYER_COMMANDS}\n${m.COMMANDS}\nDrawing commands change only the current layer; the grid shows all layers together. Keep parts that overlap (body, held object, arms) on their own layers.\nProcess, enforced: read studio_guide (process silhouette lines color light) first; every draw names its step (${STEPS.join(' > ')}, or "fix" for changing finished work); skip steps the piece doesn't need (no face on a rock), but run studio_look view "compare" before moving to a later step; colors must already be in the character's style kit unless the kit turned palette_lock off (studio_kit). A kit can also turn off the outline warning (outline_check false).`,
     input: {
-      commands: text('The commands, one a line'), character: WHO, animation: ANIM, frame: FRAME,
-      focus: text('"X Y W H": compare just this box with the reference, enlarged. Use it on the part being drawn.', true),
+      commands: text('The commands, one a line'),
+      step: text(`Which step this edit belongs to: ${STEPS.join(', ')}, or fix`, false, { enum: [...STEPS, 'fix'] }),
+      character: WHO, animation: ANIM, frame: FRAME,
+      focus: text('"X Y W H": zoom in on this box of the sprite (enlarged as far as it goes, and compared with the reference if there is one). Use it on the part being drawn, especially in a big scene.', true),
     },
     run(input) {
       const t = target(input)
+      const state = gate(t.c, input.step)
       const layers = runLayered(t.c, layersOf(t.c, t.anim, t.index), t.kit, input.commands)
       const next = flatten(layers, t.c.w * t.c.h)
+      // The palette is locked to the kit; colors already in the picture may stay.
+      const allowed = new Set([...m.kitColors(t.kit), t.kit.outline].filter(Boolean))
+      const there = new Set(t.pixels.filter(Boolean))
+      const fresh = t.kit.paletteLock === false ? [] : [...new Set(next.filter(Boolean))].filter((p) => !allowed.has(p) && !there.has(p))
+      if (fresh.length) {
+        throw new Error(`Colors not in the kit "${t.kit.name}": ${fresh.slice(0, 8).join(' ')}. Choose the palette first: add them to a ramp with studio_kit (it replaces all ramps, so send the existing ones too), then draw. Or, if this style should not lock its palette, turn it off with studio_kit palette_lock false.`)
+      }
       const count = m.changed(t.pixels, next)
+      const marks = []
+      if (count <= 40) next.forEach((p, i) => { if (p !== t.pixels[i]) marks.push({ x: i % t.c.w, y: Math.floor(i / t.c.w) }) })
+      const at = STEPS.indexOf(input.step)
+      if (at > state.reached) state.reached = at
+      state.compared = false
       // Saved even when nothing visible changed: hidden pixels and layer order matter.
       store.remember(t.c)
       const a = t.c.anims[t.anim]
@@ -182,16 +333,20 @@ export function registerTools(api, store) {
       if (count) a.frames[t.index] = next
       store.view.screen = 'draw'
       store.select(t.c, t.anim, t.index)
-      return report(t, `${count} pixel(s) changed.`, input.focus)
+      return report(t, `${count} pixel(s) changed.`, input.focus, { step: input.step, marks })
     },
   })
 
   tool({
     name: 'studio_look',
     description:
-      'Pixel Studio: look without changing. "frame" is the enlarged picture and text grid; "compare" shows before the last edit, now, silhouette, grayscale values and the reference; "frames" all frames of an animation; "lineup" every character side by side, to catch style drift.',
+      'Pixel Studio: look without changing. "frame" is the enlarged picture and text grid; "compare" shows before the last edit, now, silhouette, grayscale values and the reference; "frames" all frames of an animation; "lineup" every character side by side, to catch style drift; "zoom" is one part of the sprite (give box) enlarged as far as it goes: use it to check one object at a time in a big scene.',
     readOnly: true,
-    input: { view: text('What to see', false, { enum: ['frame', 'compare', 'frames', 'lineup'] }), character: WHO, animation: ANIM, frame: FRAME },
+    input: {
+      view: text('What to see', false, { enum: ['frame', 'zoom', 'compare', 'frames', 'lineup'] }),
+      box: text('For "zoom": "X Y W H" in sprite pixels, e.g. "70 40 30 24"', true),
+      character: WHO, animation: ANIM, frame: FRAME,
+    },
     async run(input) {
       if (input.view === 'lineup') {
         if (!store.doc.characters.length) throw new Error('No characters yet')
@@ -203,6 +358,10 @@ export function registerTools(api, store) {
       }
       const t = target(input)
       if (input.view === 'frame') return report(t, '')
+      if (input.view === 'zoom') {
+        if (!input.box) throw new Error('view "zoom" needs box: "X Y W H"')
+        return report(t, `Zoomed on ${input.box}.`, input.box)
+      }
       const { c, anim, index, pixels } = t
       if (input.view === 'frames') {
         const frames = c.anims[anim].frames
@@ -212,6 +371,7 @@ export function registerTools(api, store) {
           attachments: [attachment(sheet(frames.map((f, i) => ({ c, pixels: f, label: String(i + 1) }))), 'frames')],
         }
       }
+      progressOf(c).compared = true
       const before = store.before(c, anim, index)
       const items = [
         ...(before ? [{ c, pixels: before, label: 'before' }] : []),
@@ -307,6 +467,10 @@ export function registerTools(api, store) {
       const a = t.c.anims[t.anim]
       a.stacks = { ...a.stacks, [t.index]: layers }
       a.frames[t.index] = flatten(layers, t.c.w * t.c.h)
+      // A trace is a silhouette with flat colors: the next step is the face.
+      const state = progressOf(t.c)
+      state.reached = Math.max(state.reached, STEPS.indexOf('flat'))
+      state.compared = false
       store.view.screen = 'draw'
       store.select(t.c, t.anim, t.index)
       return report(t, 'Traced.')
