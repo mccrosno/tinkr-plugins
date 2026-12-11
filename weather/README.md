@@ -1,6 +1,6 @@
 # Weather
 
-A weather panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins): current conditions, the next 24 hours and a 7-day forecast. Forecasts come from [Open-Meteo](https://open-meteo.com/), which needs no API key. The panel rearranges itself to fit narrow, wide or short spaces.
+A weather panel for [Tinkr](https://github.com/mccrosno/tinkr): current conditions, the next 24 hours and a 7-day forecast. Forecasts come from [Open-Meteo](https://open-meteo.com/), which needs no API key. The panel rearranges itself to fit narrow, wide or short spaces.
 
 ## How it finds you
 

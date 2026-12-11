@@ -1,6 +1,6 @@
 # Infernal
 
-A first-person shooter in the style of DOOM, running in a [Tinkr](https://github.com/mccrosno/tinkr-plugins) panel. It's an homage built from scratch, not a port: every texture, monster, weapon, sound and song is generated in code, and nothing is taken from the original game. The sound effects are made with [ZzFX](https://github.com/KilledByAPixel/ZzFX) by Frank Force (MIT license).
+A first-person shooter in the style of DOOM, running in a [Tinkr](https://github.com/mccrosno/tinkr) panel. It's an homage built from scratch, not a port: every texture, monster, weapon, sound and song is generated in code, and nothing is taken from the original game. The sound effects are made with [ZzFX](https://github.com/KilledByAPixel/ZzFX) by Frank Force (MIT license).
 
 ## What's in it
 
