@@ -1,6 +1,6 @@
 # Flight Deck
 
-A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that shows what the session of the chat on screen is doing, for Claude, Codex, OpenCode and Grok chats: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
+A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr) that shows what the session of the chat on screen is doing, for Claude, Codex, OpenCode and Grok chats: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
 
 ## The agents
 

@@ -1,6 +1,6 @@
 # tinkr-plugins
 
-My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop app that combines a chat with Claude, an editor and a terminal. Each plugin lives in its own folder, most with a README giving details and settings.
+My plugins for [Tinkr](https://github.com/mccrosno/tinkr), the desktop app that combines a chat with Claude, an editor and a terminal. Each plugin lives in its own folder with a README giving details and settings. To write your own, see Tinkr's [plugin guide](https://github.com/mccrosno/tinkr/blob/main/docs/plugins.md) and its [example plugins](https://github.com/mccrosno/tinkr/tree/main/examples/plugins).
 
 ## Plugins
 
@@ -24,7 +24,11 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr-plugins), the desktop a
 2. Keep the folder name as it is. Tinkr requires it to match the `"name"` in the plugin's `plugin.json`.
 3. Approve the plugin when Tinkr asks the first time it sees it.
 
-Plugins can also be turned on and off from Tinkr's plugin settings. Themes (aurora-fjord and lavender-synthwave) are picked in the Appearance panel.
+Plugins can be turned on and off from the Plugins panel, and their settings are under Settings > Plugin settings. Themes (aurora-fjord and lavender-synthwave) are picked in the Appearance panel; their folders can go in `~/.config/tinkr/themes` instead, which is where Tinkr puts a theme it installs.
+
+Tinkr's "Install from Git" installs a repository whose top folder is a plugin, so it can't install from this collection as a whole. Copy a folder as described above, or clone the repository and copy from it.
+
+Some plugins need a newer Tinkr than others (Flight Deck and Pixel Studio need 2.2); a plugin that needs more than you have shows as failed, with the reason.
 
 ## Layout
 
