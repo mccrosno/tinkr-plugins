@@ -372,7 +372,7 @@ function ipPlace(latitude, longitude, city, region, country) {
   return { lat, lon, name: [city, region || country].filter(Boolean).join(', '), source: 'ip' }
 }
 
-/** "Starkville, Mississippi" for a point, or null. */
+/** "Austin, Texas" for a point, or null. */
 async function placeName(lat, lon) {
   const r = await getJson(`${REVERSE_URL}?latitude=${lat}&longitude=${lon}&localityLanguage=en`)
   const town = r.city || r.locality
@@ -380,7 +380,7 @@ async function placeName(lat, lon) {
   return [town, region].filter(Boolean).join(', ') || null
 }
 
-/** A typed place such as "Starkville" or "Starkville, MS" to coordinates. */
+/** A typed place such as "Austin" or "Austin, TX" to coordinates. */
 async function geocode(text) {
   // The geocoder matches the town name only, so search with what comes before a comma
   // and use the rest to pick between towns of the same name.

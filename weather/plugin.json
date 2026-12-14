@@ -6,7 +6,7 @@
   "main": "index.js",
   "permissions": ["run:powershell"],
   "settings": [
-    { "key": "location", "label": "Location", "description": "Leave empty to use your current location. Or type a place, such as \"Starkville, MS\" or \"London, UK\".", "type": "text", "default": "", "placeholder": "Current location" },
+    { "key": "location", "label": "Location", "description": "Leave empty to use your current location. Or type a place, such as \"Austin, TX\" or \"London, UK\".", "type": "text", "default": "", "placeholder": "Current location" },
     { "key": "useWindowsLocation", "label": "Use Windows location services", "description": "Asks Windows for your position through PowerShell. Turn off to use the approximate location from your IP address instead.", "type": "boolean", "default": true },
     { "key": "units", "label": "Units", "type": "select", "default": "imperial",
       "options": [{ "value": "imperial", "label": "Fahrenheit, mph, inches" }, { "value": "metric", "label": "Celsius, km/h, mm" }] },

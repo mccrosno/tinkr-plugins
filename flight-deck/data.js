@@ -47,7 +47,7 @@ export function prettyModel(id) {
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
 
-/** "C--Users-me-GitHub-BPOS3" or a cwd -> "BPOS3". */
+/** "C--Users-me-GitHub-my-app" or a cwd -> "my-app". */
 export function prettyProject(cwd, slug) {
   if (cwd) return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd
   return (slug || '').split('-').filter(Boolean).pop() || slug || ''
