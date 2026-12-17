@@ -6,13 +6,8 @@ export const CSS = `
 .fd [hidden], .fd-strip [hidden], .fd-strip-wrap[hidden] { display: none !important; }
 .fd-top { display: flex; flex-direction: column; padding: 2px 14px 12px; }
 .fd-status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.fd-doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-elapsed { margin-left: auto; font-weight: 400; color: var(--tk-text-muted); }
-.fd-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tk-tree-line); }
-.fd-dot:not([data-kind="idle"]) { background: var(--tk-status-running); animation: fd-pulse 1.2s ease-in-out infinite alternate; }
-.fd-dot[data-kind="waiting"] { background: var(--tk-status-waiting); }
-@keyframes fd-pulse { to { opacity: .4; } }
-.fd-about { padding-left: 16px; color: var(--tk-text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-about { margin-top: 6px; color: var(--tk-text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-notice { margin-top: 8px; color: var(--tk-text-muted); overflow-wrap: anywhere; }
 .fd-error, .fd-error-text { color: var(--tk-danger) !important; }
 .fd-big { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; }
@@ -43,19 +38,9 @@ export const CSS = `
 .fd-limit-top { display: flex; align-items: baseline; gap: 8px; }
 .fd-limit-top small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tk-text-muted); font-size: 11px; }
 .fd-limit-top b { margin-left: auto; }
-.fd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; }
+.fd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .fd-stats:empty { display: none; }
-.fd-stats > div { min-width: 0; }
-.fd-stats b { display: block; font-size: 14px; font-weight: 600; }
-.fd-stats small { display: block; color: var(--tk-text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.fd-section { border-top: 1px solid var(--tk-border); }
-.fd-section summary { display: flex; align-items: center; gap: 7px; padding: 8px 14px; list-style: none; cursor: pointer; }
-.fd-section summary::-webkit-details-marker { display: none; }
-.fd-section summary::before { content: '›'; width: 8px; color: var(--tk-text-muted); transition: rotate .12s; }
-.fd-section[open] summary::before { rotate: 90deg; }
-.fd-section summary:hover { background: var(--tk-surface-2); }
-.fd-note { margin-left: auto; color: var(--tk-text-muted); font-size: 11px; }
 .fd-body { padding: 0 14px 10px 29px; }
 .fd-kv { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--tk-text-muted); }
 .fd-kv span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -102,7 +87,7 @@ export const CSS = `
    down 1px to cover the box's top border where they join. */
 [data-tk-slot="flight-deck"] { order: 99; }
 div:has(> [data-tk-slot="flight-deck"]) { padding-bottom: 0; }
-.fd-strip-wrap { display: flex; justify-content: center; margin-bottom: -1px; }
+.fd-strip-wrap { display: flex; justify-content: flex-start; margin-bottom: -1px; }
 .fd-strip-wrap, div:has(> [data-tk-slot="flight-deck"]) + form [data-tk-part="chat.composer"] { --fd-bg: rgb(from var(--tk-surface) r g b / 1); }
 /* The box is made solid too, so the tab and the box are one color with no seam. */
 div:has(> [data-tk-slot="flight-deck"]) + form [data-tk-part="chat.composer"] { background-color: var(--fd-bg); }
@@ -119,9 +104,12 @@ div:has(> [data-tk-slot="flight-deck"]) + form [data-tk-part="chat.composer"] { 
 .fd-strip::before { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--fd-glow, none); clip-path: inset(-60px -60px 6px -60px); pointer-events: none; }
 .fd-strip::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 2px; background: var(--fd-fill, var(--fd-bg)); }
 /* The curves where the tab meets the box. */
-.fd-flare { position: absolute; bottom: 0; width: var(--fd-flare, 13px); height: var(--fd-flare, 13px); overflow: visible; pointer-events: none; }
+/* The line is drawn centered on the borders it joins: half a border up from the tab's bottom (the
+   box's top border) and half a border out from the tab's side. Its height is what is left of the
+   tab's side below the corner, so the curve starts exactly where the corner ends. */
+.fd-flare { position: absolute; bottom: 0; overflow: visible; pointer-events: none; }
 .fd-flare-left { right: 100%; }
-.fd-flare-right { left: 100%; scale: -1 1; }
+.fd-flare-right { left: 100%; }
 .fd-flare-fill { fill: var(--fd-fill, var(--fd-bg)); }
 .fd-flare-line { fill: none; stroke: var(--fd-line, var(--tk-composer-border)); stroke-width: var(--fd-width, 1px); vector-effect: non-scaling-stroke; }
 /* Queued messages sit between the slot and the box: then the tab stands alone. */
@@ -145,5 +133,5 @@ div:has(+ form [data-tk-part="chat.queue"]) .fd-flare { display: none; }
 .fd-ring[data-level="danger"] .fd-ring-val { stroke: var(--tk-danger); }
 .fd-ring .fd-ring-tick { stroke: var(--tk-text); stroke-width: 1.4; stroke-linecap: round; }
 
-.fd.fd-no-motion .fd-dot, .fd.fd-no-motion .tk-status-dot { animation: none !important; }
+.fd.fd-no-motion .tk-status-dot { animation: none !important; }
 `

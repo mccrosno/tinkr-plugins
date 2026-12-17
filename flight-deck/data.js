@@ -47,7 +47,7 @@ export function prettyModel(id) {
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
 }
 
-/** "C--Users-me-GitHub-my-app" or a cwd -> "my-app". */
+/** "C--Users-me-GitHub-BPOS3" or a cwd -> "BPOS3". */
 export function prettyProject(cwd, slug) {
   if (cwd) return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd
   return (slug || '').split('-').filter(Boolean).pop() || slug || ''
@@ -228,6 +228,13 @@ export function summarizeUsage(raw) {
   }
 }
 
+/** How far through the calendar month (UTC) we are, 0 to 1, and when it ends: credits reset on the 1st. */
+export function monthProgress(now = new Date()) {
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  return { elapsed: (now.getTime() - start) / (end - start), end }
+}
+
 // ---- Formatting ----
 
 /** A time of day, with the weekday when it isn't today. */
@@ -264,6 +271,27 @@ export function fmtCost(d) {
   if (d === 0) return '$0.00'
   if (d < 0.01) return '<$0.01'
   return `$${d < 100 ? d.toFixed(2) : Math.round(d).toLocaleString()}`
+}
+
+/** What an Enterprise chat's billed figure (index.js billed()) means, for its tooltip. */
+export function billedTip(b, estimate) {
+  const since = `since ${fmtWhen(b.since)}`
+  // The tokens haven't been measured yet, so this is the whole account movement.
+  if (b.tokens == null) {
+    return `Billed to your credits ${since}: ${fmtCost(b.moved)} of movement on the account's credits meter. Splitting it between chats is still loading, so anything else run on the account meanwhile is included for now.`
+  }
+  const lines = []
+  if (b.others < 0.005) {
+    lines.push(`Billed to your credits ${since}: the credits meter moved ${fmtCost(b.moved)} and no other chat on this machine ran in that time.`)
+  } else {
+    lines.push(
+      `This chat's share of what your credits moved ${since}: ${fmtCost(b.moved)} in all, split between the chats that ran, by what their tokens cost at API prices (this chat ${fmtCost(b.tokens)} of ${fmtCost(b.tokens + b.others)}).`,
+    )
+  }
+  if (b.outside) lines.push('The credits moved more than the chats on this machine explain, so something else on the account (another device or app) is included in the split.')
+  if (estimate != null) lines.push(`This chat's whole session at API prices: about ${fmtCost(estimate)}.`)
+  lines.push('Credits show whole cents and are read about once a minute.')
+  return lines.join('\n')
 }
 
 export function fmtPct(p) {

@@ -2,7 +2,7 @@
 // view; everything else is a section that opens and closes. The chart and the limits have a
 // hover card of their own; other hover text is a `title`, which Tinkr draws as its tooltip.
 
-import { contextOf, costOf, fmtTok, fmtCost, fmtPct, fmtDur, fmtClock, fmtWhen, fmtMoney, fmtPlanPct } from './data.js'
+import { billedTip, contextOf, costOf, fmtTok, fmtCost, fmtPct, fmtDur, fmtClock, fmtWhen, fmtMoney, fmtPlanPct, monthProgress } from './data.js'
 import { h, svgEl, KIND_LABEL } from './dom.js'
 
 const CHART_POINTS = 120
@@ -16,6 +16,7 @@ const SECTIONS = [
   ['turns', 'Turns'],
   ['machine', 'This machine'],
 ]
+const PILL_TONE = { thinking: 'running', replying: 'info', tool: 'running', waiting: 'warn', idle: 'neutral' }
 const OUTCOME = { success: '✓', aborted: '■', error: '✗', running: '●' }
 
 /** Build the deck in `host`. `ctx` is what index.js knows; see the calls to it below. */
@@ -23,10 +24,11 @@ export function buildDeck(host, ctx) {
   const root = h('div', 'fd')
   const status = h('div', 'fd-status')
   status.setAttribute('role', 'status')
-  const dot = h('span', 'fd-dot')
-  const doing = h('span', 'fd-doing')
+  const { components } = ctx
+  // What the agent is doing, as a pill: thinking and tools pulse, waiting for you is a warning.
+  const pill = components.create('tk-status-pill', { label: '', tone: 'neutral', live: true, size: 's' })
   const elapsed = h('span', 'fd-elapsed')
-  status.append(dot, doing, elapsed)
+  status.append(pill.el, elapsed)
   const about = h('div', 'fd-about')
   const notice = h('div', 'fd-notice')
   const context = h('div', 'fd-context')
@@ -51,16 +53,41 @@ export function buildDeck(host, ctx) {
   }
   const hideTip = () => (tip.hidden = true)
 
+  // Hover cards for everything but the chart (which follows the pointer along its line).
+  // An element says what to show by being passed through hoverable(); one tk-hover on the
+  // panel finds it again when the pointer or the keyboard lands on it.
+  const cards = new WeakMap()
+  const hoverable = (el, title, rows) => {
+    el.dataset.tkHover = ''
+    cards.set(el, { title, rows: rows.map(([label, value]) => ({ label, value })) })
+    return el
+  }
+  components.attach('tk-hover', root, { resolve: (target) => cards.get(target) ?? null })
+
   const open = { activity: true, agents: true, ...ctx.openSections() }
   const sections = {}
   for (const [id, title] of SECTIONS) {
-    const note = h('span', 'fd-note')
-    const body = h('div', 'fd-body')
-    const el = h('details', 'fd-section', null, [h('summary', null, null, [h('span', null, title), note]), body])
-    el.open = !!open[id]
-    el.addEventListener('toggle', () => ctx.setSectionOpen(id, el.open))
-    root.append(el)
-    sections[id] = { el, note, body }
+    const section = components.create('tk-section', {
+      title,
+      collapsible: true,
+      open: !!open[id],
+      density: 'compact',
+      onToggle: (isOpen) => {
+        state.open = typeof isOpen === 'boolean' ? isOpen : !state.open
+        ctx.setSectionOpen(id, state.open)
+      },
+    })
+    const body = section.slot('body')
+    body.classList.add('fd-body')
+    // The count beside the title: the draw functions set `note.textContent` as before.
+    const note = {
+      set textContent(text) {
+        section.update({ count: text || null })
+      },
+    }
+    const state = { open: !!open[id] }
+    root.append(section.el)
+    sections[id] = { el: section.el, note, body, state }
   }
   host.append(root)
 
@@ -72,7 +99,7 @@ export function buildDeck(host, ctx) {
     if (tip) row.title = tip
     return row
   }
-  const empty = (text) => h('div', 'fd-empty', text)
+  const empty = (text) => components.create('tk-empty-state', { title: text }).el
   const meter = (fraction, level, tick) => {
     const fill = h('i')
     fill.style.width = `${Math.max(0, Math.min(1, fraction || 0)) * 100}%`
@@ -88,8 +115,10 @@ export function buildDeck(host, ctx) {
 
   function drawStatus() {
     const { activity, turn, loading, data, error } = ctx.state()
-    dot.dataset.kind = activity.kind
-    doing.textContent = !data && !error && loading ? 'Reading session data…' : KIND_LABEL[activity.kind] + (activity.tool ? ` ${activity.tool.split('__').pop()}` : '')
+    pill.update({
+      label: !data && !error && loading ? 'Reading session data…' : KIND_LABEL[activity.kind] + (activity.tool ? ` ${activity.tool.split('__').pop()}` : ''),
+      tone: PILL_TONE[activity.kind] ?? 'neutral',
+    })
     elapsed.textContent = turn ? fmtDur(Date.now() - turn.start) : ''
   }
 
@@ -175,9 +204,7 @@ export function buildDeck(host, ctx) {
 
   function limitRow(name, when, value, bar, rows) {
     const row = h('div', 'fd-limit', null, [h('div', 'fd-limit-top', null, [h('span', null, name), h('small', null, when), h('b', null, value)]), bar])
-    row.addEventListener('mousemove', (e) => showTip(e, name, rows))
-    row.addEventListener('mouseleave', hideTip)
-    return row
+    return hoverable(row, name, rows)
   }
 
   function drawLimits() {
@@ -209,11 +236,24 @@ export function buildDeck(host, ctx) {
     const x = u.extra
     if (x?.enabled && x.limit) {
       const used = x.used ?? 0
+      // Credits reset on the 1st (UTC), so the notch marks how much of the month has gone by.
+      const { elapsed: monthGone, end } = monthProgress()
       limits.append(
-        limitRow('Credits', `${fmtMoney(used, x.currency)} of ${fmtMoney(x.limit, x.currency)}`, fmtPlanPct((used / x.limit) * 100), meter(used / x.limit, ctx.planLevel({ pct: (used / x.limit) * 100 })), [['Used this month', fmtMoney(used, x.currency)], ['Limit', fmtMoney(x.limit, x.currency)]]),
+        limitRow(
+          'Credits',
+          `${fmtMoney(used, x.currency)} of ${fmtMoney(x.limit, x.currency)}`,
+          fmtPlanPct((used / x.limit) * 100),
+          meter(used / x.limit, ctx.planLevel({ pct: (used / x.limit) * 100 }), monthGone),
+          [
+            ['Used this month', fmtMoney(used, x.currency)],
+            ['Limit', fmtMoney(x.limit, x.currency)],
+            ['Month gone by', fmtPct(monthGone)],
+            ['Resets', fmtWhen(end)],
+          ],
+        ),
       )
     }
-    if (!u.limits.length) limits.append(empty('No limits reported yet. They appear after your next message.'))
+    if (!u.limits.length && !(x?.enabled && x.limit)) limits.append(empty('No limits reported yet. They appear after your next message.'))
   }
 
   function drawStats() {
@@ -221,16 +261,20 @@ export function buildDeck(host, ctx) {
     const { data } = ctx.state()
     if (!data) return
     const t = data.totals
-    const stat = (value, label, tip) => {
-      const el = h('div', null, null, [h('b', null, value), h('small', null, label)])
+    const stat = (value, label, tip, note) => {
+      const el = components.create('tk-kpi', { label, value, note, align: 'center' }).el
       el.title = tip
       stats.append(el)
     }
-    if (ctx.showCost()) stat(fmtCost(t.allCost), 'est. cost', `At API prices${t.subCost ? `, ${fmtCost(t.subCost)} of it subagents` : ''}. A subscription isn't billed per token.`)
+    const mode = ctx.costMode()
+    const b = mode === 'billed' ? ctx.billed() : null
+    if (b) stat(fmtCost(b.cost), 'billed', billedTip(b, t.allCost))
+    else if (mode === 'billed') stat(`~${fmtCost(t.allCost)}`, 'est. cost', `The credits can't be read, so this is the session's tokens at API prices${t.subCost ? `, ${fmtCost(t.subCost)} of it subagents` : ''}.`)
+    else if (ctx.showCost()) stat(fmtCost(t.allCost), 'est. cost', `At API prices${t.subCost ? `, ${fmtCost(t.subCost)} of it subagents` : ''}. A subscription isn't billed per token.`)
     else stat(data.perTurn ? '–' : String(t.requests + t.subRequests), 'requests', 'Model requests, subagents included.')
     stat(fmtTok(t.output + t.subOutput), 'output', t.thinking ? `${fmtTok(t.thinking)} of it thinking.` : 'Output tokens.')
     stat(fmtPct(t.cacheHit), 'cache hits', `${fmtTok(t.read)} read from cache.`)
-    stat(String(data.toolCalls), data.toolErrors ? `tools, ${data.toolErrors} failed` : 'tool calls', 'Tool calls in this session.')
+    stat(String(data.toolCalls), 'tool calls', 'Tool calls in this session.', data.toolErrors ? `${data.toolErrors} failed` : '')
   }
 
   // ---- agents: a tree like the chat list's, each agent under the chat that started it
@@ -390,13 +434,10 @@ export function buildDeck(host, ctx) {
       el.dataset.kind = seg.kind
       el.style.left = `${((a - from) / span) * 100}%`
       el.style.width = `max(1px, ${((end - a) / span) * 100}%)`
-      el.addEventListener('mousemove', (e) =>
-        showTip(e, KIND_LABEL[seg.kind] + (seg.tool ? ` ${seg.tool.split('__').pop()}` : ''), [
-          ['Started', fmtClock(seg.start)],
-          ['Lasted', fmtDur(end - seg.start)],
-        ]),
-      )
-      el.addEventListener('mouseleave', hideTip)
+      hoverable(el, KIND_LABEL[seg.kind] + (seg.tool ? ` ${seg.tool.split('__').pop()}` : ''), [
+        ['Started', fmtClock(seg.start)],
+        ['Lasted', fmtDur(end - seg.start)],
+      ])
       line.append(el)
     }
     const axis = h('div', 'fd-axis', null, [h('span', null, `−${minutes}m`), h('span', null, 'now')])
@@ -457,7 +498,7 @@ export function buildDeck(host, ctx) {
       if (!ctx.visible()) return
       drawStatus()
       // Not under the pointer: redrawing would take its hover card away.
-      if (sections.activity.el.open && !sections.activity.body.matches(':hover')) drawActivity()
+      if (sections.activity.state.open && !sections.activity.body.matches(':hover')) drawActivity()
       if (ctx.agentGroups().some((g) => g.agents.some((a) => a.status === 'running'))) drawAgents()
       // Reset times, notches and the timeline move with the clock; twice a minute is enough.
       if (Date.now() - slowDrawnAt > 30_000) {

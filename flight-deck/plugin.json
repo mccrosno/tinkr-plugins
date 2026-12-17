@@ -4,11 +4,11 @@
   "version": "0.6.1",
   "description": "Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity, turn receipts and subscription usage (plan limits and usage across sessions). Reads those agents' session logs (read only) through Node.js.",
   "main": "index.js",
-  "minTinkr": "2.2.0",
+  "minTinkr": "3.0.0",
   "permissions": ["ui", "run:node", "usage", "tasks"],
   "settings": [
     { "key": "strip", "label": "Usage tab on the message box", "description": "Your plan limits and this session's cost, output, cache hits, tool calls and agents. Click it to open the panel.", "type": "boolean", "default": true },
-    { "key": "showCost", "label": "Show estimated cost", "description": "Turn off if you're on a subscription plan and the API-equivalent cost isn't useful to you.", "type": "boolean", "default": true },
+    { "key": "showCost", "label": "Show cost", "description": "Enterprise shows what the session billed to your credits. Pro, Max and Team plans show no dollar amount. An API key shows the cost at API prices. Turn off to hide cost everywhere.", "type": "boolean", "default": true },
     { "key": "timelineMinutes", "label": "Activity timeline length (minutes)", "type": "number", "default": 10, "min": 1, "max": 60 },
     { "key": "refresh", "label": "Refresh session data every (seconds)", "description": "Also refreshes after every reply, and every 5 seconds while a subagent is running.", "type": "number", "default": 20, "min": 5, "max": 600 },
     { "key": "contextWindow", "label": "Context window (tokens)", "description": "0 uses your auto-compact window (Tinkr's Autocompact size, else Claude Code's autoCompactWindow settings) if you set one below the model's window, else the model's window.", "type": "number", "default": 0, "min": 0, "max": 2000000, "step": 1000 },

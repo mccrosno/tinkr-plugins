@@ -1,6 +1,6 @@
 # Flight Deck
 
-A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr) that shows what the session of the chat on screen is doing, for Claude, Codex, OpenCode and Grok chats: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
+A telemetry panel for [Tinkr](https://github.com/mccrosno/tinkr-plugins) that shows what the session of the chat on screen is doing, for Claude, Codex, OpenCode and Grok chats: how full the context window is, where tokens are going, how well the cache is working, what it is costing, which tools and subagents are running, and how much of your subscription's limits you have used.
 
 ## The agents
 
@@ -41,7 +41,13 @@ There are three data sources:
 - **Measured:** `telemetry.mjs` reads Claude Code's session transcripts from `~/.claude/projects/<project>/<session>.jsonl` and prints a JSON summary. This is read only. It never writes anything.
 - **Subscription:** plan limits come from Tinkr (it asks for the `usage` permission). `usage.mjs` reads every Claude Code transcript from the past week to measure usage across sessions. It is also read only.
 
-The cost shown is an estimate of what the usage would cost at API prices. If you are on a subscription plan, you can hide it with the "Show estimated cost" setting.
+What the cost figure means depends on your plan:
+
+- **Enterprise:** the figure is what the chat on screen billed to your monthly credits. The deck notes the credits meter when it first sees a chat, and the chat's cost is its share of how far the meter has moved since. The meter is account-wide, so when other chats ran at the same time, the movement is split between all of them by what each one's tokens cost at API prices (`billing.mjs` measures that from the transcripts). A chat that ran alone gets the whole movement. The shares add up to what the meter moved, and the tooltip says when a figure is a share. If the meter moved much more than this machine's chats explain, the tooltip says something else on the account is in the split. Baselines are saved, so restarting Tinkr keeps them. The meter shows whole cents and is read about once a minute. If the credits can't be read, the deck shows the estimate at API prices marked with `~`. Per-turn, per-agent and per-model dollar amounts in the panel are still estimates at API prices.
+- **Pro, Max and Team (plans with a 5-hour limit):** nothing is charged per token, so no dollar amount is shown.
+- **An API key, or a plan the deck doesn't recognize:** the estimate at API prices.
+
+The "Show cost" setting turns all of it off.
 
 ## Requirements
 
@@ -61,7 +67,7 @@ Under Settings > Plugin settings:
 |---|---|
 | Usage tab on the message box | Turn the tab on or off. |
 | Activity timeline length (minutes) | How far back the timeline goes (default 10, at most 60). |
-| Show estimated cost | Hide the cost if it isn't useful on your plan. |
+| Show cost | Turns every dollar figure off. Which figure shows depends on your plan (see above). |
 | Refresh every (seconds) | How often session data is re-read (default 20). It also refreshes after every reply, and every 5 seconds while a subagent runs. |
 | Context window (tokens) | `0` uses your auto-compact window (Tinkr's **Autocompact size**, else Claude Code's `autoCompactWindow` settings) if it is below the model's window, else the model's window. |
 | Context warning / danger (%) | Thresholds for the meter. Danger also puts a dot on the panel icon. |
@@ -80,3 +86,4 @@ Under Settings > Plugin settings:
 | `style.js` | The plugin's CSS. |
 | `telemetry.mjs` | Node script that reads and summarizes the session transcript. |
 | `usage.mjs` | Node script that totals usage across all of this machine's transcripts. |
+| `billing.mjs` | Node script that totals each chat's tokens since a moment, to split the credits movement between chats on Enterprise. |

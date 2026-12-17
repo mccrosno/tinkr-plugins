@@ -11,7 +11,7 @@
 // Turns and activity are saved in the plugin's data folder, so a reload keeps them.
 
 import { CSS as STYLES } from './style.js'
-import { summarize, summarizeUsage, prettyModel } from './data.js'
+import { summarize, summarizeUsage, prettyModel, costOf } from './data.js'
 import { buildDeck } from './deck.js'
 import { buildStrip } from './strip.js'
 
@@ -19,9 +19,10 @@ const PANEL = 'flight-deck.deck'
 const ICON = 'M12 3a9 9 0 1 0 9 9M12 12l5-5M12 7v1M7 12H6M18 12h-1M8.5 8.5l.7.7'
 /** Settings that change what telemetry.mjs reads or how it's summarized. */
 const DATA_SETTINGS = new Set(['contextWindow', 'subagentTools'])
-const PLAN_REFRESH_MS = 120_000
+const PLAN_REFRESH_MS = 60_000
 const AGENT_STALE_MS = 90_000
 const HISTORY = 'history.json'
+const BILLING = 'billing.json'
 
 /** @param {import('../tinkr-api').TinkrApi} api */
 export function activate(api) {
@@ -58,7 +59,20 @@ export function activate(api) {
   const READERS = { codex: 'codex.mjs', opencode: 'opencode.mjs', grok: 'grok.mjs' }
   const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', grok: 'Grok', opencode: 'OpenCode' }
   const agentName = (id = chat.agent) => AGENT_NAMES[id] ?? id
-  const showCost = () => S('showCost') !== false && chat.agent === 'claude'
+  /**
+   * What dollar figure means something on this account:
+   * 'billed'   - Enterprise is billed per token against monthly credits, so the credits meter is real.
+   * 'none'     - a flat-fee plan with 5-hour limits (Pro, Max, Team): dollars aren't charged, so none are shown.
+   * 'estimate' - an API key or an unknown plan: tokens at API prices is the best there is.
+   */
+  const costMode = () => {
+    if (S('showCost') === false || chat.agent !== 'claude') return 'none'
+    const u = usage()
+    if (/enterprise/i.test(u?.planName || '')) return 'billed'
+    if (u?.limits.some((l) => l.kind === 'session')) return 'none'
+    return 'estimate'
+  }
+  const showCost = () => costMode() !== 'none'
 
   /** ok / warn / danger for a context fraction, using the user's thresholds. */
   function levelOf(p) {
@@ -275,7 +289,12 @@ export function activate(api) {
 
   async function refreshUsage(maxAgeMs = 60_000, agent = chat.agent) {
     const state = U(agent)
-    if (state.loading) return
+    // A request that comes in mid-read (right after a turn, say) is run once this one ends,
+    // not dropped, so the numbers don't stay old until the next scheduled read.
+    if (state.loading) {
+      state.again = true
+      return
+    }
     state.loading = true
     const errors = []
     try {
@@ -318,11 +337,97 @@ export function activate(api) {
       if (state.error) api.log.warn(state.error)
       state.loading = false
       renderAll()
+      if (state.again) {
+        state.again = false
+        later(() => refreshUsage(15_000, agent), 500)
+      }
     }
   }
   const usage = () => (U().raw ? summarizeUsage(U().raw) : null)
   /** Refresh usage if the last read is older than a minute (on opening the deck, after a turn). */
   const usageIfStale = () => Date.now() - U().loadedAt > 60_000 && refreshUsage()
+
+  // ---------------------------------------------------------------- billed cost (Enterprise)
+  // Enterprise is billed per token against monthly credits, so the credits meter is the real
+  // number. But it is account-wide: when two chats run at once it moves for both. So a chat's
+  // billed cost is its share of the meter's movement since the deck first saw the chat, split
+  // between every chat that ran in that time by what each one's tokens cost at list prices
+  // (measured by billing.mjs). A chat that ran alone gets the whole movement. Baselines are
+  // saved, so a restart doesn't reset them.
+  /** Session id -> { start: credits used (dollars) when first seen, at: when }. */
+  let baselines = {}
+  let baselinesRead = false
+  api.data
+    .readText(BILLING)
+    .then((text) => (baselines = JSON.parse(text)))
+    .catch(() => {}) // nothing saved yet
+    .finally(() => (baselinesRead = true))
+
+  function saveBaselines() {
+    baselines = Object.fromEntries(Object.entries(baselines).sort((a, b) => b[1].at - a[1].at).slice(0, 50))
+    api.data.writeText(BILLING, JSON.stringify(baselines)).catch((e) => api.log.warn(`Couldn't save billing baselines: ${e}`))
+  }
+
+  /** What the chats on this machine used since a moment, priced: { id, at, costs: {sessionId: dollars}, loadedAt }. */
+  let split = null
+  let splitRunning = false
+
+  async function refreshSplit(id, at) {
+    if (splitRunning) return
+    splitRunning = true
+    try {
+      const r = await api.programs.run('node', [scriptPath('billing.mjs'), String(at)], { timeoutMs: 30000 })
+      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `node exited with ${r.code}`)
+      const raw = JSON.parse(r.stdout)
+      if (!raw.ok) throw new Error(raw.reason || 'no data')
+      const costs = {}
+      for (const [sid, rows] of Object.entries(raw.sessions)) costs[sid] = rows.reduce((a, row) => a + costOf(row), 0)
+      split = { id, at, costs, loadedAt: Date.now() }
+    } catch (e) {
+      api.log.warn(`Couldn't split the credits between chats: ${String(e?.message || e)}`)
+      split = { id, at, costs: null, loadedAt: Date.now() } // try again in a while, not on every draw
+    } finally {
+      splitRunning = false
+      renderAll()
+    }
+  }
+
+  /**
+   * The chat on screen's billed cost, or null when the credits can't be read:
+   * { cost, since, moved, tokens, others, outside }
+   *   cost    - dollars: this chat's share of the credits movement
+   *   moved   - dollars the credits meter moved since `since`, for the whole account
+   *   tokens  - this chat's tokens at list prices, others - every other chat's (null: not measured yet)
+   *   outside - the meter moved much more than the chats on this machine explain
+   */
+  function billed() {
+    const x = usage()?.extra
+    const id = chat.sessionId
+    if (chat.agent !== 'claude' || !id || !baselinesRead || !x?.enabled || x.used == null) return null
+    let b = baselines[id]
+    if (!b) {
+      b = baselines[id] = { start: x.used, at: Date.now() }
+      saveBaselines()
+    } else if (x.used < b.start) {
+      // The credits reset on the 1st: what was used before then is no longer in the meter.
+      b.start = 0
+      saveBaselines()
+    }
+    const moved = Math.max(0, x.used - b.start)
+    // Measure every chat's tokens since this chat's baseline, again if it is a different chat
+    // or the reading is old.
+    if (!splitRunning && (split?.id !== id || split.at !== b.at || Date.now() - split.loadedAt > 30_000)) refreshSplit(id, b.at)
+    const costs = split?.id === id && split.at === b.at ? split.costs : null
+    // Not measured yet: the whole movement, which a chat running alone would get anyway. The
+    // caller says it may include other chats.
+    if (!costs) return { cost: moved, since: b.at, moved, tokens: null, others: null, outside: false }
+    const mine = costs[id] ?? 0
+    const total = Object.values(costs).reduce((a, c) => a + c, 0)
+    const others = total - mine
+    // Credits lag the transcripts by up to a minute and round to cents, so only a large gap counts.
+    const outside = moved > total * 1.25 + 0.1
+    return { cost: total > 0 ? (moved * mine) / total : 0, since: b.at, moved, tokens: mine, others, outside }
+  }
 
   /** Token and cost change for turns that finished since they started. */
   function fillTurnDeltas() {
@@ -382,7 +487,7 @@ export function activate(api) {
     if (!state) later(refresh, 700)
     // A turn brings new limits: ask for a fresh report (the shortest age Tinkr allows).
     const whose = agent ?? chat.agent
-    later(() => Date.now() - U(whose).loadedAt > 30_000 && refreshUsage(15_000, whose), 1500)
+    later(() => Date.now() - U(whose).loadedAt > 15_000 && refreshUsage(15_000, whose), 1500)
     renderAll()
   })
 
@@ -534,6 +639,8 @@ export function activate(api) {
     levelOf,
     planLevel,
     showCost,
+    costMode,
+    billed,
     timelineMinutes: () => Math.min(60, num('timelineMinutes', 10)),
     noDataNote,
     agentGroups,
@@ -543,6 +650,7 @@ export function activate(api) {
       const all = api.settings.get('openSections', {})
       if (!!all[id] !== isOpen) api.settings.set('openSections', { ...all, [id]: isOpen })
     },
+    components: api.components,
     openTasks: () => api.layout.show('tasks'),
     openDeck: () => api.layout.show(PANEL),
   }
