@@ -227,37 +227,38 @@ export function activate(api) {
 
       const root = div('chat-gallery')
       const bar = div('chat-gallery-bar')
-      const tabs = div('chat-gallery-tabs')
       const count = div('chat-gallery-count')
       const clear = document.createElement('button')
       clear.className = 'tk-button small'
       clear.textContent = 'Clear'
       clear.title = 'Remove everything from the gallery (the chat is not changed)'
       clear.addEventListener('click', clearAll)
-      bar.append(tabs, count, clear)
-
-      const grid = div('chat-gallery-grid')
-      const empty = div('chat-gallery-empty')
-      root.append(bar, grid, empty)
-      el.append(root)
-
-      const filters = [
-        ['all', 'All'],
-        ['claude', 'From Claude'],
-        ['user', 'From me'],
-      ]
-      const tabButtons = filters.map(([value, label]) => {
-        const b = document.createElement('button')
-        b.className = 'chat-gallery-tab'
-        b.textContent = label
-        b.addEventListener('click', () => {
+      const filters = api.components.create('tk-segmented', {
+        options: [
+          { value: 'all', label: 'All' },
+          { value: 'claude', label: 'From Claude' },
+          { value: 'user', label: 'From me' },
+        ],
+        value: filter,
+        size: 's',
+        label: 'Show',
+        onChange: (value) => {
           filter = value
           api.settings.set('filter', value)
           render()
-        })
-        tabs.append(b)
-        return [value, b]
+        },
       })
+      bar.append(filters.el, count, clear)
+
+      const grid = div('chat-gallery-grid')
+      const empty = api.components.create('tk-empty-state', {
+        icon: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9.5a1.5 1.5 0 1 0 0-.01',
+        title: 'Nothing here yet',
+        text: '',
+      })
+      empty.el.classList.add('chat-gallery-empty')
+      root.append(bar, grid, empty.el)
+      el.append(root)
 
       // Thumbnails are rebuilt only for items that are new, so HTML previews don't reload.
       /** @type {Map<number, HTMLElement>} */
@@ -289,9 +290,11 @@ export function activate(api) {
         }
 
         const caption = div('chat-gallery-caption')
-        const tag = document.createElement('span')
-        tag.className = 'chat-gallery-tag'
-        tag.textContent = item.from === 'user' ? 'You' : item.kind === 'html' ? 'HTML' : 'Claude'
+        const tag = api.components.create('tk-chip', {
+          label: item.from === 'user' ? 'You' : item.kind === 'html' ? 'HTML' : 'Claude',
+          tone: item.from === 'user' ? 'accent' : 'neutral',
+        }).el
+        tag.classList.add('chat-gallery-tag')
         const name = document.createElement('span')
         name.className = 'chat-gallery-name'
         name.textContent = item.title
@@ -306,18 +309,20 @@ export function activate(api) {
       }
 
       function render() {
-        for (const [value, b] of tabButtons) b.classList.toggle('active', value === filter)
+        filters.update({ value: filter })
         const shown = items.filter((i) => filter === 'all' || i.from === filter).reverse() // newest first
         const keep = new Set(items.map((i) => i.id))
         for (const [id, tile] of tiles) if (!keep.has(id)) (tile.remove(), tiles.delete(id))
         grid.replaceChildren(...shown.map(tileFor))
         count.textContent = `${shown.length} item${shown.length === 1 ? '' : 's'}`
         clear.disabled = items.length === 0
-        empty.hidden = shown.length > 0
-        empty.textContent =
-          items.length === 0
-            ? 'Pictures and pages Claude shows in the chat, and pictures you send, will appear here.'
-            : 'Nothing here for this filter.'
+        empty.el.hidden = shown.length > 0
+        empty.update({
+          text:
+            items.length === 0
+              ? 'Pictures and pages Claude shows in the chat, and pictures you send, will appear here.'
+              : 'Nothing here for this filter.',
+        })
       }
 
       const onVisible = () => {
@@ -361,36 +366,19 @@ export function activate(api) {
     return d
   }
 
-  function iconButton(title, path, onClick) {
-    const b = document.createElement('button')
-    b.className = 'tk-icon-button chat-gallery-icon'
-    b.title = title
-    b.setAttribute('aria-label', title)
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    svg.setAttribute('viewBox', '0 0 24 24')
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    p.setAttribute('d', path)
-    svg.append(p)
-    b.append(svg)
-    b.addEventListener('click', (e) => {
-      e.stopPropagation()
-      onClick()
-    })
-    return b
+  function iconButton(label, icon, onClick) {
+    const b = api.components.create('tk-icon-button', { icon, label, size: 14, onClick })
+    b.el.classList.add('chat-gallery-icon')
+    return b.el
   }
 }
 
 const CSS = `
 .chat-gallery { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: size; color: var(--tk-text); }
 .chat-gallery-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px; border-bottom: 1px solid var(--tk-border); }
-.chat-gallery-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 6px; background: var(--tk-surface-2); }
-.chat-gallery-tab { border: 0; background: transparent; color: var(--tk-text-muted); font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.chat-gallery-tab:hover { color: var(--tk-text); }
-.chat-gallery-tab.active { background: var(--tk-surface); color: var(--tk-text); box-shadow: 0 0 0 1px var(--tk-border); }
 .chat-gallery-count { flex: 1; min-width: 0; font-size: 12px; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-gallery-grid { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 8px; padding: 8px;
   grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
-.chat-gallery-empty { padding: 16px; font-size: 13px; opacity: 0.7; text-align: center; overflow-wrap: anywhere; }
 .chat-gallery-empty[hidden] { display: none; }
 .chat-gallery-tile { min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--tk-border); border-radius: 6px; overflow: hidden; background: var(--tk-surface); }
 .chat-gallery-tile[data-from="user"] { border-color: color-mix(in srgb, var(--tk-accent) 45%, var(--tk-border)); }
@@ -400,15 +388,13 @@ const CSS = `
 /* A page drawn at 4x the size and scaled down, so it reads like a thumbnail. Clicks go to the button. */
 .chat-gallery-mini { position: absolute; left: 0; top: 0; width: 400%; height: 400%; border: 0; transform: scale(0.25); transform-origin: 0 0; pointer-events: none; background: white; }
 .chat-gallery-caption { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 6px; border-top: 1px solid var(--tk-border); font-size: 12px; min-width: 0; }
-.chat-gallery-tag { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 5px; border-radius: 3px; background: var(--tk-surface-2); opacity: 0.85; }
-.chat-gallery-tile[data-from="user"] .chat-gallery-tag { background: var(--tk-accent); color: var(--tk-on-accent); opacity: 1; }
+.chat-gallery-tag { flex: none; }
 .chat-gallery-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-gallery-icon { flex: none; width: 20px; height: 20px; padding: 2px; }
-.chat-gallery-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-gallery-icon { flex: none; }
 .chat-gallery-full { width: 100%; height: 100%; border: 0; background: white; }
 @container (max-width: 220px) {
   .chat-gallery-icon { display: none; }
-  .chat-gallery-tile:hover .chat-gallery-icon, .chat-gallery-tile:focus-within .chat-gallery-icon { display: inline-flex; }
+  .chat-gallery-tile:hover .chat-gallery-icon, .chat-gallery-tile:focus-within .chat-gallery-icon { display: contents; }
 }
 /* Wide and short, along the bottom: one scrolling row instead of a grid. */
 @container (min-width: 480px) and (max-height: 260px) {
