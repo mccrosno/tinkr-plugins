@@ -41,6 +41,9 @@ export const CSS = `
 .fd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .fd-stats:empty { display: none; }
 
+/* tk-section's toggle only wraps its text, so its hover highlight stopped at the count badge.
+   Let it fill the row, with the panel's 14px gutter as inner padding (body text sits at 29px). */
+.fd .tk-section-heading > .tk-section-toggle { flex: 1 1 auto; max-width: none; margin: 0; padding: 4px 14px; border-radius: 0; }
 .fd-body { padding: 0 14px 10px 29px; }
 .fd-kv { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--tk-text-muted); }
 .fd-kv span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
