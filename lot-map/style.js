@@ -22,7 +22,7 @@ export const CSS = `
 .lot-map-start { flex: none; margin: -3px 0; }
 .lot-map-player { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .lot-map-player[hidden] { display: none; }
-.lot-map-player button { flex: none; }
+.lot-map-player button, .lot-map-player .lot-map-speed { flex: none; }
 .lot-map-seek { flex: 1; min-width: 40px; accent-color: var(--tk-accent); }
 .lot-map-dot[data-kind="replaying"] { background: var(--tk-warn); animation: lot-map-blink 1.4s ease-in-out infinite; }
 @container (max-width: 270px) {

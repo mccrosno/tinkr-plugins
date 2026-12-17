@@ -133,12 +133,12 @@ export function activate(api) {
         <div class="lot-map-layout">
           <div class="lot-map-head">
             <span class="lot-map-dot"></span><span class="lot-map-now"></span>
-            <button class="tk-icon-button lot-map-start" title="Replay this session" aria-label="Replay this session">↺</button>
+            <span class="lot-map-start"></span>
           </div>
           <div class="lot-map-player" hidden>
-            <button class="tk-icon-button lot-map-play"></button>
+            <span class="lot-map-play"></span>
             <input class="lot-map-seek" type="range" min="0" step="1" aria-label="Position in the session">
-            <button class="tk-button lot-map-speed" title="Playback speed"></button>
+            <span class="lot-map-speed"></span>
             <button class="tk-button lot-map-live" title="Back to what is happening now">Live</button>
           </div>
           <div class="lot-map-body">
@@ -157,9 +157,37 @@ export function activate(api) {
       const rows = root.querySelector('.lot-map-rows')
 
       const player = root.querySelector('.lot-map-player')
-      const playButton = root.querySelector('.lot-map-play')
+      const PLAY = 'M7 5l12 7-12 7z'
+      const PAUSE = 'M8 5v14M16 5v14'
+      const startButton = api.components.create('tk-icon-button', { icon: 'rewind', label: 'Replay this session', onClick: () => startReplay('') })
+      startButton.el.classList.add('lot-map-start')
+      root.querySelector('.lot-map-start').replaceWith(startButton.el)
+      const playButton = api.components.create('tk-icon-button', {
+        icon: PLAY,
+        label: 'Play',
+        onClick: () => {
+          if (playing) {
+            pause()
+            render()
+          } else play()
+        },
+      })
+      root.querySelector('.lot-map-play').replaceWith(playButton.el)
       const seek = root.querySelector('.lot-map-seek')
-      const speedButton = root.querySelector('.lot-map-speed')
+      // The replay's speeds, one choice of a few.
+      const speedButton = api.components.create('tk-segmented', {
+        options: SPEEDS.map((s) => ({ value: String(s), label: `${s}×` })),
+        value: String(SPEEDS[0]),
+        size: 's',
+        label: 'Playback speed',
+        onChange: (value) => {
+          speed = Number(value)
+          render()
+          advance()
+        },
+      })
+      speedButton.el.classList.add('lot-map-speed')
+      root.querySelector('.lot-map-speed').replaceWith(speedButton.el)
       let replay = null // createReplay(), while one is on
       let playing = false
       let speed = SPEEDS[0]
@@ -222,12 +250,10 @@ export function activate(api) {
 
         player.hidden = !replay
         if (replay) {
-          playButton.textContent = playing ? '❚❚' : '▶'
-          playButton.title = playing ? 'Pause' : 'Play'
-          playButton.setAttribute('aria-label', playButton.title)
+          playButton.update({ icon: playing ? PAUSE : PLAY, label: playing ? 'Pause' : 'Play' })
           seek.max = String(replay.length)
           seek.value = String(replay.index)
-          speedButton.textContent = `${speed}×`
+          speedButton.update({ value: String(speed) })
         }
 
         rows.replaceChildren(
@@ -313,21 +339,9 @@ ${new Date(row.t).toLocaleTimeString()}`
         read()
       }
 
-      root.querySelector('.lot-map-start').addEventListener('click', () => startReplay(''))
       root.querySelector('.lot-map-live').addEventListener('click', stopReplay)
-      playButton.addEventListener('click', () => {
-        if (playing) {
-          pause()
-          render()
-        } else play()
-      })
       seek.addEventListener('input', () => {
         jump(Number(seek.value))
-        advance()
-      })
-      speedButton.addEventListener('click', () => {
-        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]
-        render()
         advance()
       })
 

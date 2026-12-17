@@ -4,7 +4,7 @@
   "version": "0.8.0",
   "description": "A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Reads Claude Code's session transcript (read only) through Node.js.",
   "main": "index.js",
-  "minTinkr": "0.2.0",
+  "minTinkr": "3.0.0",
   "permissions": ["run:node", "ui", "agent:tools"],
   "settings": [
     { "key": "coreName", "label": "Name in the centre", "description": "Up to 10 characters.", "type": "text", "default": "CLAUDE" },
