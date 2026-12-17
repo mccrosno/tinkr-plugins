@@ -94,14 +94,15 @@ export class Drops {
 
   /** What to save: piles that are still around. */
   state() {
-    return this.list.slice(-200).map((d) => [d.id, d.count, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age), d.wear || 0])
+    // food resting on a fire is saved with the cooking, not here, or it would come back twice
+    return this.list.filter((d) => !d.fixed).slice(-200).map((d) => [d.id, d.count, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age), d.wear || 0])
   }
 
   restore(s) {
     this.list = []
     if (!Array.isArray(s)) return
     for (const e of s) {
-      if (!Array.isArray(e) || e.length < 5 || !BLOCKS[e[0]] || !(e[1] > 0) || !e.slice(2, 5).every(Number.isFinite)) continue
+      if (!Array.isArray(e) || e.length < 5 || !Number.isInteger(e[0]) || !BLOCKS[e[0]] || !(e[1] > 0) || !e.slice(2, 5).every(Number.isFinite)) continue
       this.list.push({ id: e[0], count: Math.min(999, e[1] | 0), pos: [e[2], e[3], e[4]], vel: [0, 0, 0], age: +e[5] || 0, wait: 0, spin: Math.random() * 6, onGround: false, wear: +e[6] || 0 })
     }
   }

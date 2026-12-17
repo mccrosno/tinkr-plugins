@@ -1,7 +1,7 @@
 // Voxel Valley: small hopping creatures that wander the land.
 import {
   CS, H, WATER, MOSS, SAND, SNOW, GLOWMOSS, MIREMOSS, MUD, ASH, BASALT, DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, BLOSSOMS,
-  ASHLANDS, MIRE, solid, FACES, FLOATS, tileUV, SWEETBERRY, GLOWSHROOM, GOLDGRAIN, LILY, CHARWOOD, VENISON, FLUFF, REEDS,
+  ASHLANDS, MIRE, solid, FACES, tileUV, SWEETBERRY, GLOWSHROOM, GOLDGRAIN, LILY, CHARWOOD, VENISON, FLUFF, REEDS,
 } from './world.js'
 
 export const SPECIES = [
@@ -389,6 +389,5 @@ export class Creatures {
         )
       }
     }
-    void FLOATS
   }
 }

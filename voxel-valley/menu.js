@@ -14,6 +14,7 @@ const CONTROLS = [
   ['Craft bigger things', 'Right click a crafting table'],
   ['Cook', 'Right click a campfire holding raw food'],
   ['Map', 'M'],
+  ['Performance readout', 'F3'],
   ['Eat (when hungry)', 'Hold right click with food'],
   ['Drop one · drop the stack', 'Q · Shift+Q'],
   ['Pick things up', 'Walk over them'],
@@ -45,7 +46,9 @@ export class Menu {
    * @param {{ paused(): boolean, play(): void, worlds(): any[], current(): any, playWorld(id: string): void,
    *   createWorld(o: { name: string, seed: string, mode: string }): void, resetWorld(id: string): void,
    *   deleteWorld(id: string): void, setMode(mode: string): void, mode(): string, renderNotes(el: HTMLElement): void,
-   *   notesCount(): string, openSettings?: () => void, message(): string }} host
+   *   notesCount(): string, openSettings?: () => void, message(): string,
+   *   exportWorld(id: string): { backup?: string, error?: string },
+   *   importWorld(text: string): { worldId?: string, error?: string } }} host
    */
   constructor(card, host) {
     this.card = card
@@ -118,16 +121,28 @@ export class Menu {
           const reset = el('button', 'vv-btn vv-small', 'Start over')
           reset.title = 'Same land, back to how it was: your building, bag and progress are wiped'
           reset.onclick = () => { this.confirm = { id: w.id, what: 'reset' }; this.show('worlds') }
+          const exp = el('button', 'vv-btn vv-small', 'Backup')
+          exp.title = 'Get this world as text you can keep somewhere safe'
+          exp.onclick = () => {
+            const result = h.exportWorld(w.id)
+            this.backup = { name: w.name, text: result.backup || '', error: result.error || '' }
+            this.show('export')
+          }
           const del = el('button', 'vv-btn vv-small', 'Delete')
           del.onclick = () => { this.confirm = { id: w.id, what: 'delete' }; this.show('worlds') }
-          acts.append(play, reset, del)
+          acts.append(play, exp, reset, del)
         }
         row.append(acts)
         list.append(row)
       }
       const add = el('button', 'vv-btn vv-primary', '+ New world')
       add.onclick = () => this.show('new')
-      parts.push(list, add)
+      const imp = el('button', 'vv-btn', 'Import from backup')
+      imp.onclick = () => this.show('import')
+      const acts = el('div', 'vv-menu')
+      acts.style.marginTop = '10px'
+      acts.append(add, imp)
+      parts.push(list, acts)
     } else if (screen === 'new') {
       parts.push(back(), el('div', 'vv-h2', 'New world'))
       const form = el('div', 'vv-form')
@@ -163,6 +178,52 @@ export class Menu {
       form.append(go)
       parts.push(form)
       queueMicrotask(() => { name.focus(); name.select() })
+    } else if (screen === 'export') {
+      // the text is shown as well as copied, in case the window won't give out the clipboard
+      parts.push(back(), el('div', 'vv-h2', `Backup of ${this.backup.name}`))
+      const form = el('div', 'vv-form')
+      const msg = el('div', 'vv-msg', this.backup.error)
+      if (!this.backup.error) {
+        const text = el('textarea', 'vv-input')
+        text.rows = 8
+        text.readOnly = true
+        text.value = this.backup.text
+        text.addEventListener('keydown', (e) => { e.stopPropagation() })
+        const copy = el('button', 'vv-btn vv-primary', 'Copy')
+        copy.onclick = async () => {
+          text.select()
+          try {
+            await navigator.clipboard.writeText(this.backup.text)
+            msg.textContent = 'Copied. Paste it into a file and save it.'
+          } catch {
+            msg.textContent = 'Could not copy for you: the text is selected, so press Ctrl+C.'
+          }
+        }
+        form.append(text, copy)
+        queueMicrotask(() => text.select())
+      }
+      form.append(msg)
+      parts.push(form)
+    } else if (screen === 'import') {
+      parts.push(back(), el('div', 'vv-h2', 'Import world'))
+      const form = el('div', 'vv-form')
+      const text = el('textarea', 'vv-input')
+      text.placeholder = 'Paste a world backup here'
+      text.rows = 10
+      const lab = el('label', 'vv-field')
+      lab.append(el('span', null, 'Backup data'), text)
+      form.append(lab)
+      const go = el('button', 'vv-btn vv-primary', 'Import')
+      const msg = el('div', 'vv-msg')
+      go.onclick = () => {
+        const result = h.importWorld(text.value)
+        if (result.error) msg.textContent = `Error: ${result.error}`
+        else this.show('worlds')
+      }
+      text.addEventListener('keydown', (e) => { e.stopPropagation() })
+      form.append(go, msg)
+      parts.push(form)
+      queueMicrotask(() => text.focus())
     } else if (screen === 'notes') {
       parts.push(back(), el('div', 'vv-h2', `Field notes · ${h.notesCount()}`))
       const box = el('div', 'vv-journal')

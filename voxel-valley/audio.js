@@ -183,7 +183,7 @@ export class Sfx {
     }
     if (kind === 'croak') {
       // two low, rough pulses
-      const c = this.ctx, v = level * (typeof material === 'number' ? material : 1)
+      const c = this.ctx
       for (const [at, f] of [[0, 110], [0.16, 95]]) setTimeout(() => {
         if (!this.ctx) return
         const t = c.currentTime, o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter()
@@ -192,7 +192,6 @@ export class Sfx {
         g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13 * level, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13)
         o.connect(fl).connect(g).connect(this.master); o.start(t); o.stop(t + 0.15)
       }, at * 1000)
-      void v
       return
     }
     if (kind === 'click') {

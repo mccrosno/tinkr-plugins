@@ -4,6 +4,7 @@ import {
   AIR, MOSS, SOIL, STONE, RUBBLE, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, CRYSTAL, SUNSTONE, SUNORE, SAND, GLASS,
   TINTED, CLAY, BRICK, MOSSY_BRICK, STONE_TILES, BASALT, MUD, GRASS, THATCH, CRATE, SHELF, LAMP, GOURD, GLOWSHROOM,
   GLOWGOURD, SNOW, MIREMOSS, REEDS, GLOOMSILK, FLUFF, CAMPFIRE, COT, CRAFT_TABLE, STICK, ROD, TOOL_IDS,
+  CHEST, FURNACE,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
@@ -43,6 +44,9 @@ shaped('Living', CAMPFIRE, 1, [' S ', 'S S', 'TTT'], { S: [STICK], T: [TIMBER, P
 shaped('Living', COT, 1, ['FFF', 'PPP'], { F: [FLUFF], P: WOOD })
 shaped('Living', LAMP, 2, [' P ', 'PCP', ' P '], { P: WOOD, C: [CRYSTAL] })
 shaped('Living', CRATE, 1, ['PPP', 'P P', 'PPP'], { P: WOOD })
+// (a crate is the hollow ring of planks, so a chest has a stick for its latch)
+shaped('Living', CHEST, 1, ['PPP', 'PSP', 'PPP'], { P: WOOD, S: [STICK] })
+shaped('Living', FURNACE, 1, ['RRR', 'R R', 'RRR'], { R: [RUBBLE, STONE] })
 shaped('Living', SHELF, 1, ['PPP', 'GGG', 'PPP'], { P: WOOD, G: [GRASS, REEDS] })
 shapeless('Living', GLOWGOURD, 1, [GOURD, GLOWSHROOM])
 

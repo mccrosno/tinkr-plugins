@@ -14,7 +14,8 @@ export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER
   GOLDGRAIN = 50, SWEETBERRY = 51, EMBERHEART = 52, FARMLAND = 53,
   GLOOMSILK = 54, TROUT = 55, GLOWFIN = 56, EEL = 57, NEST = 58,
   VENISON = 59, ROAST = 60, GRILLED = 61, FLUFF = 62, CAMPFIRE = 63,
-  BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83
+  BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83,
+  CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87
 /** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
 export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
 export const BED = COT
@@ -107,6 +108,11 @@ export const BLOCKS = [
   { name: 'Sunstone shovel', tiles: [124, 124, 124], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 4, uses: 900 } },
   { name: 'Sunstone blade', tiles: [99, 99, 99], item: true, sound: 'wood', tool: { kind: 'blade', tier: 4, uses: 900 } },
   { name: 'Fishing rod', tiles: [106, 106, 106], item: true, sound: 'wood', tool: { kind: 'rod', tier: 1, uses: 64 } },
+  // containers: right-click to open (their contents live in the game's container store, not the block)
+  { name: 'Chest', tiles: [131, 132, 131], sound: 'wood' },
+  { name: 'Furnace', tiles: [133, 134, 133], sound: 'hard' },
+  { name: 'Coal ore', tiles: [135, 135, 135], sound: 'hard' },
+  { name: 'Coal', tiles: [136, 136, 136], item: true, sound: 'hard' },
 ]
 
 const isPlant = new Uint8Array(BLOCKS.length)
@@ -157,6 +163,50 @@ function value3(x, y, z, s) {
     w,
   )
 }
+
+/**
+ * value3 down one column of blocks, for generate(). Along a column only y changes, so the hashes
+ * of each lattice level (blended along x) are worked out once and reused for every y between
+ * them. The sums are the same as value3's, in the same order, so the result is identical.
+ */
+class ColumnNoise {
+  constructor() {
+    this.near = new Float64Array(H + 2) // each lattice level blended along x, at z = zi
+    this.far = new Float64Array(H + 2) // and at z = zi + 1
+    this.stamp = new Int32Array(H + 2)
+    this.round = 0
+    this.xi = this.zi = this.s = this.u = this.w = 0
+  }
+  /** Starts a column at value3's x and z (already scaled). */
+  start(x, z, s) {
+    const xi = Math.floor(x), zi = Math.floor(z)
+    const fx = x - xi, fz = z - zi
+    this.xi = xi; this.zi = zi; this.s = s
+    this.u = fx * fx * (3 - 2 * fx)
+    this.w = fz * fz * (3 - 2 * fz)
+    this.round++
+  }
+  level(yl) {
+    if (this.stamp[yl] === this.round) return
+    const xi = this.xi, zi = this.zi, s = this.s, u = this.u
+    const a = hash(xi, zi, yl, s), b = hash(xi + 1, zi, yl, s), c = hash(xi, zi + 1, yl, s), d = hash(xi + 1, zi + 1, yl, s)
+    this.near[yl] = a + (b - a) * u
+    this.far[yl] = c + (d - c) * u
+    this.stamp[yl] = this.round
+  }
+  /** value3(x, y, z, s) for this column's x, z and s; y (already scaled) must be from 0 to H. */
+  at(y) {
+    const yi = Math.floor(y)
+    const fy = y - yi
+    const v = fy * fy * (3 - 2 * fy)
+    this.level(yi)
+    this.level(yi + 1)
+    const n0 = this.near[yi], f0 = this.far[yi]
+    const a = n0 + (this.near[yi + 1] - n0) * v, b = f0 + (this.far[yi + 1] - f0) * v
+    return a + (b - a) * this.w
+  }
+}
+const caveBig = new ColumnNoise(), caveSmall = new ColumnNoise(), sunVeins = new ColumnNoise(), coalSeams = new ColumnNoise()
 
 function fbm2(x, z, s, octaves) {
   let total = 0, amp = 1, sum = 0, f = 1
@@ -450,7 +500,7 @@ export class World {
       for (const [k, list] of Object.entries(savedEdits)) {
         if (!Array.isArray(list)) continue
         const m = new Map()
-        for (let i = 0; i + 1 < list.length; i += 2) if (list[i + 1] < BLOCKS.length) m.set(list[i], list[i + 1])
+        for (let i = 0; i + 1 < list.length; i += 2) if (Number.isInteger(list[i + 1]) && list[i + 1] >= 0 && list[i + 1] < BLOCKS.length) m.set(list[i], list[i + 1])
         this.edits.set(k, m)
       }
     }
@@ -478,8 +528,12 @@ export class World {
   }
 
   biomeAt(x, z) {
+    return this.biomeWith(x, z, this.climate(x, z))
+  }
+
+  /** biomeAt, given climate(x, z). */
+  biomeWith(x, z, { hum, wild: w0, temp: t0 }) {
     const s = this.seed
-    const { hum, wild: w0, temp: t0 } = this.climate(x, z)
     const temp = t0 + (hash(x, z, 3, s) - 0.5) * 0.02
     if (temp > 0.56 && hum < 0.52) return DESERT
     if (temp > 0.58 && hum >= 0.52) return ASHLANDS
@@ -494,6 +548,11 @@ export class World {
   }
 
   heightAt(x, z) {
+    return this.heightWith(x, z, this.climate(x, z))
+  }
+
+  /** heightAt, given climate(x, z). */
+  heightWith(x, z, { temp, hum, wild }) {
     const s = this.seed
     let base = fbm2(x / 150, z / 150, s, 4)
     base = Math.max(0, Math.min(1, (base - 0.5) * 2.4 + 0.5))
@@ -501,7 +560,6 @@ export class World {
     let m = fbm2(x / 260, z / 260, s + 202, 3) - 0.52
     m = m > 0 ? m * m * 300 : 0
     let h = 15 + base * 22 + (hills - 0.5) * 9 + m
-    const { temp, hum, wild } = this.climate(x, z)
     // the Mirelands sink to just around the water line, in pools and hummocks
     const mire = smooth(hum, 0.59, 0.63) * (1 - smooth(Math.abs(wild - 0.5), 0.09, 0.11)) * smooth(temp, 0.43, 0.46) * (1 - smooth(temp, 0.57, 0.59))
     if (mire > 0) h = h * (1 - mire) + (SEA + 0.6 + (hills - 0.5) * 4) * mire
@@ -565,7 +623,7 @@ export class World {
 
   generate(cx, cz) {
     const s = this.seed
-    const data = new Uint8Array(CS * CS * H)
+    const data = new Uint16Array(CS * CS * H)
     const x0 = cx * CS, z0 = cz * CS
     const setL = (x, y, z, id, onlyAir) => {
       if (x < 0 || x >= CS || z < 0 || z >= CS || y < 0 || y >= H) return
@@ -577,15 +635,26 @@ export class World {
     for (let z = 0; z < CS; z++) {
       for (let x = 0; x < CS; x++) {
         const wx = x0 + x, wz = z0 + z
-        const h = this.heightAt(wx, wz)
-        const biome = this.biomeAt(wx, wz)
+        // the climate is shared by the height and the biome, so it's worked out once
+        const clim = this.climate(wx, wz)
+        const h = this.heightWith(wx, wz, clim)
+        const biome = this.biomeWith(wx, wz, clim)
         const beach = h <= SEA + 1
         const desert = biome === DESERT
         const snowy = biome === TUNDRA ? h > SEA + 1 : h >= 44 + hash(wx, wz, 0, s + 5) * 5
         const rocky = !desert && h >= 40 && hash(wx, wz, 1, s + 5) < (h - 40) / 10
         const top = Math.max(h, SEA)
         const ashen = biome === ASHLANDS, mire = biome === MIRE
-        for (let y = 0; y <= top; y++) {
+        caveBig.start(wx / 18, wz / 18, s + 300)
+        caveSmall.start(wx / 7, wz / 7, s + 400)
+        sunVeins.start(wx / 5, wz / 5, s + 990)
+        coalSeams.start(wx / 3, wz / 3, s + 1210)
+        for (let y = 0, i = idx(x, 0, z); y <= top; y++, i += CS * CS) {
+          // caves, with glowshrooms on their floors (below)
+          if (y >= 1 && y < h - 4 && caveBig.at(y / 10) * 0.7 + caveSmall.at(y / 7) * 0.3 > 0.7) {
+            data[i] = AIR
+            continue
+          }
           let id
           if (y > h) id = biome === TUNDRA && y === SEA ? ICE : WATER // the snowy lands' lakes freeze over
           else if (y === h) {
@@ -603,15 +672,11 @@ export class World {
           else {
             id = STONE
             if (y < 20 && hash(wx, wz, y, s + 13) < 0.004) id = CRYSTAL
-            else if (y < 16 && value3(wx / 5, y / 4, wz / 5, s + 990) > 0.78) id = SUNORE // deep veins
+            else if (y < 16 && sunVeins.at(y / 4) > 0.78) id = SUNORE // deep veins
+            else if (y < 44 && coalSeams.at(y / 3) > 0.77) id = COAL_ORE // coal seams, reaching up nearer the surface
             else if (hash(wx, wz, y, s + 17) < 0.01) id = RUBBLE
           }
-          data[idx(x, y, z)] = id
-        }
-        // caves, with glowshrooms on their floors
-        for (let y = 1; y < h - 4; y++) {
-          const n = value3(wx / 18, y / 10, wz / 18, s + 300) * 0.7 + value3(wx / 7, y / 7, wz / 7, s + 400) * 0.3
-          if (n > 0.7) data[idx(x, y, z)] = AIR
+          data[i] = id
         }
         for (let y = 2; y < h - 6; y++)
           if (data[idx(x, y, z)] === AIR && SOLID[data[idx(x, y - 1, z)]] && hash(wx, wz, y, s + 23) < 0.035) data[idx(x, y, z)] = GLOWSHROOM
@@ -918,75 +983,102 @@ export class World {
 
 const M = 8 // how far past the chunk edges light is worked out
 const RX = CS + 2 * M, RZ = CS + 2 * M, RCELLS = RX * RZ * H
+const LAYER = RX * RZ // cells in one level of the region
+// the region is 32 x 32 columns, so a cell's x and z come out of its index with masks and shifts
+const XBITS = 5
+if (RX !== 1 << XBITS || RZ !== 1 << XBITS) throw new Error('the light region must be 32 x 32 columns')
 const QMASK = (1 << 18) - 1
 const queue = new Int32Array(QMASK + 1)
-const regIds = new Uint8Array(RCELLS)
+const regIds = new Uint16Array(RCELLS)
 const regSky = new Uint8Array(RCELLS)
 const regBlk = new Uint8Array(RCELLS)
+/** ATTEN of each cell's block, so spreading light needs one lookup instead of two. */
+const regAtt = new Uint8Array(RCELLS)
+/** For each column, the lowest level sunlight falls straight down to (H if none). */
+const colTop = new Int32Array(LAYER)
+/** The glowing cells found while filling the region, in index order. */
+const glowCells = new Int32Array(RCELLS)
 const ridx = (rx, y, rz) => (y * RZ + rz) * RX + rx
+const GLOW = new Uint8Array(BLOCKS.length)
+/** 1 where sunlight falls straight through a block at full strength. */
+const SKYPASS = new Uint8Array(BLOCKS.length)
+BLOCKS.forEach((b, id) => {
+  GLOW[id] = b.glow || 0
+  SKYPASS[id] = id === AIR || id === GLASS || isPlant[id] ? 1 : 0
+})
 
+// Light spreads by raising each open neighbour to (this cell's light - the neighbour's ATTEN). The
+// result is the largest value every cell can get that way, which doesn't depend on the order cells
+// are taken from the queue, so only cells that can still raise a neighbour need to be queued.
 function propagate(light, head, tail) {
-  const ids = regIds
+  const att = regAtt, q = queue
   while (head !== tail) {
-    const i = queue[head]
+    const i = q[head]
     head = (head + 1) & QMASK
     const L = light[i]
     if (L <= 1) continue
-    const rx = i % RX, t = (i / RX) | 0, rz = t % RZ, y = (t / RZ) | 0
-    for (let d = 0; d < 6; d++) {
-      let n
-      if (d === 0) { if (rx === RX - 1) continue; n = i + 1 }
-      else if (d === 1) { if (rx === 0) continue; n = i - 1 }
-      else if (d === 2) { if (rz === RZ - 1) continue; n = i + RX }
-      else if (d === 3) { if (rz === 0) continue; n = i - RX }
-      else if (d === 4) { if (y === H - 1) continue; n = i + RX * RZ }
-      else { if (y === 0) continue; n = i - RX * RZ }
-      const a = ATTEN[ids[n]]
-      if (a === 255) continue
-      const nl = L - a
-      if (nl > light[n]) {
-        light[n] = nl
-        queue[tail] = n
-        tail = (tail + 1) & QMASK
-      }
-    }
+    const rx = i & (RX - 1), rz = (i >> XBITS) & (RZ - 1)
+    let n, nl
+    // an opaque neighbour has ATTEN 255, so nl goes negative and it is never raised
+    if (rx !== RX - 1) { n = i + 1; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
+    if (rx !== 0) { n = i - 1; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
+    if (rz !== RZ - 1) { n = i + RX; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
+    if (rz !== 0) { n = i - RX; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
+    if (i < RCELLS - LAYER) { n = i + LAYER; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
+    if (i >= LAYER) { n = i - LAYER; nl = L - att[n]; if (nl > light[n]) { light[n] = nl; q[tail] = n; tail = (tail + 1) & QMASK } }
   }
 }
 
 /** Fills regIds, regSky and regBlk for the chunk and the M blocks around it. */
 function computeLight(nb) {
-  regSky.fill(0)
-  regBlk.fill(0)
-  for (let rz = 0; rz < RZ; rz++) {
-    const oz = Math.floor((rz - M) / CS), lz = rz - M - oz * CS
-    for (let rx = 0; rx < RX; rx++) {
-      const ox = Math.floor((rx - M) / CS), lx = rx - M - ox * CS
-      const d = nb[(oz + 1) * 3 + (ox + 1)]
-      for (let y = 0; y < H; y++) regIds[ridx(rx, y, rz)] = d ? d[idx(lx, y, lz)] : STONE
-    }
-  }
-  let tail = 0
-  for (let rz = 0; rz < RZ; rz++)
-    for (let rx = 0; rx < RX; rx++)
-      for (let y = H - 1; y >= 0; y--) {
-        const i = ridx(rx, y, rz)
-        const id = regIds[i]
-        if (id !== AIR && id !== GLASS && !isPlant[id]) break
-        regSky[i] = 15
-        queue[tail] = i
-        tail = (tail + 1) & QMASK
+  const ids = regIds, att = regAtt, sky = regSky, blk = regBlk, q = queue
+  // copy the blocks in, a row of x at a time (missing neighbours count as stone), noting what glows
+  sky.fill(0)
+  let glowing = 0, ri = 0
+  for (let y = 0; y < H; y++)
+    for (let rz = 0; rz < RZ; rz++) {
+      const oz = rz < M ? -1 : rz < M + CS ? 0 : 1, lz = rz - M - oz * CS
+      for (let ox = -1; ox <= 1; ox++) {
+        const d = nb[(oz + 1) * 3 + (ox + 1)]
+        const len = ox ? M : CS
+        if (!d) {
+          for (let k = 0; k < len; k++, ri++) { ids[ri] = STONE; att[ri] = ATTEN[STONE]; blk[ri] = 0 }
+          continue
+        }
+        let di = idx(ox < 0 ? CS - M : 0, y, lz)
+        for (let k = 0; k < len; k++, ri++, di++) {
+          const id = d[di]
+          ids[ri] = id
+          att[ri] = ATTEN[id]
+          const g = GLOW[id]
+          blk[ri] = g
+          if (g) glowCells[glowing++] = ri
+        }
       }
-  propagate(regSky, 0, tail)
-  tail = 0
-  for (let i = 0; i < RCELLS; i++) {
-    const g = BLOCKS[regIds[i]].glow
-    if (g) {
-      regBlk[i] = g
-      queue[tail] = i
-      tail = (tail + 1) & QMASK
     }
+  // sunlight: full strength straight down each column until something stops it
+  for (let c = 0; c < LAYER; c++) {
+    let y = H - 1, i = c + (H - 1) * LAYER
+    while (y >= 0 && SKYPASS[ids[i]]) { sky[i] = 15; i -= LAYER; y-- }
+    colTop[c] = y + 1
   }
-  propagate(regBlk, 0, tail)
+  // queue only the lit cells that can light something more: the bottom of each lit column, and the
+  // cells beside a neighbouring column that the sun doesn't reach as far down
+  let tail = 0
+  for (let c = 0; c < LAYER; c++) {
+    const top = colTop[c]
+    if (top >= H) continue
+    const rx = c & (RX - 1), rz = c >> XBITS
+    let hi = top + 1
+    if (rx !== RX - 1 && colTop[c + 1] > hi) hi = colTop[c + 1]
+    if (rx !== 0 && colTop[c - 1] > hi) hi = colTop[c - 1]
+    if (rz !== RZ - 1 && colTop[c + RX] > hi) hi = colTop[c + RX]
+    if (rz !== 0 && colTop[c - RX] > hi) hi = colTop[c - RX]
+    for (let y = top, i = c + top * LAYER; y < hi; y++, i += LAYER) { q[tail] = i; tail = (tail + 1) & QMASK }
+  }
+  propagate(sky, 0, tail)
+  for (let k = 0; k < glowing; k++) q[k] = glowCells[k]
+  propagate(blk, 0, glowing)
 }
 
 // ---------- meshing ----------
@@ -1035,7 +1127,7 @@ const CROSS = [
   [[0.85, 0, 0.15], [0.15, 0, 0.85], [0.15, 1, 0.85], [0.85, 1, 0.15]],
 ]
 
-export const ATLAS_COLS = 8, ATLAS_ROWS = 24
+export const ATLAS_COLS = 8, ATLAS_ROWS = 48
 
 export function tileUV(tile) {
   const tw = 1 / ATLAS_COLS, th = 1 / ATLAS_ROWS
@@ -1043,15 +1135,58 @@ export function tileUV(tile) {
   return { u0: (tile % ATLAS_COLS) * tw + ex, v0: Math.floor(tile / ATLAS_COLS) * th + ey, du: tw - 2 * ex, dv: th - 2 * ey }
 }
 
-class Buf {
-  constructor() { this.a = new Float32Array(4096); this.n = 0 }
-  push8(x, y, z, u, v, s, l1, l2) {
-    if (this.n + 8 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b }
-    const a = this.a, n = this.n
-    a[n] = x; a[n + 1] = y; a[n + 2] = z; a[n + 3] = u; a[n + 4] = v; a[n + 5] = s; a[n + 6] = l1; a[n + 7] = l2
-    this.n = n + 8
-  }
-  out() { return this.a.slice(0, this.n) }
+// Tables for meshChunk, worked out once from FACES and tileUV so the numbers are exactly the same.
+// For face f and corner k (index f * 4 + k): where the corner is, its texture corner, and the
+// region-index offsets and y steps of the two blocks beside it and the one diagonal from it.
+const FACE_OFF = new Int32Array(6), FACE_DY = new Int32Array(6), FACE_SLOT = new Int32Array(6)
+const CP0 = new Int8Array(24), CP1 = new Int8Array(24), CP2 = new Int8Array(24), CTU = new Int8Array(24), CTV = new Int8Array(24)
+const S1_OFF = new Int32Array(24), S1_DY = new Int32Array(24), S2_OFF = new Int32Array(24), S2_DY = new Int32Array(24)
+const CN_OFF = new Int32Array(24), CN_DY = new Int32Array(24)
+/** A face's light times each ambient-occlusion level, at f * 4 + level. */
+const SHADE = new Float64Array(24)
+const regOff = (d) => d[0] + d[2] * RX + d[1] * LAYER
+FACES.forEach((f, fi) => {
+  FACE_OFF[fi] = regOff(f.n)
+  FACE_DY[fi] = f.n[1]
+  FACE_SLOT[fi] = f.slot
+  f.corners.forEach((c, k) => {
+    const j = fi * 4 + k
+    CP0[j] = c.p[0]; CP1[j] = c.p[1]; CP2[j] = c.p[2]; CTU[j] = c.tu; CTV[j] = c.tv
+    S1_OFF[j] = regOff(c.side1); S1_DY[j] = c.side1[1]
+    S2_OFF[j] = regOff(c.side2); S2_DY[j] = c.side2[1]
+    CN_OFF[j] = regOff(c.corner); CN_DY[j] = c.corner[1]
+    SHADE[j] = f.light * AO[k]
+  })
+})
+const TILES = ATLAS_COLS * ATLAS_ROWS
+const TILE_U0 = new Float64Array(TILES), TILE_V0 = new Float64Array(TILES), TILE_DU = new Float64Array(TILES), TILE_DV = new Float64Array(TILES)
+for (let t = 0; t < TILES; t++) {
+  const { u0, v0, du, dv } = tileUV(t)
+  TILE_U0[t] = u0; TILE_V0[t] = v0; TILE_DU[t] = du; TILE_DV[t] = dv
+}
+// each block's [top, side, bottom] tiles and whether it lies flat, read here rather than from BLOCKS,
+// whose objects come in many shapes and are slow to read in a hot loop
+const BLOCK_TILES = new Int16Array(BLOCKS.length * 3), FLAT = new Uint8Array(BLOCKS.length)
+BLOCKS.forEach((b, id) => {
+  if (b.tiles) for (let k = 0; k < 3; k++) BLOCK_TILES[id * 3 + k] = b.tiles[k]
+  FLAT[id] = b.flat ? 1 : 0
+})
+// the two ways a quad's corners are split into triangles, and both windings of a plant's quad
+const SPLIT = new Int8Array([0, 1, 2, 0, 2, 3]), SPLIT_FLIP = new Int8Array([1, 2, 3, 1, 3, 0])
+const BOTH_WAYS = new Int8Array([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+const SQUARE = [[0, 0], [1, 0], [1, 1], [0, 1]]
+const PLANT_UV = [[0, 1], [1, 1], [1, 0], [0, 0]]
+// per corner of the face being built: ambient occlusion level, sky and block light
+const cAO = new Int32Array(4), cSky = new Float64Array(4), cBlk = new Float64Array(4)
+
+// Vertices are written into these and copied out at the end; they only ever grow.
+let scratchOpaque = new Float32Array(1 << 16), scratchWater = new Float32Array(1 << 14)
+/** Room for at least one more block's vertices (6 faces of 6 vertices). */
+const BLOCK_FLOATS = 6 * 6 * FLOATS
+function grow(a) {
+  const b = new Float32Array(a.length * 2)
+  b.set(a)
+  return b
 }
 
 /** Builds { opaque, water } Float32Arrays of FLOATS per vertex. */
@@ -1060,110 +1195,120 @@ export function meshChunk(world, chunk) {
   const nb = []
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) nb.push(world.getChunk(cx + dx, cz + dz)?.data)
   computeLight(nb)
+  const ids = regIds, sky = regSky, blk = regBlk
   // keep this chunk's own light (sky << 4 | block) for lighting things that move
   const keep = chunk.light || (chunk.light = new Uint8Array(CS * CS * H))
   for (let y = 0; y < H; y++)
-    for (let z = 0; z < CS; z++)
-      for (let x = 0; x < CS; x++) {
-        const i = ridx(x + M, y, z + M)
-        keep[idx(x, y, z)] = (regSky[i] << 4) | regBlk[i]
-      }
+    for (let z = 0; z < CS; z++) {
+      let i = ridx(M, y, z + M), k = idx(0, y, z)
+      for (let x = 0; x < CS; x++, i++, k++) keep[k] = (sky[i] << 4) | blk[i]
+    }
 
-  // block, sky and block light at chunk-local coordinates
-  const g = (x, y, z) => (y < 0 ? STONE : y >= H ? AIR : regIds[ridx(x + M, y, z + M)])
-  let skyAcc = 0, blkAcc = 0, cnt = 0
-  const sample = (x, y, z) => {
-    if (y >= H) { skyAcc += 15; cnt++; return true }
-    if (y < 0) return false
-    const i = ridx(x + M, y, z + M)
-    if (OCC[regIds[i]]) return false
-    skyAcc += regSky[i]
-    blkAcc += regBlk[i]
-    cnt++
-    return true
-  }
-
-  const opaque = new Buf(), water = new Buf()
+  let opaque = scratchOpaque, water = scratchWater, on = 0, wn = 0
   const x0 = cx * CS, z0 = cz * CS
-  const ao = [0, 0, 0, 0], ls = [0, 0, 0, 0], lb = [0, 0, 0, 0]
 
   for (let y = 0; y < H; y++) {
     for (let z = 0; z < CS; z++) {
-      for (let x = 0; x < CS; x++) {
-        const id = data[idx(x, y, z)]
+      let ri = ridx(M, y, z + M), di = idx(0, y, z)
+      for (let x = 0; x < CS; x++, ri++, di++) {
+        const id = data[di]
         if (id === AIR) continue
-        const B = BLOCKS[id]
+        if (on + BLOCK_FLOATS > opaque.length) opaque = scratchOpaque = grow(opaque)
+        if (wn + BLOCK_FLOATS > water.length) water = scratchWater = grow(water)
 
-        if (B.plant) {
-          const i = ridx(x + M, y, z + M)
-          const sk = regSky[i] / 15, bl = regBlk[i] / 15
-          const t = tileUV(B.tiles[0])
-          if (B.flat) {
+        if (isPlant[id]) {
+          const sk = sky[ri] / 15, bl = blk[ri] / 15
+          const tile = BLOCK_TILES[id * 3]
+          const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
+          if (FLAT[id]) {
             // lying flat just above the water, turned a random way
             const turn = Math.floor(hash(x0 + x, z0 + z, y, 93) * 4)
-            const c = [[0, 0], [1, 0], [1, 1], [0, 1]]
-            for (const order of [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]])
-              for (const k of order) {
-                const [u, v] = c[(k + turn) % 4]
-                opaque.push8(x0 + x + c[k][0], y - 0.08, z0 + z + c[k][1], t.u0 + u * t.du, t.v0 + v * t.dv, 0.95, sk, bl)
-              }
+            for (let m = 0; m < 12; m++) {
+              const k = BOTH_WAYS[m]
+              const [u, v] = SQUARE[(k + turn) % 4]
+              opaque[on] = x0 + x + SQUARE[k][0]; opaque[on + 1] = y - 0.08; opaque[on + 2] = z0 + z + SQUARE[k][1]
+              opaque[on + 3] = u0 + u * du; opaque[on + 4] = v0 + v * dv
+              opaque[on + 5] = 0.95; opaque[on + 6] = sk; opaque[on + 7] = bl
+              on += 8
+            }
             continue
           }
           // a small per-plant offset so fields don't look like a grid
           const jx = (hash(x0 + x, z0 + z, y, 91) - 0.5) * 0.3, jz = (hash(x0 + x, z0 + z, y, 92) - 0.5) * 0.3
-          for (const q of CROSS) {
-            const uv = [[0, 1], [1, 1], [1, 0], [0, 0]]
-            for (const order of [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]])
-              for (const k of order)
-                opaque.push8(x0 + x + q[k][0] + jx, y + q[k][1], z0 + z + q[k][2] + jz,
-                  // 0.921 marks a plant's top corners, which the shader sways in the wind; glowing plants hold still
-                  t.u0 + uv[k][0] * t.du, t.v0 + uv[k][1] * t.dv, B.glow ? 1.75 : q[k][1] ? 0.921 : 0.92, sk, bl)
-          }
+          for (const q of CROSS)
+            for (let m = 0; m < 12; m++) {
+              const k = BOTH_WAYS[m], p = q[k]
+              opaque[on] = x0 + x + p[0] + jx; opaque[on + 1] = y + p[1]; opaque[on + 2] = z0 + z + p[2] + jz
+              opaque[on + 3] = u0 + PLANT_UV[k][0] * du; opaque[on + 4] = v0 + PLANT_UV[k][1] * dv
+              // 0.921 marks a plant's top corners, which the shader sways in the wind; glowing plants hold still
+              opaque[on + 5] = GLOW[id] ? 1.75 : p[1] ? 0.921 : 0.92; opaque[on + 6] = sk; opaque[on + 7] = bl
+              on += 8
+            }
           continue
         }
 
         const isWater = id === WATER
         const out = isWater ? water : opaque
-        const lowTop = isWater && g(x, y + 1, z) !== WATER
+        let n = isWater ? wn : on
+        const lowTop = isWater && (y + 1 >= H || ids[ri + LAYER] !== WATER)
         const ht = HT[id]
-        for (const f of FACES) {
-          const nid = g(x + f.n[0], y + f.n[1], z + f.n[2])
+        const glow = GLOW[id] !== 0, evenLight = isWater || glow
+        for (let f = 0; f < 6; f++) {
+          const dy = FACE_DY[f], ny = y + dy, fi = ri + FACE_OFF[f]
+          const nid = ny < 0 ? STONE : ny >= H ? AIR : ids[fi]
           // a low block's top is always seen; its sides hide only behind solid blocks
-          if (nid !== AIR && (OCC[nid] || (nid === id && ht === 1)) && !(ht < 1 && f.n[1] === 1)) continue
-          const tt = tileUV(B.tiles[f.slot])
-          for (let k = 0; k < 4; k++) {
-            const c = f.corners[k]
-            skyAcc = blkAcc = cnt = 0
-            sample(x + f.n[0], y + f.n[1], z + f.n[2])
-            if (isWater || B.glow) {
-              ao[k] = 3
-            } else {
-              const s1 = OCC[g(x + c.side1[0], y + c.side1[1], z + c.side1[2])]
-              const s2 = OCC[g(x + c.side2[0], y + c.side2[1], z + c.side2[2])]
-              const cc = OCC[g(x + c.corner[0], y + c.corner[1], z + c.corner[2])]
-              ao[k] = s1 && s2 ? 0 : 3 - (s1 + s2 + cc)
-              sample(x + c.side1[0], y + c.side1[1], z + c.side1[2])
-              sample(x + c.side2[0], y + c.side2[1], z + c.side2[2])
-              if (!(s1 && s2)) sample(x + c.corner[0], y + c.corner[1], z + c.corner[2])
-            }
-            ls[k] = cnt ? skyAcc / cnt / 15 : 0
-            lb[k] = cnt ? blkAcc / cnt / 15 : 0
+          if (nid !== AIR && (OCC[nid] || (nid === id && ht === 1)) && !(ht < 1 && dy === 1)) continue
+          // each corner's light is the average over the open blocks among: the one the face looks
+          // into, the two beside the corner, and the diagonal one (unless both sides are closed)
+          let fs = 0, fb = 0, fc = 0
+          if (!OCC[nid]) {
+            fc = 1
+            if (ny >= H) fs = 15
+            else { fs = sky[fi]; fb = blk[fi] }
           }
-          const order = ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3]
-          for (const k of order) {
-            const c = f.corners[k]
-            out.push8(
-              x0 + x + c.p[0], y + (lowTop && c.p[1] ? 0.88 : c.p[1] * ht), z0 + z + c.p[2],
-              // the sides of a low block show the bottom of their picture
-              tt.u0 + c.tu * tt.du, tt.v0 + (ht < 1 && f.n[1] === 0 ? 1 - (1 - c.tv) * ht : c.tv) * tt.dv,
-              B.glow ? 2 : f.light * AO[ao[k]], ls[k], lb[k],
-            )
+          for (let k = 0; k < 4; k++) {
+            let s = fs, b = fb, c = fc, ao = 3
+            if (!evenLight) {
+              const j = f * 4 + k
+              const y1 = y + S1_DY[j], y2 = y + S2_DY[j], y3 = y + CN_DY[j]
+              const i1 = ri + S1_OFF[j], i2 = ri + S2_OFF[j], i3 = ri + CN_OFF[j]
+              // below the world counts as stone, above it as open sky
+              const o1 = y1 < 0 ? 1 : y1 >= H ? 0 : OCC[ids[i1]]
+              const o2 = y2 < 0 ? 1 : y2 >= H ? 0 : OCC[ids[i2]]
+              const o3 = y3 < 0 ? 1 : y3 >= H ? 0 : OCC[ids[i3]]
+              ao = o1 && o2 ? 0 : 3 - (o1 + o2 + o3)
+              if (!o1) { c++; if (y1 >= H) s += 15; else { s += sky[i1]; b += blk[i1] } }
+              if (!o2) { c++; if (y2 >= H) s += 15; else { s += sky[i2]; b += blk[i2] } }
+              if (!(o1 && o2) && !o3) { c++; if (y3 >= H) s += 15; else { s += sky[i3]; b += blk[i3] } }
+            }
+            cAO[k] = ao
+            cSky[k] = c ? s / c / 15 : 0
+            cBlk[k] = c ? b / c / 15 : 0
+          }
+          const split = cAO[0] + cAO[2] < cAO[1] + cAO[3] ? SPLIT_FLIP : SPLIT
+          const tile = BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+          const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
+          // the sides of a low block show the bottom of their picture
+          const lowSide = ht < 1 && dy === 0
+          for (let m = 0; m < 6; m++) {
+            const k = split[m], j = f * 4 + k, py = CP1[j]
+            out[n] = x0 + x + CP0[j]
+            out[n + 1] = y + (lowTop && py ? 0.88 : py * ht)
+            out[n + 2] = z0 + z + CP2[j]
+            out[n + 3] = u0 + CTU[j] * du
+            out[n + 4] = v0 + (lowSide ? 1 - (1 - CTV[j]) * ht : CTV[j]) * dv
+            out[n + 5] = glow ? 2 : SHADE[f * 4 + cAO[k]]
+            out[n + 6] = cSky[k]
+            out[n + 7] = cBlk[k]
+            n += 8
           }
         }
+        if (isWater) wn = n
+        else on = n
       }
     }
   }
-  return { opaque: opaque.out(), water: water.out() }
+  return { opaque: opaque.slice(0, on), water: water.slice(0, wn) }
 }
 
 // ---------- map ----------
@@ -1748,6 +1893,41 @@ const PAINTERS = [
     const sq = ((x >> 2) + (y >> 2)) % 2
     if (x % 4 === 0 || y % 4 === 0) return mul([236, 214, 150], 0.93)
     return mul(sq ? [200, 64, 70] : [176, 48, 58], 0.88 + r() * 0.1)
+  },
+  // 131 chest top: a planked lid in a dark frame
+  (x, y, r) => {
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return mul([92, 60, 34], 0.9 + r() * 0.12)
+    if (x === 5 || x === 10) return mul([132, 90, 50], 0.95)
+    return mul([184, 132, 78], 0.88 + r() * 0.14)
+  },
+  // 132 chest side: boards, the seam under the lid, and an iron latch
+  (x, y, r) => {
+    if (x >= 6 && x <= 9 && y >= 4 && y <= 8) return (x === 7 || x === 8) && y === 7 ? [36, 30, 30, 255] : mul([176, 180, 190], 0.9 + r() * 0.1)
+    if (x <= 1 || x >= 14 || y === 0 || y === 15) return mul([92, 60, 34], 0.9 + r() * 0.12)
+    if (y === 5) return mul([60, 38, 22], 1)
+    return mul(y % 4 === 2 ? [140, 96, 56] : [184, 132, 78], 0.88 + r() * 0.14)
+  },
+  // 133 furnace top: cut stone slabs
+  (x, y, r) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15 || x === 7 || y === 7) return mul([84, 88, 98], 0.95)
+    return mul([134, 138, 150], 0.88 + r() * 0.12)
+  },
+  // 134 furnace side: stone bricks round a dark mouth with embers in it
+  (x, y, r) => {
+    const mouth = x >= 4 && x <= 11 && y >= 7 && y <= 13 && !(y === 7 && (x === 4 || x === 11))
+    if (mouth) return y >= 12 ? mul([255, 140, 40], 0.8 + r() * 0.3) : y >= 11 ? mul([180, 70, 24], 0.9 + r() * 0.2) : [30, 26, 28, 255]
+    const row = y >> 2
+    if (y % 4 === 3 || (x + (row % 2 ? 4 : 0)) % 8 === 7) return mul([78, 80, 90], 1)
+    return mul([128, 132, 144], 0.88 + r() * 0.12)
+  },
+  // 135 coal ore: stone with black lumps
+  (x, y, r, t) => (t.spots(x, y) ? mul(r() < 0.2 ? [70, 70, 78] : [34, 32, 36], 0.9 + r() * 0.2) : PAINTERS[3](x, y, r, t)),
+  // 136 coal: a black lump with a dull shine
+  (x, y, r) => {
+    const inLump = (a, b) => ((a - 7.5) / 5.6) ** 2 + ((b - 8.5) / 4.8) ** 2 + Math.sin(a * 1.7 + b) * 0.08 <= 1
+    if (inLump(x, y)) return (x + y) % 5 === 0 && y < 9 ? mul([110, 110, 122], 1) : mul([42, 40, 46], 0.85 + r() * 0.25)
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inLump(x + dx, y + dy)) return [16, 14, 18, 255]
+    return NONE
   },
 ]
 
