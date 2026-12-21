@@ -10,6 +10,7 @@ My plugins for [Tinkr](https://github.com/mccrosno/tinkr), the desktop app that 
 | [chat-gallery](chat-gallery/) | A panel with every picture and HTML preview Claude showed in the chat and every picture you sent. Click one to see it full size. |
 | [clawd](clawd/) | A little pet that lives on the message box, dresses for what Claude is doing, and climbs, parachutes and gets flung around the window. |
 | [flight-deck](flight-deck/) | Session telemetry for the Claude, Codex, OpenCode or Grok chat on screen: context usage, token mix, cache hits, estimated cost, tool calls, subagents, live activity and turn receipts and subscription usage. Needs Node.js. |
+| [graphify-map](graphify-map/) | A map of your code drawn from graphify's output: select a file to light up everything a change to it could break, mark what your branch changed, and spot hotspots and circular dependencies. Needs graphify. |
 | [infernal](infernal/) | A first-person shooter in the style of DOOM, built from scratch: four levels with jumping and dashing, a boss fight, keycards, secrets and metal music, with all art and sound generated in code (effects made with ZzFX). Needs WebGL2. |
 | [lavender-synthwave](lavender-synthwave/) | A riced-Linux theme: frosted glass over an animated synthwave sunset, gradient borders, a status bar, a visualizer, a terminal fetch screen and CRT scanlines. |
 | [lot-map](lot-map/) | A live map of what Claude is doing: each tool call, model request and hook sends a pulse to its station. Needs Node.js. |
@@ -40,6 +41,7 @@ tinkr-plugins/
   chat-gallery/
   clawd/
   flight-deck/
+  graphify-map/
   infernal/
   lavender-synthwave/
   lot-map/
