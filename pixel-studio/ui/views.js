@@ -1,8 +1,8 @@
 // The other screens: Compare, Lineup, Style kit and New character.
 
 import { el, button } from './dom.js'
-import { sprite } from '../render.js'
-import { checks, changed, newCharacter, defaultKit, hex } from '../model.js'
+import { sprite, tiled } from '../render.js'
+import { checks, changed, newCharacter, defaultKit, hex, seams } from '../model.js'
 import { relevant, addLesson, editLesson, removeLesson } from '../lessons.js'
 
 function figure(c, pixels, caption, { mode, onClick, warn } = {}) {
@@ -32,6 +32,23 @@ export function compare(root, { store }) {
     actual,
   )
   store.reference(c).then((url) => url && (reference.src = url)).catch(() => holder.remove())
+}
+
+/** Tile: the frame repeated, and again shifted half a tile so the seams are in the middle. */
+export function tile(root, { store }) {
+  const c = store.active()
+  const { anim, frame } = store.view
+  const pixels = c.anims[anim].frames[frame]
+  const scale = Math.max(1, Math.min(8, Math.floor(260 / c.w)))
+  const s = seams(c, pixels)
+  const show = (canvas, caption) => {
+    canvas.className = 'px-art'
+    return el('figure', { class: 'px-figure' }, canvas, el('span', {}, caption))
+  }
+  root.append(
+    el('div', { class: 'px-grid' }, show(tiled(c, pixels, { scale }), 'Tiled 3×3'), show(tiled(c, pixels, { scale, half: true }), 'Shifted half a tile; pink lines are the seams')),
+    el('p', { class: 'px-hint' }, s.ratio > 1.3 ? `Visible seam: the edge pixels differ ${s.ratio.toFixed(1)}× as much as neighbours inside the tile.` : `Seams look fine (${s.ratio.toFixed(1)}× the usual step between neighbours).`),
+  )
 }
 
 export function lineup(root, { store, actions }) {

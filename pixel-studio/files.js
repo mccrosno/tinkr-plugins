@@ -52,6 +52,7 @@ export function fromFile(text) {
     // Only written when turned off, so kits that never touched them stay identical.
     ...(kit.outlineCheck === false ? { outlineCheck: false } : {}),
     ...(kit.paletteLock === false ? { paletteLock: false } : {}),
+    ...(kit.tileable === true ? { tileable: true } : {}),
     ramps: kit.ramps.map((r) => ({ name: word(r?.name), colors: Array.isArray(r?.colors) ? r.colors.map((x) => hex(x) ?? fail('a bad color')) : fail('a bad ramp') })),
   }
   const reference = typeof data.reference === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,/.test(data.reference) ? data.reference : null

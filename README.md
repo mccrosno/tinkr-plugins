@@ -48,5 +48,6 @@ tinkr-plugins/
   pixel-kitchen/
   pixel-studio/
   voxel-valley/
+  voxel-valley-dev/   (tests, not a plugin)
   weather/
 ```

@@ -1,6 +1,8 @@
 // Pixels onto canvases: for the panel, for pictures the agent looks at, and for export.
 // The checkerboard and labels in pictures are fixed colors, since they leave the app.
 
+import { blockTurn, turnedUV } from './model.js'
+
 const rgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
 
 function shade(color, mode) {
@@ -89,6 +91,77 @@ export function inspection(c, pixels, { marks = [], box } = {}) {
     ctx.lineWidth = 1
     ctx.strokeRect(pad + w + 16 + b.x - 0.5, pad + b.y - 0.5, b.w + 1, b.h + 1)
     ctx.strokeRect(pad + w + 16 + b.x * 2 - 0.5, pad + c.h + 16 + b.y * 2 - 0.5, b.w * 2 + 1, b.h * 2 + 1)
+  }
+  return canvas
+}
+
+/**
+ * A tile repeated `repeat` times each way. `half` shifts it by half a tile, so the edges
+ * meet in the middle of the picture where a seam is easiest to see (pink guide lines).
+ */
+export function tiled(c, pixels, { repeat = 3, scale = 4, half = false } = {}) {
+  const canvas = document.createElement('canvas')
+  canvas.width = c.w * repeat * scale
+  canvas.height = c.h * repeat * scale
+  const ctx = canvas.getContext('2d')
+  const [ox, oy] = half ? [-Math.floor(c.w / 2) * scale, -Math.floor(c.h / 2) * scale] : [0, 0]
+  for (let j = 0; j <= repeat; j++) for (let i = 0; i <= repeat; i++) drawPixels(ctx, c, pixels, scale, { x: ox + i * c.w * scale, y: oy + j * c.h * scale })
+  if (half) {
+    ctx.fillStyle = '#ff2d6fdd'
+    for (let i = 1; i <= repeat; i++) {
+      ctx.fillRect(ox + i * c.w * scale - 1, 0, 2, canvas.height)
+      ctx.fillRect(0, oy + i * c.h * scale - 1, canvas.width, 2)
+    }
+  }
+  return canvas
+}
+
+/**
+ * A grid of blocks, each turned by the quarter turns the game picks at random (same hash),
+ * so a tile can be judged the way Voxel Valley shows it. Square tiles only.
+ */
+export function turnedGrid(c, pixels, { blocks = 5, scale = 4 } = {}) {
+  const n = c.w
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = blocks * n * scale
+  const ctx = canvas.getContext('2d')
+  for (let bz = 0; bz < blocks; bz++) {
+    for (let bx = 0; bx < blocks; bx++) {
+      const turn = blockTurn(40 + bx, -70 + bz)
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          const [u, v] = turnedUV((i + 0.5) / n, (j + 0.5) / n, turn)
+          const p = pixels[Math.min(n - 1, Math.floor(v * n)) * n + Math.min(n - 1, Math.floor(u * n))]
+          if (!p) continue
+          ctx.fillStyle = p
+          ctx.fillRect((bx * n + i) * scale, (bz * n + j) * scale, scale, scale)
+        }
+      }
+    }
+  }
+  return canvas
+}
+
+/** The tiled views side by side with captions, for pictures the agent looks at. */
+export function tileSheet(c, pixels) {
+  const scale = Math.max(1, Math.min(12, Math.floor(260 / c.w)))
+  const panels = [[tiled(c, pixels, { scale }), 'tiled 3x3'], [tiled(c, pixels, { scale, half: true }), 'shifted half a tile: pink lines are the seams']]
+  if (c.w === c.h) panels.push([turnedGrid(c, pixels, { blocks: 5, scale: Math.max(1, Math.round(scale * 3 / 5)) }), 'each block turned at random, as in the game'])
+  const height = Math.max(...panels.map(([p]) => p.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = panels.reduce((n, [p]) => n + p.width + 10, 10)
+  canvas.height = height + 34
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#2a2a31'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '11px sans-serif'
+  ctx.textAlign = 'center'
+  let x = 10
+  for (const [p, label] of panels) {
+    ctx.drawImage(p, x, 10)
+    ctx.fillText(label, x + p.width / 2, height + 26, p.width)
+    x += p.width + 10
   }
   return canvas
 }

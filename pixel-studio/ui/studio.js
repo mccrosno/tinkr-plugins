@@ -7,7 +7,7 @@ import { mountDraw } from './draw.js'
 import { mountTimeline } from './timeline.js'
 import * as views from './views.js'
 
-const SCREENS = { compare: views.compare, lineup: views.lineup, kit: views.kit, lessons: views.lessons, new: views.create }
+const SCREENS = { compare: views.compare, tile: views.tile, lineup: views.lineup, kit: views.kit, lessons: views.lessons, new: views.create }
 
 export function mountStudio(root, deps) {
   const { api, store } = deps
@@ -70,6 +70,7 @@ export function mountStudio(root, deps) {
   const saveItems = (c) => [['save', 'Save sprite file…', () => actions.save(c)], ['image', 'Export PNG sheet…', () => actions.exportPng(c)]]
   const tabItems = (c, active) => [
     ...(active ? [] : [['pencil', 'Open', () => { view.screen = 'draw'; store.select(c) }]]),
+    ['x', 'Close tab', () => store.close([c])],
     ['rename', 'Rename…', () => actions.rename(c)],
     ['copy', 'Duplicate', () => actions.duplicate(c)],
     ...saveItems(c),
@@ -79,8 +80,9 @@ export function mountStudio(root, deps) {
 
   function update() {
     const c = store.active()
+    const closed = store.doc.characters.filter((k) => k.closed)
     const screen = !c && view.screen !== 'new' ? 'empty' : view.screen
-    top.hidden = screen === 'empty'
+    top.hidden = screen === 'empty' && !closed.length
     empty.hidden = screen !== 'empty'
     drawing.hidden = screen !== 'draw'
     other.hidden = !SCREENS[screen]
@@ -99,7 +101,7 @@ export function mountStudio(root, deps) {
             event.currentTarget.scrollLeft += event.deltaY
           },
         },
-        store.doc.characters.map((item) =>
+        store.tabs().map((item) =>
           el(
             'span',
             {
@@ -110,6 +112,7 @@ export function mountStudio(root, deps) {
               },
             },
             el('button', { type: 'button', class: 'px-name', title: `${item.name} · ${item.w}×${item.h}`, 'aria-pressed': String(item === c), onClick: () => { view.screen = 'draw'; store.select(item) } }, item.name),
+            item === c ? button('x', `Close ${item.name}`, () => store.close([item]), { className: 'px-close' }) : '',
             item === c ? button('trash', `Delete ${item.name}`, () => actions.remove(item), { className: 'px-delete' }) : '',
           ),
         ),
@@ -123,6 +126,7 @@ export function mountStudio(root, deps) {
         ...(c
           ? [
               button('compare', 'Compare: before, silhouette, values, reference', go('compare'), { pressed: screen === 'compare' }),
+              button('tile', 'Tile: repeat the sprite to check its seams', go('tile'), { pressed: screen === 'tile' }),
               button('lineup', 'Lineup: all characters side by side', go('lineup'), { pressed: screen === 'lineup' }),
               button('kit', 'Style kit', go('kit'), { pressed: screen === 'kit' }),
               button('lessons', 'Lessons Claude has learned', go('lessons'), { pressed: screen === 'lessons' }),
@@ -134,17 +138,30 @@ export function mountStudio(root, deps) {
         'span',
         { class: 'px-more' },
         button('more', 'More', () => toggleMenu([
-          ['open', 'Open a file…', actions.open],
-          ...(c
-            ? [
-                ['compare', 'Compare', go('compare')],
+          // Wide: the other buttons are already in the bar, so the menu is about tabs.
+          ...(studio.getBoundingClientRect().width > 560
+            ? []
+            : [
+                ['open', 'Open a file…', actions.open],
+                ...(c
+                  ? [
+                      ['compare', 'Compare', go('compare')],
+                      ['tile', 'Tile (seams)', go('tile')],
                 ['lineup', 'Lineup', go('lineup')],
-                ['kit', 'Style kit', go('kit')],
-                ['lessons', 'Lessons', go('lessons')],
+                      ['kit', 'Style kit', go('kit')],
+                      ['lessons', 'Lessons', go('lessons')],
+                      null,
+                      ...saveItems(c),
+                    ]
+                  : []),
                 null,
-                ...saveItems(c),
-              ]
-            : []),
+              ]),
+          ...(store.doc.characters.length ? [['save', 'Save all sprites', actions.saveAll]] : []),
+          null,
+          ...(c ? [['x', `Close all tabs (${store.tabs().length})`, () => store.close(store.doc.characters)]] : []),
+          ...closed.slice(0, 8).map((k) => ['pencil', `Reopen ${k.name}`, () => { view.screen = 'draw'; store.select(k) }]),
+          ...(closed.length > 8 ? [['pencil', `Reopen all ${closed.length} closed`, () => store.reopen(closed)]] : closed.length > 1 ? [['pencil', 'Reopen all closed', () => store.reopen(closed)]] : []),
+          ...(!c && !closed.length ? [['open', 'Open a file…', actions.open]] : []),
         ]), { className: 'px-menu-button' }),
       ),
     )
@@ -154,9 +171,14 @@ export function mountStudio(root, deps) {
 
     if (screen === 'empty') {
       empty.replaceChildren(
-        el('strong', {}, 'No characters yet'),
-        el('p', {}, 'Draw one, or ask Claude to.'),
-        el('div', { class: 'px-inline' }, el('button', { type: 'button', class: 'tk-button', onClick: go('new') }, 'New sprite'), button('open', 'Open a sprite file or PNG', actions.open)),
+        el('strong', {}, store.doc.characters.length ? 'All tabs are closed' : 'No characters yet'),
+        el('p', {}, store.doc.characters.length ? 'Reopen one from the … menu, or open or start another.' : 'Draw one, or ask Claude to.'),
+        el(
+          'div',
+          { class: 'px-actions' },
+          el('button', { type: 'button', class: 'px-cta px-primary', onClick: go('new') }, icon('plus'), el('span', {}, 'New sprite')),
+          el('button', { type: 'button', class: 'px-cta', onClick: actions.open }, icon('image'), el('span', {}, 'Open a file or PNG…')),
+        ),
       )
     } else if (screen === 'draw') {
       for (const section of sections) section.update()
