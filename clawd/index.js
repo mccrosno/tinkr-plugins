@@ -509,14 +509,19 @@ export function activate(api) {
   })
 
   /** Roughly where the text cursor is across the chat, so Claw'd can watch you type. */
-  const ruler = document.createElement('canvas').getContext('2d')
   function caretX() {
     const box = input && overlay.rect(input)
     if (!box) return null
-    if (typeof input.value !== 'string') return box.x + box.width / 2
-    const line = input.value.slice(0, input.selectionStart ?? input.value.length).split('\n').pop()
-    ruler.font = getComputedStyle(input).font
-    return box.x + (ruler.measureText(line).width % box.width)
+    // The message box is an editor, not a textarea: ask the page where its caret is.
+    const selection = getSelection()
+    if (!selection?.focusNode || !input.contains(selection.focusNode)) return box.x + box.width / 2
+    const range = document.createRange()
+    range.setStart(selection.focusNode, selection.focusOffset)
+    // An empty line gives no rectangle of its own; its element does.
+    const node = selection.focusNode.nodeType === 1 ? selection.focusNode : selection.focusNode.parentElement
+    const caret = range.getClientRects()[0] ?? node.getBoundingClientRect()
+    const x = box.x + (caret.left - input.getBoundingClientRect().left)
+    return Math.max(box.x, Math.min(x, box.x + box.width))
   }
 
   // ---- What's happening ----
