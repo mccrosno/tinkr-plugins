@@ -1,0 +1,27 @@
+{
+  "name": "graphify-map",
+  "displayName": "Graphify code map",
+  "version": "0.2.0",
+  "description": "A graph of your code, built from graphify's output. Select a file to light up everything a change to it could break (its blast radius), mark the files changed on your branch and what they reach, spot hotspots and circular dependencies, and filter by kind of link. Graphify parses the code; this panel reads graphify-out/graph.json, and reads git for the branch and history overlays.",
+  "main": "index.js",
+  "minTinkr": "3.0.0",
+  "permissions": ["fs", "run:graphify", "run:git", "agent:tools"],
+  "settings": [
+    {
+      "key": "graphPath",
+      "label": "Graph file",
+      "description": "Where graphify wrote its graph, relative to the open folder.",
+      "type": "text",
+      "default": "graphify-out/graph.json",
+      "placeholder": "graphify-out/graph.json"
+    },
+    {
+      "key": "baseBranch",
+      "label": "Compare with",
+      "description": "The branch or commit the Branch overlay compares your work against, such as release or origin/main. Leave empty to try origin/main, main, master and release.",
+      "type": "text",
+      "default": "",
+      "placeholder": "release"
+    }
+  ]
+}
