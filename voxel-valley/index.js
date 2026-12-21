@@ -1,9 +1,13 @@
 import { Game } from './game.js'
 import { CSS } from './styles.js'
+import { registerTools } from './agent-tools.js'
+
+let putAwayTestGame = () => {}
 
 /** @param {import('../tinkr-api').TinkrApi} api */
 export function activate(api) {
   api.styles.add(CSS)
+  putAwayTestGame = registerTools(api)
 
   const readOpts = () => ({
     seed: api.settings.get('seed'), // only to name the first world, from before there was a list
@@ -43,4 +47,8 @@ export function activate(api) {
     title: 'Voxel Valley: open',
     run: () => api.layout.show('voxel-valley.panel'),
   })
+}
+
+export function deactivate() {
+  putAwayTestGame()
 }
