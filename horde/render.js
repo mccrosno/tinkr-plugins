@@ -33,7 +33,7 @@ function glowSprite(hex, rUnits, alpha = 1) {
 }
 
 /** An art sprite on a soft glow of its own colour, drawn at the given scale, tinted by hue-rotating from a base hue. */
-function propSprite(name, frame, glowHex, side, unitsPerPx, hueShift = 0, glowAlpha = 0.5) {
+function propSprite(name, frame, glowHex, side, unitsPerPx, filter = '', glowAlpha = 0.5) {
   const sp = artSprite(name, frame), s = side * SS, c = mk(s, s), g = c.getContext('2d')
   const [r, gr, b] = rgb(glowHex)
   const gd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2)
@@ -41,14 +41,15 @@ function propSprite(name, frame, glowHex, side, unitsPerPx, hueShift = 0, glowAl
   g.fillStyle = gd; g.fillRect(0, 0, s, s)
   const w = sp.side * unitsPerPx * SS
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
-  if (hueShift) g.filter = `hue-rotate(${hueShift}deg)`
+  if (filter) g.filter = filter
   g.drawImage(sp, (s - w) / 2, (s - w) / 2, w, w)
   g.filter = 'none'
   c.u = side
   return c
 }
 // Hue of the base art (the teal Flame ramp) is about 172 degrees; the three soul colours are green, gold and pink.
-const SOUL_SHIFT = [-22, -130, 128]
+const SOUL_FILTER = ['hue-rotate(-22deg)', 'hue-rotate(-130deg) saturate(1.2)', 'hue-rotate(128deg)']
+const GOLD_FILTER = 'sepia(0.85) saturate(2.4) brightness(1.15)'
 
 function gemSprite(hex) {
   const s = 26 * SS, c = mk(s, s), g = c.getContext('2d')
@@ -156,7 +157,9 @@ export class Renderer {
     this.build()
   }
 
-  build() {
+  /** Everything that is cut from the Pixel Studio art. Runs once at start and again when the art has finished loading. */
+  buildSprites() {
+    this.heroSpr = {}
     // spr[kind][frame * 2 + dir]: two animation frames, each facing right (0) or left (1); sprF is the white hit-flash set
     this.spr = []; this.sprF = []
     for (let k = 0; k < 9; k++) {
@@ -164,14 +167,22 @@ export class Renderer {
       for (let fr = 0; fr < 2; fr++) for (let d = 0; d < 2; d++) { a.push(enemySprite(k, fr, d, false)); f.push(enemySprite(k, fr, d, true)) }
       this.spr.push(a); this.sprF.push(f)
     }
-    this.gem = [gemSprite(COL.gem[0]), gemSprite(COL.gem[1]), gemSprite(COL.gem[2])]
+    this.soulArt = hasArt('soul')
+    this.gem = this.soulArt ? COL.gem.map((h, k) => propSprite('soul', 0, h, 40, 1.4, SOUL_FILTER[k], 0.55)) : [gemSprite(COL.gem[0]), gemSprite(COL.gem[1]), gemSprite(COL.gem[2])]
     this.heart = iconSprite('heart'); this.vac = iconSprite('vac')
-    this.chest = [chestSprite(false), chestSprite(true)]
-    this.dots = PCOL.map(dotSprite)
+    this.chestArt = hasArt('reliquary')
+    this.chest = this.chestArt ? [propSprite('reliquary', 0, COL.chest, 56, 1.8, '', 0.5), propSprite('reliquary', 0, COL.chest, 56, 1.8, '', 0.8)] : [chestSprite(false), chestSprite(true)]
+    this.bladeArt = hasArt('thurible'); this.bladeSz = this.bladeArt ? 30 : 24
+    this.blade = this.bladeArt ? propSprite('thurible', 0, '#8fe9ff', 40, 1.33, '', 0.55) : bladeSprite('#8fe9ff')
+    this.blade2 = this.bladeArt ? propSprite('thurible', 0, '#ffd86b', 40, 1.33, 'hue-rotate(-130deg) saturate(1.2)', 0.55) : bladeSprite('#ffd86b')
+    this.glaive = hasArt('sickle') ? propSprite('sickle', 0, '#8fe9ff', 40, 1.5, '', 0.3) : glaiveSprite('#8fe9ff')
+    this.glaiveE = hasArt('sickle') ? propSprite('sickle', 0, '#ffd86b', 40, 1.5, GOLD_FILTER, 0.45) : glaiveSprite('#ffd86b')
+  }
+
+  build() {
+    this.buildSprites()
     this.bolt = glowSprite('#bfe9ff', 9, 0.9)
     this.bullet = glowSprite('#ff7a5c', 8, 0.95)
-    this.blade = bladeSprite('#8fe9ff'); this.blade2 = bladeSprite('#ffd86b')
-    this.glaive = glaiveSprite('#8fe9ff'); this.glaiveE = glaiveSprite('#ffd86b')
     this.light = glowSprite('#9fd8ff', 130, 0.2)
     this.auraE = glowSprite('#ffcf5a', 36, 0.55)
     this.auraB = glowSprite('#ff4a6e', 80, 0.45)
@@ -333,11 +344,11 @@ export class Renderer {
       const t = G.gt[i]
       const sp = t === 1 ? this.heart : t === 2 ? this.vac : this.gem[G.gv[i] < 3 ? 0 : G.gv[i] < 12 ? 1 : 2]
       const bob = Math.sin(time * 4 + i) * 0.8
-      const s = (t === 0 ? 14 : 18) * (G.gv[i] >= 12 ? 1.3 : 1)
+      const s = (t === 0 ? (this.soulArt ? 24 : 14) : 18) * (G.gv[i] >= 12 ? 1.3 : 1)
       ctx.drawImage(sp, x - s / 2, y - s / 2 + bob, s, s)
     }
     for (let i = 0; i < G.chn; i++) {
-      const s = G.ck[i] ? 34 : 28, bob = Math.sin(time * 3 + i) * 1.5
+      const s = this.chestArt ? (G.ck[i] ? 44 : 34) : G.ck[i] ? 34 : 28, bob = Math.sin(time * 3 + i) * 1.5
       ctx.drawImage(this.chest[G.ck[i]], G.cx_[i] - s / 2, G.cy_[i] - s / 2 + bob, s, s)
     }
   }
@@ -399,7 +410,7 @@ export class Renderer {
       const set = G.ef[i] > 0 ? this.sprF[tp] : this.spr[tp]
       const sp = set[fr * 2 + dir]
       const u = sp.u * G.esz[i]
-      if (tp === 1) { // the bat turns to face where it flies
+      if (tp === 1 && !hasArt('bat')) { // the vector bat turns to face where it flies
         const ang = G.eb[i] === 0 ? Math.atan2(G.py - y, G.px - x) : Math.atan2(G.edy[i], G.edx[i])
         const sp1 = set[fr * 2]
         ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (Math.cos(ang) < 0) ctx.scale(1, -1)
@@ -448,11 +459,11 @@ export class Renderer {
     if (G.bladeN) {
       for (let k = 0; k < G.bladeN; k++) {
         const a = G.bladeA + (k / G.bladeN) * TAU, x = G.px + Math.cos(a) * G.bladeR, y = G.py + Math.sin(a) * G.bladeR
-        ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.drawImage(this.blade, -12, -12, 24, 24); ctx.restore()
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.drawImage(this.blade, -this.bladeSz / 2, -this.bladeSz / 2, this.bladeSz, this.bladeSz); ctx.restore()
       }
       for (let k = 0; k < G.blade2N; k++) {
         const a = G.blade2A + (k / G.blade2N) * TAU, x = G.px + Math.cos(a) * G.blade2R, y = G.py + Math.sin(a) * G.blade2R
-        ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.drawImage(this.blade2, -12, -12, 24, 24); ctx.restore()
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.drawImage(this.blade2, -this.bladeSz / 2, -this.bladeSz / 2, this.bladeSz, this.bladeSz); ctx.restore()
       }
     }
     void time

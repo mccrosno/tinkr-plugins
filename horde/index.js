@@ -5,6 +5,7 @@
 // content (heroes, weapons, upgrades) in data.js.
 import { Game, STEP, EV, fmtTime } from './game.js'
 import { Renderer } from './render.js'
+import { loadArt } from './creatures.js'
 import {
   HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, HEAT_NAMES, MAX_W,
 } from './data.js'
@@ -138,6 +139,7 @@ export function activate(api) {
     mount(host, ctx) {
       const g = new Game()
       const R = new Renderer()
+      loadArt().then(() => R.buildSprites()) // the pixel art decodes in a moment; until then the vector fallbacks show
       const disposers = [] // things to undo when the panel goes
       const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); disposers.push(() => target.removeEventListener(type, fn, opts)) }
       const sub = (d) => { disposers.push(() => d.dispose()); return d }
