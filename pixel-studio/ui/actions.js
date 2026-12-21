@@ -31,7 +31,11 @@ export function createActions({ api, store }) {
       const kit = store.kitOf(store.active()).name
       return add(fromImage(file.name.replace(/\.[^.]+$/, '') || 'Sprite', data.width, data.height, data.data, kit))
     }
-    const { character, kit, reference } = fromFile(await file.text())
+    return openText(await file.text())
+  }
+
+  async function openText(text) {
+    const { character, kit, reference } = fromFile(text)
     const same = store.doc.kits.find((k) => JSON.stringify(k) === JSON.stringify(kit))
     if (!same) {
       kit.name = uniqueName(kit.name, store.doc.kits.map((k) => k.name))
@@ -47,13 +51,59 @@ export function createActions({ api, store }) {
     api.notifications.error(error.message ?? String(error))
   }
 
+  const SAVED = 'saved'
+
   return {
-    open() {
+    /** Every sprite, to the plugin's own folder. */
+    async saveAll() {
+      try {
+        for (const c of store.doc.characters) {
+          const name = c.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
+          await api.data.writeText(`${SAVED}/${name}.sprite.json`, toFile(c, store.kitOf(c), await store.reference(c)))
+        }
+        api.notifications.info(`Saved ${store.doc.characters.length} sprite(s) in Pixel Studio's saved folder`)
+      } catch (error) {
+        report(error)
+      }
+    },
+    async open() {
+      try {
+        // Tinkr 3.5.3 and later: Tinkr's own dialog, opening in the saved sprites folder.
+        if (api.files.open) {
+          const picked = await api.files.open({
+            multiple: true,
+            title: 'Open a sprite file or picture',
+            startIn: { data: SAVED },
+            filters: [{ name: 'Sprites and pictures', extensions: ['json', 'png', 'gif', 'webp'] }],
+          })
+          for (const item of picked) {
+            const type = { png: 'image/png', gif: 'image/gif', webp: 'image/webp' }[item.name.split('.').pop().toLowerCase()] ?? ''
+            await openOne(new File([await item.readBytes()], item.name, { type })).catch(report)
+          }
+          return
+        }
+        // The browser's own file chooser; it opens in the folder you last used.
+        if (window.showOpenFilePicker) {
+          const handles = await window.showOpenFilePicker({
+            multiple: true,
+            types: [{ description: 'Sprites and pictures', accept: { 'application/json': ['.json'], 'image/*': ['.png', '.gif', '.webp'] } }],
+          })
+          for (const handle of handles) await openOne(await handle.getFile()).catch(report)
+          return
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return
+        api.log.warn('showOpenFilePicker failed, using a file input', String(error))
+      }
       const input = document.createElement('input')
       Object.assign(input, { type: 'file', multiple: true, accept: '.json,image/png,image/gif,image/webp' })
+      input.style.display = 'none'
+      document.body.append(input)
       input.onchange = async () => {
         for (const file of input.files) await openOne(file).catch(report)
+        input.remove()
       }
+      input.oncancel = () => input.remove()
       input.click()
     },
     async rename(c) {
@@ -81,7 +131,7 @@ export function createActions({ api, store }) {
       try {
         const c = target ?? store.active()
         const text = toFile(c, store.kitOf(c), await store.reference(c))
-        const path = await api.files.save({ name: `${c.name}.sprite.json`, data: new TextEncoder().encode(text) })
+        const path = await api.files.save({ name: `${c.name}.sprite.json`, data: new TextEncoder().encode(text), startIn: { data: SAVED } })
         if (path) api.notifications.info(`Saved ${path}`)
       } catch (error) {
         report(error)
@@ -102,7 +152,7 @@ export function createActions({ api, store }) {
       const wasActive = store.active() === c
       store.doc.characters = store.doc.characters.filter((other) => other !== c)
       if (wasActive) {
-        store.setActive(store.doc.characters[0]?.id ?? null)
+        store.setActive(store.doc.characters.find((o) => !o.closed)?.id ?? null)
         Object.assign(store.view, { anim: 0, frame: 0, mark: null, playing: false })
         if (store.view.screen !== 'lineup') store.view.screen = 'draw'
       }

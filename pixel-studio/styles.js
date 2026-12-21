@@ -10,14 +10,14 @@ export const CSS = `
 /* No scrollbar-width here: that would switch off Tinkr's themed scrollbar, which is what shows the tabs scroll. */
 .px-tabs { flex: 1 1 0; min-width: 40px; display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; padding-bottom: 1px; }
 .px-extras, .px-more { align-items: flex-start; }
-.px-more { display: none; }
+.px-more { display: contents; }
 .px-extras { display: contents; }
 .px-tab { flex: none; display: flex; align-items: center; height: var(--px-bar); border-radius: var(--tk-tab-radius); color: var(--tk-text-muted); transition: background-color .15s, color .15s; }
 .px-tab:hover { color: var(--tk-text); }
 .px-tab[data-on] { background: var(--tk-tab-bg-active); color: var(--tk-text); }
 .px-name { max-width: 120px; height: 100%; display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; border: 0; background: none; color: inherit; }
 .px-tab[data-on] .px-name { padding-right: 4px; }
-.px-tab .px-delete { min-width: 22px; height: 22px; margin-right: 1px; }
+.px-tab .px-close, .px-tab .px-delete { min-width: 22px; height: 22px; margin-right: 1px; }
 .px-delete:hover:not(:disabled) { color: var(--tk-danger); }
 .px-card { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .px-card .px-delete { align-self: flex-end; min-width: 22px; height: 22px; opacity: 0; transition: opacity .12s; }
@@ -88,6 +88,14 @@ button.px-figure:hover { border-color: var(--tk-border); color: var(--tk-text); 
 .px-ramp-row { display: flex; align-items: center; gap: 6px; }
 .px-label { flex: 0 0 84px; overflow: hidden; text-overflow: ellipsis; color: var(--tk-text-muted); }
 .px-add { width: 22px; height: 22px; padding: 0; border: 1px dashed var(--tk-border); border-radius: 4px; background: none; }
+.px-empty-note { margin: 0; }
+.px-actions { display: flex; flex-direction: column; gap: 6px; width: min(240px, 100%); margin-top: 8px; }
+.px-cta { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid var(--tk-border); border-radius: var(--tk-radius-control, 8px); background: var(--tk-surface); color: var(--tk-text); font: inherit; text-align: left; cursor: pointer; transition: background .12s, border-color .12s; }
+.px-cta:hover { border-color: var(--tk-accent); background: var(--tk-code-bg); }
+.px-cta:focus-visible { outline: 2px solid var(--tk-focus); outline-offset: 1px; }
+.px-cta svg { flex: none; opacity: .8; }
+.px-primary { border-color: transparent; background: var(--tk-accent); color: var(--tk-on-accent); font-weight: 600; }
+.px-primary:hover { background: var(--tk-accent-hover); border-color: transparent; }
 .px-inline { display: flex; align-items: center; gap: 4px; }
 .px-error { margin: 0; color: var(--tk-danger); }
 .px-hint { margin: 0; color: var(--tk-text-muted); }

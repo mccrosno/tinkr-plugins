@@ -161,7 +161,7 @@ ellipse X Y W H COLOR [fill]   (the box it fits in)
 fill X Y COLOR                 (flood fill)
 replace COLOR COLOR
 mirror left|right              (copy that half onto the other)
-shift DX DY                    (the whole layer)
+shift DX DY | wrap DX DY       (the whole layer; wrap brings what leaves back on the other side)
 polygon COLOR X1 Y1 X2 Y2 X3 Y3 ...   (filled, edges included)
 limb COLOR WIDTH X1 Y1 X2 Y2 ...      (thick rounded stroke through the points, for arms and necks)
 move X Y W H DX DY             (move what is in that box)
@@ -220,6 +220,12 @@ export function runCommands(c, pixels, kit, text, keys = colorKeys(kit, pixels))
         const from = out
         out = blank(c.w, c.h)
         for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) setPixel(c, out, x + dx, y + dy, from[y * c.w + x])
+      } else if (op === 'wrap') {
+        const [dx, dy] = [num(0), num(1)]
+        const from = out
+        out = blank(c.w, c.h)
+        const mod = (n, k) => ((n % k) + k) % k
+        for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) out[mod(y + dy, c.h) * c.w + mod(x + dx, c.w)] = from[y * c.w + x]
       } else if (op === 'polygon') {
         const paint = color(0)
         if (args.length < 7 || args.length % 2 === 0) throw new Error('polygon takes a color and at least 3 points')
@@ -288,6 +294,103 @@ export function runCommands(c, pixels, kit, text, keys = colorKeys(kit, pixels))
 
 const rgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
 
+/**
+ * How well a tile repeats: the average color step between neighbouring pixels inside the
+ * tile against across the wrap-around edge (right edge to left, bottom to top). A seam is
+ * where the second is clearly bigger than the first.
+ */
+export function seams(c, pixels) {
+  const dist = (a, b) => {
+    if (!a || !b) return a === b ? 0 : 255
+    const [p, q] = [rgb(a), rgb(b)]
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+  }
+  let inner = 0, innerN = 0, wrap = 0, wrapN = 0
+  const worst = []
+  for (let y = 0; y < c.h; y++) {
+    for (let x = 0; x < c.w; x++) {
+      const here = pixels[y * c.w + x]
+      const right = pixels[y * c.w + ((x + 1) % c.w)]
+      const down = pixels[((y + 1) % c.h) * c.w + x]
+      for (const [other, edge, label] of [[right, x === c.w - 1, 'x'], [down, y === c.h - 1, 'y']]) {
+        const d = dist(here, other)
+        if (edge) {
+          wrap += d
+          wrapN++
+          worst.push({ d, x, y, label })
+        } else {
+          inner += d
+          innerN++
+        }
+      }
+    }
+  }
+  inner /= innerN || 1
+  wrap /= wrapN || 1
+  worst.sort((a, b) => b.d - a.d)
+  return { inner, wrap, ratio: wrap / (inner || 1), worst: worst.slice(0, 3) }
+}
+
+/**
+ * Voxel Valley turns the top and bottom face of each ground block by 0-3 quarter turns at
+ * random, chosen by this same hash (voxel-valley/world.js, hash() and the mesher). Using the
+ * game's own rule means the picture and the score here match what the game will show.
+ */
+const gameHash = (a, b, c, s) => {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1103515245) + Math.imul(s | 0, 1442695041)) | 0
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  h ^= h >>> 16
+  return (h >>> 0) / 4294967296
+}
+export const blockTurn = (bx, bz, y = 34) => Math.floor(gameHash(bx, bz, y, 94) * 4)
+
+/** Where in a tile (0..1 both ways) a point of a block turned `turn` quarter turns comes from. */
+export function turnedUV(u, v, turn) {
+  if (turn === 1) return [1 - v, u]
+  if (turn === 2) return [1 - u, 1 - v]
+  if (turn === 3) return [v, 1 - u]
+  return [u, v]
+}
+
+/**
+ * Block borders when every block is turned at random, as the game does. Compares how much
+ * brightness jumps across the border between two blocks with how much it jumps between
+ * neighbouring pixels inside one block (1.0 means the borders are invisible; the Voxel Valley
+ * ground tiles all sit at 1.0 or below). A tile that is smooth inside but has contrast in
+ * big shapes scores high, because the edge meeting the next block is unrelated to its own.
+ * Only for square tiles. Averages three grid positions, since one layout can be lucky.
+ */
+export function blockSeams(c, pixels, blocks = 10) {
+  if (c.w !== c.h) return null
+  const n = c.w
+  const lum = pixels.map((p) => (p ? 0.299 * rgb(p)[0] + 0.587 * rgb(p)[1] + 0.114 * rgb(p)[2] : 0))
+  let ratios = 0
+  for (const [x0, z0] of [[40, -70], [7, 123], [-300, 55]]) {
+    const size = blocks * n
+    const L = new Float32Array(size * size)
+    for (let bz = 0; bz < blocks; bz++) {
+      for (let bx = 0; bx < blocks; bx++) {
+        const turn = blockTurn(x0 + bx, z0 + bz)
+        for (let j = 0; j < n; j++) {
+          for (let i = 0; i < n; i++) {
+            const [u, v] = turnedUV((i + 0.5) / n, (j + 0.5) / n, turn)
+            L[(bz * n + j) * size + bx * n + i] = lum[Math.min(n - 1, Math.floor(v * n)) * n + Math.min(n - 1, Math.floor(u * n))]
+          }
+        }
+      }
+    }
+    let edge = 0, edgeN = 0, inner = 0, innerN = 0
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (x < size - 1) { const d = Math.abs(L[y * size + x] - L[y * size + x + 1]); if (x % n === n - 1) { edge += d; edgeN++ } else { inner += d; innerN++ } }
+        if (y < size - 1) { const d = Math.abs(L[y * size + x] - L[(y + 1) * size + x]); if (y % n === n - 1) { edge += d; edgeN++ } else { inner += d; innerN++ } }
+      }
+    }
+    ratios += edge / (edgeN || 1) / ((inner / (innerN || 1)) || 1)
+  }
+  return { ratio: ratios / 3 }
+}
+
 /** Likely mistakes, as { text, x?, y? }. Advice, not rules. */
 export function checks(c, pixels, kit) {
   const found = []
@@ -312,6 +415,14 @@ export function checks(c, pixels, kit) {
   const allowed = new Set([...kitColors(kit), kit.outline])
   const off = kit.paletteLock === false ? [] : used.filter((color) => !allowed.has(color))
   if (off.length) found.push({ text: `${off.length} color${off.length > 1 ? 's' : ''} outside the kit: ${off.slice(0, 6).join(' ')}` })
+  if (kit.tileable) {
+    const s = seams(c, pixels)
+    if (s.ratio > 1.3) found.push({ text: `Visible seam when tiled: pixels across the wrap-around edge differ ${s.ratio.toFixed(1)}x as much as neighbours inside the tile (worst at ${s.worst.map((w) => `${w.x},${w.y} ${w.label === 'x' ? 'right edge' : 'bottom edge'}`).join('; ')})` })
+  }
+  if (kit.tileable) {
+    const b = blockSeams(c, pixels)
+    if (b && kit.turnCheck !== false && b.ratio > 1.08) found.push({ text: `Visible block borders if blocks are turned at random (as Voxel Valley ground blocks are): brightness jumps ${b.ratio.toFixed(2)}x as much across a block border as inside one. Break up large smooth shapes and single bright or dark pixels; fine grain and small pebble-size shapes pass` })
+  }
   for (let i = 0; i < used.length; i++) {
     for (let j = i + 1; j < used.length; j++) {
       const [a, b] = [rgb(used[i]), rgb(used[j])]

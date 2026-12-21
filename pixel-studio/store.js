@@ -55,12 +55,36 @@ export async function createStore(api) {
   const store = {
     view,
     get doc() { return doc },
-    active: () => doc.characters.find((c) => c.id === doc.activeId) ?? doc.characters[0] ?? null,
+    /** The tabs that are open; a closed sprite is kept, just not shown as a tab. */
+    tabs: () => doc.characters.filter((c) => !c.closed),
+    active: () => doc.characters.find((c) => c.id === doc.activeId && !c.closed) ?? doc.characters.find((c) => !c.closed) ?? null,
     kitOf: (c) => doc.kits.find((k) => k.name === c?.kit) ?? doc.kits[0] ?? defaultKit(),
     find(name) {
       if (!name) return store.active()
       const wanted = name.toLowerCase()
-      return doc.characters.find((c) => c.id === name || c.name.toLowerCase() === wanted) ?? null
+      const found = doc.characters.find((c) => c.id === name || c.name.toLowerCase() === wanted) ?? null
+      // Working on a closed sprite brings its tab back.
+      if (found?.closed) {
+        delete found.closed
+        store.changed()
+      }
+      return found
+    },
+    /** Close tabs (nothing is deleted). Returns how many were closed. */
+    close(list) {
+      let n = 0
+      for (const c of list) if (!c.closed) (c.closed = true), n++
+      if (n) {
+        Object.assign(view, { anim: 0, frame: 0, mark: null, playing: false })
+        store.changed()
+      }
+      return n
+    },
+    reopen(list) {
+      let n = 0
+      for (const c of list) if (c.closed) delete c.closed, n++
+      if (n) store.changed()
+      return n
     },
     subscribe(fn) {
       listeners.add(fn)
@@ -108,7 +132,7 @@ export async function createStore(api) {
       const own = { ...view, screen: 'draw', anim: 0, frame: 0, playing: false, hover: null, mark: null }
       const panel = Object.create(store)
       panel.view = own
-      panel.active = () => doc.characters.find((c) => c.id === id) ?? doc.characters[0] ?? null
+      panel.active = () => doc.characters.find((c) => c.id === id && !c.closed) ?? doc.characters.find((c) => !c.closed) ?? null
       // Another panel may have removed the frame or animation this one was on.
       const clamp = () => {
         const c = panel.active()
@@ -121,6 +145,7 @@ export async function createStore(api) {
         api.settings.set(saved, next)
       }
       panel.select = (c, anim = 0, frame = 0) => {
+        delete c.closed
         panel.setActive(c.id)
         Object.assign(own, { anim, frame, mark: null, playing: false })
         store.changed()
@@ -142,6 +167,7 @@ export async function createStore(api) {
       } else api.settings.set(`panel:${key}`, c.id)
     },
     select(c, anim = 0, frame = 0) {
+      delete c.closed
       doc.activeId = c.id
       Object.assign(view, { anim, frame, mark: null, playing: false })
       store.changed()

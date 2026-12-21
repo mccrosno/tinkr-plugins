@@ -6,6 +6,7 @@ const ICONS = {
   compare: 'M12 3v18M4 6h5v12H4zM15 6h5v12h-5z',
   kit: 'M12 3a9 9 0 100 18c2 0 1-3 3-3h3a3 3 0 003-3c0-6-4-12-9-12zM7.5 11h.01M10 7.5h.01M15 7.5h.01',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  tile: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   pencil: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3',
   eraser: 'M8 20l-5-5L14 4l6 6-10 10zM8 20h12M9 9l6 6',
   fill: 'M5 11l7-7 7 7-7 7zM5 11h14M20 16v3',

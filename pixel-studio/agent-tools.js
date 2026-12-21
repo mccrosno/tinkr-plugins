@@ -6,7 +6,7 @@ import { CORE, SECTIONS, STEPS, STEP_CHECKS, REQUIRED_TOPICS } from './guide.js'
 import { lessonsText, addLesson, editLesson, removeLesson, relevant } from './lessons.js'
 import { matchView } from './match.js'
 import { layersOf, runLayered, flatten, LAYER_COMMANDS } from './layers.js'
-import { inspection, sheet, attachment, exportSheet, bytes, sprite } from './render.js'
+import { inspection, sheet, attachment, exportSheet, bytes, sprite, tileSheet } from './render.js'
 
 const text = (description, optional = false, extra = {}) => ({ type: 'string', description, optional, ...extra })
 const number = (description, optional = false) => ({ type: 'number', description, optional })
@@ -71,6 +71,7 @@ export function registerTools(api, store) {
       region = { x, y, w: Math.min(n[2], c.w - x), h: Math.min(n[3], c.h - y) }
     }
     const attachments = [attachment(inspection(c, pixels, { marks, box: region }), `${region ? `zoomed on ${region.x},${region.y} ${region.w}x${region.h} (yellow boxes at right show where it sits); ` : ''}enlarged, with actual size${marks.length ? '; pink boxes are the pixels this edit changed' : ''}`)]
+    if (kit.tileable) attachments.push(attachment(tileSheet(c, pixels), 'tiled 3x3, shifted half a tile with the seams marked, and each block turned at random'))
     if (step === 'silhouette') attachments.push(attachment(sheet([{ c, pixels, label: 'silhouette', mode: 'silhouette' }]), 'silhouette'))
     else if (step && step !== 'fix') attachments.push(attachment(sheet([{ c, pixels, label: 'values', mode: 'values' }]), 'grayscale values'))
     let match = null
@@ -243,6 +244,72 @@ export function registerTools(api, store) {
   })
 
   tool({
+    name: 'studio_close',
+    description: 'Pixel Studio: close tabs without deleting anything (the sprites are kept and can be reopened). Give a character name, or "all". Drawing on a closed sprite reopens it.',
+    input: { character: text('Exact name, or "all"') },
+    run({ character }) {
+      const all = character.trim().toLowerCase() === 'all'
+      const list = all ? store.doc.characters : [store.doc.characters.find((c) => c.name.toLowerCase() === character.trim().toLowerCase())].filter(Boolean)
+      if (!list.length) throw new Error(`No character "${character}"`)
+      const n = store.close(list)
+      return { ok: true, message: `Closed ${n} tab(s). Open: ${store.tabs().map((c) => c.name).join(', ') || 'none'}. Closed: ${store.doc.characters.filter((c) => c.closed).map((c) => c.name).join(', ') || 'none'}.` }
+    },
+  })
+
+  tool({
+    name: 'studio_open',
+    description: 'Pixel Studio: reopen closed tabs (a name, or "all"), or load a .sprite.json file from the open folder as a new tab (file).',
+    input: { character: text('Closed sprite name, or "all"', true), file: text('Path of a .sprite.json inside the open folder', true) },
+    async run({ character, file }) {
+      if (file) {
+        const { fromFile, uniqueName } = await import('./files.js')
+        const { character: c, kit, reference } = fromFile(await api.workspace.readText(file))
+        const same = store.doc.kits.find((k) => JSON.stringify(k) === JSON.stringify(kit))
+        if (!same) {
+          kit.name = uniqueName(kit.name, store.doc.kits.map((k) => k.name))
+          store.doc.kits.push(kit)
+        }
+        c.kit = (same ?? kit).name
+        c.name = uniqueName(c.name, store.doc.characters.map((o) => o.name))
+        store.doc.characters.push(c)
+        store.view.screen = 'draw'
+        store.select(c)
+        if (reference) await store.setReference(c, reference)
+        return { ok: true, message: `Opened ${c.name} from ${file}.` }
+      }
+      if (!character) throw new Error('Give a character name, "all", or a file')
+      const closed = store.doc.characters.filter((c) => c.closed)
+      const list = character.trim().toLowerCase() === 'all' ? closed : closed.filter((c) => c.name.toLowerCase() === character.trim().toLowerCase())
+      if (!list.length) throw new Error(`No closed sprite "${character}". Closed: ${closed.map((c) => c.name).join(', ') || 'none'}`)
+      store.reopen(list)
+      return { ok: true, message: `Reopened ${list.map((c) => c.name).join(', ')}.` }
+    },
+  })
+
+  tool({
+    name: 'studio_save',
+    description: 'Pixel Studio: write sprites as .sprite.json files (art, kit and reference) into a folder inside the open folder, so they can be loaded again with studio_open. Give a name or "all".',
+    input: { character: text('Exact name, or "all"'), folder: text('Folder inside the open folder, e.g. "art/sprites". Left out: kept in the plugin data folder (saved/)', true) },
+    async run({ character, folder }, context) {
+      const root = api.workspace.root()
+      if (folder && (!root || (context?.chat?.folder && context.chat.folder !== root))) throw new Error("This chat's folder isn't the one open in Tinkr; leave folder out to save in the plugin's data")
+      const all = character.trim().toLowerCase() === 'all'
+      const list = all ? store.doc.characters : [store.doc.characters.find((c) => c.name.toLowerCase() === character.trim().toLowerCase())].filter(Boolean)
+      if (!list.length) throw new Error(`No character "${character}"`)
+      const { toFile } = await import('./files.js')
+      const dir = folder ? folder.replace(/\\/g, '/').replace(/\/+$/, '') || '.' : null
+      if (dir && dir !== '.') await api.workspace.createDir(dir)
+      for (const c of list) {
+        const name = c.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
+        const body = toFile(c, store.kitOf(c), await store.reference(c))
+        if (dir) await api.workspace.writeText(`${dir}/${name}.sprite.json`, body)
+        else await api.data.writeText(`saved/${name}.sprite.json`, body)
+      }
+      return { ok: true, message: `Saved ${list.length} sprite(s) to ${dir ? `${dir}/` : 'the plugin data folder (saved/)'}.` }
+    },
+  })
+
+  tool({
     name: 'studio_window',
     description: 'Pixel Studio: open another Pixel Studio panel that stays on one character, so the user can watch it beside others. Make the character first.',
     input: { character: text('Character name') },
@@ -272,9 +339,10 @@ export function registerTools(api, store) {
       light: text('Where the light comes from, e.g. "top left"', true),
       notes: text('Proportions and style rules in words', true),
       outline_check: { type: 'boolean', optional: true, description: 'false stops the "edge pixels lack the outline" warning, for styles with no plain outline (none, selective, colored). Default true.' },
+      tileable: { type: 'boolean', optional: true, description: 'true for tiles that repeat (blocks, floors): every draw then also shows the tile repeated and shifted half a tile, and the checks flag a visible seam. Default false.' },
       palette_lock: { type: 'boolean', optional: true, description: 'false lets studio_draw use colors that are not in the kit (and stops the off-kit warning), for sketching or styles with many colors. Default true.' },
     },
-    run({ name, ramps, outline, light, notes, outline_check, palette_lock }) {
+    run({ name, ramps, outline, light, notes, outline_check, palette_lock, tileable }) {
       const color = (value) => {
         const result = m.hex(value)
         if (!result) throw new Error(`"${value}" is not a hex color`)
@@ -293,6 +361,10 @@ export function registerTools(api, store) {
         if (value === undefined) continue
         if (value === false) kit[key] = false
         else delete kit[key]
+      }
+      if (tileable !== undefined) {
+        if (tileable) kit.tileable = true
+        else delete kit.tileable
       }
       store.changed()
       return { ok: true, message: `Kit "${name}" saved: outline ${kit.outline || 'none'}${kit.outlineCheck === false ? ' (outline warning off)' : ''}, light ${kit.light}, ${kit.paletteLock === false ? 'palette lock off, ' : ''}${kit.ramps.map((r) => `${r.name} ${r.colors.join(' ')}`).join(' | ')}` }
@@ -340,10 +412,10 @@ export function registerTools(api, store) {
   tool({
     name: 'studio_look',
     description:
-      'Pixel Studio: look without changing. "frame" is the enlarged picture and text grid; "compare" shows before the last edit, now, silhouette, grayscale values and the reference; "frames" all frames of an animation; "lineup" every character side by side, to catch style drift; "zoom" is one part of the sprite (give box) enlarged as far as it goes: use it to check one object at a time in a big scene.',
+      'Pixel Studio: look without changing. "frame" is the enlarged picture and text grid; "compare" shows before the last edit, now, silhouette, grayscale values and the reference; "frames" all frames of an animation; "tile" the frame repeated 3x3 and shifted half a tile with the seams marked, plus a seam measurement, for blocks and floors that must repeat; "lineup" every character side by side, to catch style drift; "zoom" is one part of the sprite (give box) enlarged as far as it goes: use it to check one object at a time in a big scene.',
     readOnly: true,
     input: {
-      view: text('What to see', false, { enum: ['frame', 'zoom', 'compare', 'frames', 'lineup'] }),
+      view: text('What to see', false, { enum: ['frame', 'zoom', 'compare', 'tile', 'frames', 'lineup'] }),
       box: text('For "zoom": "X Y W H" in sprite pixels, e.g. "70 40 30 24"', true),
       character: WHO, animation: ANIM, frame: FRAME,
     },
@@ -358,6 +430,16 @@ export function registerTools(api, store) {
       }
       const t = target(input)
       if (input.view === 'frame') return report(t, '')
+      if (input.view === 'tile') {
+        const s = m.seams(t.c, t.pixels)
+        const b = m.blockSeams(t.c, t.pixels)
+        const turned = b ? `Block borders when each block is turned at random (Voxel Valley ground blocks are): brightness jumps ${b.ratio.toFixed(2)}x as much across a border as inside a block (1.0 or less is invisible; over 1.08 shows as a grid, usually from big smooth shapes or lone bright/dark pixels; fine grain and pebble-size shapes pass). ` : ''
+        return {
+          ok: true,
+          message: `${turned}Seams: pixels across the wrap-around edge differ ${s.ratio.toFixed(2)}x as much as neighbours inside the tile (1.0 is seamless; over 1.3 shows). Worst: ${s.worst.map((w) => `${w.x},${w.y} ${w.label === 'x' ? 'right edge' : 'bottom edge'}`).join('; ')}. To test other joins without redrawing, use "wrap 8 8" to shift the layer with wrap-around, then "wrap -8 -8" to put it back.`,
+          attachments: [attachment(tileSheet(t.c, t.pixels), 'tiled 3x3, shifted half a tile with the seams marked, and each block turned at random')],
+        }
+      }
       if (input.view === 'zoom') {
         if (!input.box) throw new Error('view "zoom" needs box: "X Y W H"')
         return report(t, `Zoomed on ${input.box}.`, input.box)

@@ -9,6 +9,9 @@ It needs Tinkr 2.2.0 or newer. No sprites come with it.
 - **Draw:** pencil, eraser, fill, line, mirror, undo and redo, a palette from the sprite's style kit, a grid, and an actual-size overview.
 - **Zoom and pan:** scroll the wheel (or use the buttons, `+`, `-`, `0`) to zoom toward the pointer; the Pan tool, Space, or the middle button moves around. The overview in the corner never grows past 88px and shows a box for the part in view; click or drag it to jump. Claude can zoom too: `studio_look` view "zoom" with a box.
 - **Tabs:** right-click a tab (open or not) to open, rename, duplicate, save, export or delete it. The tab strip has a visible scroll bar. In a small panel the secondary buttons fold into a "more" menu.
+- **Closing tabs:** the x on a tab, or "Close tab" in its right-click menu, closes it without deleting anything. The "…" menu has "Close all tabs" and a "Reopen" entry for each closed sprite. Claude can do the same with `studio_close` and `studio_open`.
+- **Tiles:** the Tile button (grid icon) repeats the sprite 3×3 and again shifted half a tile with pink lines on the seams, and says how visible the seam is. For Claude: `studio_look` view "tile", the `wrap DX DY` draw command (a shift that wraps round), and a kit setting `tileable` that adds the tiled picture and a seam check to every draw.
+- **Block borders when turned (0.5.0):** for square tiles the tile view and the `tileable` check also score how visible the borders are if every block is turned a random quarter turn, the way Voxel Valley's ground blocks are (it uses the game's own hash, so the picture and number match the game). The score is brightness jump across a block border over the jump inside a block: 1.0 or less is invisible, over 1.08 is flagged. Big smooth shapes and lone bright or dark pixels fail; fine grain and pebble-size shapes pass. A kit can switch it off with `turnCheck: false`, for tiles that are never turned.
 - **Animate:** several animations per character, frames shown as thumbnails, onion skin, play, and a speed in frames a second.
 - **Style kits:** a shared palette (colors by material, darkest first), outline color, where the light comes from and style notes, so a set of sprites keeps looking alike. Checks flag colors outside the kit and edge pixels without an outline.
 - **Compare:** before and now, silhouette, grayscale values and a reference picture side by side, and a lineup of every character.
@@ -30,6 +33,8 @@ The plugin gives Claude tools to work in the studio, and a short guide to pixel 
 | `studio_frames` | Adds, copies or deletes frames, makes animations, sets speed, undoes and redoes. |
 | `studio_reference` | Sets the reference picture a character is drawn from. |
 | `studio_trace` | Shrinks the reference onto the canvas as a start to clean up by hand. |
+| `studio_close` / `studio_open` | Close tabs (nothing is deleted) and reopen them, or load a `.sprite.json` from the open folder. |
+| `studio_save` | Writes sprites as `.sprite.json` (art, kit, reference), into the plugin's data folder or a folder in the open one. |
 | `studio_window` | Opens another Pixel Studio panel on one character. |
 | `studio_export` | Writes a sprite sheet and a JSON map into the open folder. |
 
