@@ -1171,6 +1171,14 @@ BLOCKS.forEach((b, id) => {
   if (b.tiles) for (let k = 0; k < 3; k++) BLOCK_TILES[id * 3 + k] = b.tiles[k]
   FLAT[id] = b.flat ? 1 : 0
 })
+// Natural blocks whose pictures have no "up": like Minecraft's grass, dirt and sand, each block turns the picture on
+// its top and bottom a random quarter turn (no mirror), so the same 16 pixels don't repeat in a visible grid.
+// Sides stay upright, as they do there.
+const TURNED = new Uint8Array(BLOCKS.length)
+for (const name of ['Moss', 'Soil', 'Stone', 'Sand', 'Snow', 'Rubble', 'Clay', 'Glowmoss', 'Basalt', 'Ash', 'Mud', 'Mire moss', 'Ice']) {
+  const id = BLOCKS.findIndex((b) => b.name === name)
+  if (id > 0 && BLOCKS[id].tiles) TURNED[id] = 1
+}
 // the two ways a quad's corners are split into triangles, and both windings of a plant's quad
 const SPLIT = new Int8Array([0, 1, 2, 0, 2, 3]), SPLIT_FLIP = new Int8Array([1, 2, 3, 1, 3, 0])
 const BOTH_WAYS = new Int8Array([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
@@ -1290,13 +1298,20 @@ export function meshChunk(world, chunk) {
           const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
           // the sides of a low block show the bottom of their picture
           const lowSide = ht < 1 && dy === 0
+          // 0 to 3 quarter turns, the same for a block's top and bottom
+          const turn = TURNED[id] && FACE_SLOT[f] !== 1 ? Math.floor(hash(x0 + x, z0 + z, y, 94) * 4) : 0
           for (let m = 0; m < 6; m++) {
             const k = split[m], j = f * 4 + k, py = CP1[j]
+            let tu = CTU[j], tv = CTV[j]
+            if (turn) {
+              const t0 = tu
+              if (turn === 1) { tu = 1 - tv; tv = t0 } else if (turn === 2) { tu = 1 - tu; tv = 1 - tv } else { tu = tv; tv = 1 - t0 }
+            }
             out[n] = x0 + x + CP0[j]
             out[n + 1] = y + (lowTop && py ? 0.88 : py * ht)
             out[n + 2] = z0 + z + CP2[j]
-            out[n + 3] = u0 + CTU[j] * du
-            out[n + 4] = v0 + (lowSide ? 1 - (1 - CTV[j]) * ht : CTV[j]) * dv
+            out[n + 3] = u0 + tu * du
+            out[n + 4] = v0 + (lowSide ? 1 - (1 - tv) * ht : tv) * dv
             out[n + 5] = glow ? 2 : SHADE[f * 4 + cAO[k]]
             out[n + 6] = cSky[k]
             out[n + 7] = cBlk[k]
@@ -1385,9 +1400,15 @@ const NONE = [0, 0, 0, 0]
 // stem shapes for plants: true where a pixel is part of the stalk
 const grassBlade = (x, y, t) => t.blades.some(([bx, h, lean]) => y >= 16 - h && Math.round(bx + (16 - y) * lean) === x)
 
+const GRASS_TOP = '57a1735cab7a89d3994f93685aa978559f7052986c5aa6775aa97757a07287d197549d705aa77759a6755ba97852996c5aa877549d70549c6e57a2734e91674d8f664d8f6557a07283cb9359a67559a6764f936859a6764e916751966a5aa97751966a83ca935094695aa777549c6e57a374549c6e5aa8775baa7957a27351966a57a37457a2737dc18c51976b5aa87758a4745aa87751966a5baa7957a37452986c82c8914e916751976b5baa7957a374559e707abc8859a5754e90675baa7950936989d2994f926751976b559e7059a6765cab7956a07252986c5aa87752996d5cab7a5ba978559f7058a374549c6f549d7058a374549c6e51966a7bbe8a52996d5ba97858a47489d29951976b559e70559f70549b6e559e705cac7a58a4745cab7a5baa7988d1985cab7a4e8f66559e705ba97881c89158a3745aa8775aa97756a0714e91674f936881c790549b6e5ba9785ba9787ec38d5cac7a7ec38d51956a5cac7a57a17287d1978ad49a559e7057a273559e705cac7a51966a58a4745aa977549c6f559f70559f704f93685cab797fc48e4d8f6559a57558a37450936951956a80c68f86cf964f936952996d52996c549c6f4e90675aa9775baa7979ba8784cc945094695aa87757a27384cc947ec38d4f926753996d559f7051986c51966b81c79050956a51966a51966b4f9368569f70549d7085cd945aa777549c6e59a6754e906757a17357a273549d7058a4745baa79549c6f59a6765baa794f9268559e705caa7989d39a549c6f56a071559d7058a47451956a7dc08c5ba97851966b83ca934e9167559e7083cb9357a374539a6d57a27350946a7dc18c5ba97857a0724e916787d19751976b51966a4e916751966a51986c5aa6764f9368559e7056a071539a6d56a07189d39a4f936857a27352996d549c6e77b7855aa77756a07159a575539a6d56a0714e926750946952996d549b6e57a17257a27357a27377b88553996d4e91674e91674d8f664f936877b98653996d51966a4e916780c6905aa8775aa7774e906679bb8752996c5cab7a56a07152996d59a57583c992'
+
 const PAINTERS = [
   // 0 moss top
-  (x, y, r) => (r() < 0.14 ? mul([138, 206, 150], 0.9 + r() * 0.2) : mul([84, 158, 112], 0.86 + r() * 0.24)),
+  // hand-tuned 16x16 (low contrast, so the quarter-turn rotation does not show a grid)
+  (x, y) => {
+    const i = (y * 16 + x) * 6
+    return [0, 2, 4].map((k) => parseInt(GRASS_TOP.slice(i + k, i + k + 2), 16))
+  },
   // 1 moss side
   (x, y, r, t) => (y < 2 + t.drip[x] ? mul([84, 158, 112], 0.85 + r() * 0.25) : PAINTERS[2](x, y, r)),
   // 2 soil
