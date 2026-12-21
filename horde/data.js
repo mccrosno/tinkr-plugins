@@ -1,0 +1,131 @@
+// Horde: the content. Hallow's End: a graveyard on Halloween night. Heroes, weapons, passives, evolutions, the bestiary, and the meta shop (the chapel).
+// Numbers that need speed (damage, cooldowns per level) live in game.js; this file is what the screens read.
+
+export const SLOTS_W = 4 // weapons you can carry
+export const SLOTS_P = 5 // passives you can carry
+export const MAX_W = 8
+export const MAX_P = 5
+
+// Colour rule, so a screen full of enemies stays readable: you and everything you make are cool (cyan, blue,
+// white); everything that wants to hurt you is warm (red, orange, pink); things to pick up are gold or green.
+export const COL = {
+  enemy: ['#ff6b6b', '#ff9a4a', '#ff7a3a', '#ff4fa3', '#ff5d73', '#ffc24a', '#ffe36a', '#ff3b5c', '#ff2f6d'],
+  gem: ['#6dffb0', '#ffd86b', '#ff9bff'],
+  heart: '#ff7a9c', vac: '#9be8ff', chest: '#ffd86b',
+  bolt: '#e8fbff', arc: '#bfe9ff', gold: '#ffd86b',
+}
+
+// Particle colours, by index (the enemy kinds first, then the rest).
+export const PCOL = [...COL.enemy, '#6ff2de', '#6dffb0', '#ffd86b', '#ffffff', '#bfe9ff', '#ff4d5a']
+export const PC = { HERO: 9, GEM: 10, GOLD: 11, WHITE: 12, CYAN: 13, RED: 14 }
+
+// ---- Enemies, by kind ------------------------------------------------------------------------------------------------
+//                   ghost bat zombie spider rats scarecrow jack-o'-lantern gravedigger reaper
+export const ER =   [9,      8,     17,   9,      7,   13,      10,    34,   44]
+export const EHP =  [14,     10,    70,   16,     4,   30,      12,    720,  2400]
+export const ESP =  [46,     34,    30,   40,     92,  38,      72,    34,   30]
+export const EDMG = [8,      12,    16,   6,      4,   9,       25,    24,   28]
+export const EXP =  [1,      2,     6,    3,      0.5, 3,       2,     60,   150]
+export const EKB =  [1,      0.8,   0.25, 1,      1.3, 0.6,     1,     0.03, 0.02]
+export const ENAME = ['Ghost', 'Bat', 'Zombie', 'Spider', 'Rat', 'Scarecrow', "Jack-o'-lantern", 'The Gravedigger', 'The Reaper']
+
+// ---- Heroes -----------------------------------------------------------------------------------------------------------
+export const HEROES = {
+  ember: {
+    id: 'ember', name: 'Ember', color: '#6ff2de', weapon: 'bolt', hp: 100, cost: 0,
+    trait: 'Kindling', text: 'A candle flame. Starts with Cinder. Learns 10% faster.', xp: 1.1,
+  },
+  warden: {
+    id: 'warden', name: 'Sexton', color: '#8fb8ff', weapon: 'blades', hp: 135, cost: 300,
+    trait: 'Stalwart', text: 'The churchyard caretaker. Starts with the Thurible. Tough, but 8% slower.', speed: 0.92,
+  },
+  wisp: {
+    id: 'wisp', name: 'Wisp', color: '#d5c4ff', weapon: 'arc', hp: 80, cost: 500,
+    trait: 'Quick', text: 'A restless spirit. Starts with Stormcall. Fast and fragile, crits more.', speed: 1.12, crit: 0.1,
+  },
+}
+export const HERO_IDS = ['ember', 'warden', 'wisp']
+
+// ---- Weapons ------------------------------------------------------------------------------------------------------------
+// levels[i] is what you get on reaching level i+1 (shown on the card). Icons are SVG paths on a 24x24 grid.
+export const WEAPONS = {
+  bolt: {
+    id: 'bolt', name: 'Cinder', cost: 0, icon: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',
+    levels: ['Flings a cinder at the nearest creature.', 'One more bolt per volley.', '+30% damage.', 'Bolts pierce one enemy.', 'One more bolt.', 'Fires 20% faster.', '+30% damage and pierce one more.', 'One more bolt.'],
+    evo: { passive: 'haste', name: 'Wildfire', text: 'Three more cinders, faster, piercing, and a volley flung behind you.' },
+  },
+  blades: {
+    id: 'blades', name: 'Thurible', cost: 0, icon: 'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 3v3M12 18v3M3 12h3M18 12h3',
+    levels: ['Two swinging censers of flame circle you and burn what they touch.', 'One more censer.', '+25% damage.', 'One more censer.', 'A wider circle.', 'One more censer.', '+25% damage.', 'One more censer.'],
+    evo: { passive: 'reach', name: 'Halo of fire', text: 'A second, wider ring of flame spinning the other way.' },
+  },
+  pulse: {
+    id: 'pulse', name: 'Bell toll', cost: 0, icon: 'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0M12 12m-10 0a10 10 0 1 0 20 0a10 10 0 1 0-20 0',
+    levels: ['A tolling bell sends a ring of force through the dark.', 'A wider ring.', '+30% damage.', 'Tolls 15% faster.', 'A wider ring.', '+30% damage.', 'Tolls 15% faster.', 'A second ring follows the first.'],
+    evo: { passive: 'vitality', name: 'Hallowed toll', text: 'A huge double ring that heals you when it hits a crowd.' },
+  },
+  arc: {
+    id: 'arc', name: 'Stormcall', cost: 250, icon: 'M13 3L5 13h6l-1 8 8-11h-6l1-7z',
+    levels: ['Lightning jumps between nearby creatures.', 'Jumps one more time.', '+30% damage.', 'Jumps one more time.', '+30% damage, 15% faster.', 'Jumps one more time.', '+30% damage.', 'Jumps one more time.'],
+    evo: { passive: 'fortune', name: 'Tempest', text: 'Three bolts at once, more jumps, and they stun what they hit.' },
+  },
+  glaive: {
+    id: 'glaive', name: 'Sickle', cost: 400, icon: 'M5 19C5 10 11 5 19 5c-6 2-8 6-7 9-2-1-5 0-7 5z',
+    levels: ['Throws a sickle that flies out and returns, reaping everything.', 'One more sickle.', '+30% damage.', 'Bigger sickles.', 'One more sickle.', '+30% damage.', 'Throws 20% faster.', 'One more sickle.'],
+    evo: { passive: 'might', name: 'Grim harvest', text: 'Enormous sickles that fly farther and hit much harder.' },
+  },
+  meteor: {
+    id: 'meteor', name: 'Starfall', cost: 600, icon: 'M14 10m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M10 14L3 21M7 12l-4 4',
+    levels: ['Calls a falling star down on a random creature.', 'One more star.', 'A bigger blast.', '+30% damage.', 'One more star.', 'Falls 20% faster.', '+30% damage.', 'One more star.'],
+    evo: { passive: 'growth', name: 'Cataclysm', text: 'Two more stars, each a much bigger blast.' },
+  },
+}
+export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor']
+
+// ---- Passives -----------------------------------------------------------------------------------------------------------
+export const PASSIVES = {
+  might: { id: 'might', name: 'Might', icon: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z', text: '+12% damage.' },
+  haste: { id: 'haste', name: 'Haste', icon: 'M6 3h12M6 21h12M7 3c0 6 5 6 5 9s-5 3-5 9M17 3c0 6-5 6-5 9s5 3 5 9', text: 'Weapons are 8% quicker.' },
+  reach: { id: 'reach', name: 'Reach', icon: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0', text: '+10% area and size.' },
+  swift: { id: 'swift', name: 'Swift', icon: 'M5 8h9M3 12h13M7 16h9M18 7l4 5-4 5', text: 'You move 7% faster.' },
+  magnet: { id: 'magnet', name: 'Magnet', icon: 'M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4', text: '+25% pickup range.' },
+  vitality: { id: 'vitality', name: 'Vitality', icon: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z', text: '+20 health and a little regeneration.' },
+  fortune: { id: 'fortune', name: 'Fortune', icon: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', text: '+6% chance to hit critically.' },
+  growth: { id: 'growth', name: 'Growth', icon: 'M12 21V9M12 9c0-4 3-6 7-6 0 4-3 6-7 6zM12 13c0-3-2-5-6-5 0 3 2 5 6 5z', text: '+8% experience.' },
+}
+export const PASSIVE_IDS = ['might', 'haste', 'reach', 'swift', 'magnet', 'vitality', 'fortune', 'growth']
+
+// ---- The chapel: permanent upgrades bought with embers ---------------------------------------------------------------
+// One currency, kept small on purpose: mostly it opens up new things to try, and the stat ranks are modest.
+export const FORGE = [
+  { id: 'vigor', name: 'Vigor', icon: PASSIVES.vitality.icon, max: 5, base: 40, text: (r) => `+${r * 10} starting health`, per: 'health' },
+  { id: 'might', name: 'Edge', icon: PASSIVES.might.icon, max: 5, base: 50, text: (r) => `+${r * 4}% damage`, per: 'damage' },
+  { id: 'swift', name: 'Fleet', icon: PASSIVES.swift.icon, max: 5, base: 40, text: (r) => `+${r * 3}% speed`, per: 'speed' },
+  { id: 'magnet', name: 'Reach for it', icon: PASSIVES.magnet.icon, max: 5, base: 30, text: (r) => `+${r * 10}% pickup range`, per: 'pickup' },
+  { id: 'learn', name: 'Study', icon: PASSIVES.growth.icon, max: 5, base: 50, text: (r) => `+${r * 5}% experience`, per: 'experience' },
+  { id: 'greed', name: 'Greed', icon: 'M12 3l3 6 6 1-4.5 4.3 1.2 6.7-5.7-3.2L6.3 21l1.2-6.7L3 10l6-1z', max: 5, base: 60, text: (r) => `+${r * 8}% embers`, per: 'embers' },
+  { id: 'reroll', name: 'Second look', icon: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5', max: 3, base: 90, text: (r) => `+${r} reroll${r > 1 ? 's' : ''} per run`, per: 'rerolls' },
+  { id: 'revive', name: 'Second wind', icon: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10zM9 11h6M12 8v6', max: 1, base: 700, text: () => 'Come back once, at half health', per: 'once' },
+]
+export const forgeCost = (u, rank) => u.base * (rank + 1)
+
+export const DEFAULT_META = {
+  embers: 0,
+  ranks: {},
+  heroes: ['ember'],
+  weapons: ['bolt', 'blades', 'pulse'],
+  heatMax: 0,
+  runs: 0, wins: 0, kills: 0, bestTime: 0, bestScore: 0,
+  seenTips: false,
+}
+
+/** Turns forge ranks into the numbers a run starts with. */
+export function modsFromMeta(meta) {
+  const r = meta.ranks || {}
+  return {
+    hp: 10 * (r.vigor || 0), dmg: 0.04 * (r.might || 0), speed: 0.03 * (r.swift || 0), magnet: 0.1 * (r.magnet || 0),
+    xp: 0.05 * (r.learn || 0), embers: 0.08 * (r.greed || 0), rerolls: r.reroll || 0, revive: r.revive || 0,
+  }
+}
+
+export const HEAT_NAMES = ['Dusk', 'Midnight', 'Witching hour', 'All Hallows']

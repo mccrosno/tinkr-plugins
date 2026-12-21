@@ -1,0 +1,79 @@
+{
+  "name": "horde",
+  "displayName": "Horde",
+  "version": "0.2.0",
+  "description": "A roguelike survivor game to play while Claude works: pick a hero, build a run out of weapons that evolve, beat two bosses, and spend embers on the forge between runs. The horde grows while Claude works, and the game pauses and chimes when Claude is done.",
+  "main": "index.js",
+  "minTinkr": "3.0.0",
+  "permissions": [
+    "agent"
+  ],
+  "settings": [
+    {
+      "key": "sound",
+      "label": "Game sounds",
+      "description": "Soft sounds for hits, gems, level-ups, chests and bosses.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "chime",
+      "label": "Chime when Claude is done",
+      "description": "A gentle chime when Claude finishes a reply. Tinkr's own 'done' sound is separate; turn that off in Settings > Sound if you hear both.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "claudeHorde",
+      "label": "Horde follows Claude",
+      "description": "On: the horde grows while Claude works, you earn more experience while it does, and finished tools drop gems. Off: a steady middle size.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "watch",
+      "label": "Watch which chat",
+      "description": "Which chat decides when Claude is working and when it is done.",
+      "type": "select",
+      "default": "current",
+      "options": [
+        {
+          "value": "current",
+          "label": "The chat on screen"
+        },
+        {
+          "value": "any",
+          "label": "Any chat"
+        }
+      ]
+    },
+    {
+      "key": "autoPause",
+      "label": "Pause when the mouse leaves",
+      "description": "If the pointer leaves the game for a moment, pause instead of letting the horde catch you standing still.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "damageNumbers",
+      "label": "Damage numbers",
+      "description": "Floating numbers on hits. Critical hits and bosses always show; ordinary hits are thinned out in a crowd.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "shake",
+      "label": "Screen shake",
+      "description": "A little shake on big hits. Also off automatically when reduced motion is on.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "glow",
+      "label": "Glow",
+      "description": "A soft bloom around bright things. Turn off if the game feels heavy on this machine.",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}
