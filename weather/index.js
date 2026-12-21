@@ -116,7 +116,7 @@ function createPanel(api, el, ctx) {
     if (weather && place) {
       scroll.append(renderBody(weather, units(api)))
     } else if (loading) {
-      scroll.append(h('div', 'wx-empty', 'Finding your location and the forecast…'))
+      scroll.append(api.components.create('tk-empty-state', { title: 'Finding your location and the forecast…' }).el)
     }
   }
 
@@ -139,13 +139,15 @@ function createPanel(api, el, ctx) {
       set.addEventListener('click', () => api.commands.execute('view.pluginSettings', api.plugin.name))
       buttons.append(set)
     }
-    const again = h('button', 'tk-icon-button wx-refresh')
-    again.title = 'Refresh (finds your location again)'
-    again.setAttribute('aria-label', 'Refresh')
-    again.disabled = loading
-    again.append(svgIcon(REFRESH_PATH, loading ? 'wx-spin' : ''))
-    again.addEventListener('click', () => refresh({ relocate: true }))
-    buttons.append(again)
+    const again = api.components.create('tk-icon-button', {
+      icon: REFRESH_PATH,
+      label: 'Refresh',
+      title: 'Refresh (finds your location again)',
+      disabled: loading,
+      onClick: () => refresh({ relocate: true }),
+    })
+    again.el.classList.add('wx-refresh')
+    buttons.append(again.el)
     head.append(buttons)
     return head
   }

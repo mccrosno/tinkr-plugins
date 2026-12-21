@@ -127,10 +127,10 @@ export function mountPlay(api, el, panelCtx) {
       textures: withLava(buildTextures()), sprites: { ...buildSprites(), ...buildAct1Sprites(), ...buildPropSprites() }, secretVariant,
     })
   } catch (err) {
-    api.log.error('Infernal v3: could not start the renderer', err)
+    api.log.error('Infernal: could not start the renderer', err)
     const msg = document.createElement('div')
     msg.className = 'infernal3-error'
-    msg.textContent = `Infernal v3 needs WebGL2, which couldn't start here: ${err && err.message ? err.message : err}`
+    msg.textContent = `Infernal needs WebGL2, which couldn't start here: ${err && err.message ? err.message : err}`
     root.append(msg)
   }
 

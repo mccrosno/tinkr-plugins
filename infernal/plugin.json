@@ -1,8 +1,8 @@
 {
   "name": "infernal",
   "displayName": "Infernal",
-  "version": "0.2.0",
-  "description": "An original DOOM-style first-person shooter in a panel: three levels, metal music, keycards, secrets and an automap. All art and sound are generated in code.",
+  "version": "3.0.0",
+  "description": "An original DOOM-style first-person shooter in a panel: four levels with jumping and dashing, a boss fight, keycards, secrets and metal music. All art and sound are generated in code.",
   "main": "index.js",
   "settings": [
     { "key": "musicVolume", "label": "Music volume", "description": "0 to 100.", "type": "number", "default": 50, "min": 0, "max": 100 },
@@ -10,13 +10,12 @@
     { "key": "sensitivity", "label": "Mouse speed", "description": "How fast the mouse turns you, 1 to 20.", "type": "number", "default": 6, "min": 1, "max": 20 },
     { "key": "difficulty", "label": "Difficulty", "type": "select", "default": "normal",
       "options": [{ "value": "easy", "label": "Easy" }, { "value": "normal", "label": "Normal" }, { "value": "hard", "label": "Hard" }] },
-    { "key": "alwaysRun", "label": "Always run", "description": "Shift then walks instead.", "type": "boolean", "default": false },
     { "key": "viewBob", "label": "View bob", "description": "The view and weapon sway while you walk. Off when the system asks for reduced motion.", "type": "boolean", "default": true },
-    { "key": "keyboardTurnSpeed", "label": "Keyboard turn speed", "description": "How fast the arrow keys turn you, 1 to 20. A short tap turns slowly for fine aim. (v3)", "type": "number", "default": 10, "min": 1, "max": 20 },
-    { "key": "invertMouse", "label": "Invert mouse", "description": "Moving the mouse up looks down. (v3)", "type": "boolean", "default": false },
-    { "key": "aimAssist", "label": "Vertical aim assist", "description": "Tilts a shot up or down onto an enemy straight ahead. It never turns it sideways. (v3)", "type": "boolean", "default": true },
-    { "key": "screenShake", "label": "Screen shake", "description": "The view jolts near explosions and boss attacks. Off when the system asks for reduced motion. (v3)", "type": "boolean", "default": true },
-    { "key": "detail", "label": "Detail", "description": "How many lines the 3D view is drawn with. Fewer is chunkier and faster. (v3)", "type": "select", "default": "300",
+    { "key": "keyboardTurnSpeed", "label": "Keyboard turn speed", "description": "How fast the arrow keys turn you, 1 to 20. A short tap turns slowly for fine aim.", "type": "number", "default": 10, "min": 1, "max": 20 },
+    { "key": "invertMouse", "label": "Invert mouse", "description": "Moving the mouse up looks down.", "type": "boolean", "default": false },
+    { "key": "aimAssist", "label": "Vertical aim assist", "description": "Tilts a shot up or down onto an enemy straight ahead. It never turns it sideways.", "type": "boolean", "default": true },
+    { "key": "screenShake", "label": "Screen shake", "description": "The view jolts near explosions and boss attacks. Off when the system asks for reduced motion.", "type": "boolean", "default": true },
+    { "key": "detail", "label": "Detail", "description": "How many lines the 3D view is drawn with. Fewer is chunkier and faster.", "type": "select", "default": "300",
       "options": [{ "value": "200", "label": "200 lines" }, { "value": "300", "label": "300 lines" }, { "value": "400", "label": "400 lines" }] }
   ]
 }

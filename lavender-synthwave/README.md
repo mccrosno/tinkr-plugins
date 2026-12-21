@@ -1,6 +1,6 @@
 ﻿# Lavender Synthwave
 
-A "riced Linux" theme for [Tinkr](https://github.com/mccrosno/tinkr-plugins): frosted glass panels over an animated synthwave sunset, gradient window borders, a status bar, a visualizer, a neofetch-style screen in new terminals, and optional CRT scanlines.
+A "riced Linux" theme for [Tinkr](https://github.com/mccrosno/tinkr): frosted glass panels over an animated synthwave sunset, gradient window borders, a status bar, a visualizer, a neofetch-style screen in new terminals, and optional CRT scanlines.
 
 ## What you get
 

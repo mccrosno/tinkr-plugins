@@ -9,7 +9,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const white = () => Math.random() * 2 - 1
 
 // ---------------------------------------------------------------------------
-// Music notation (see TODO.md): 16 steps a bar, "|" between bars.
+// Music notation: 16 steps a bar, "|" between bars.
 
 const SONGS = [
   {

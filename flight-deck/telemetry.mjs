@@ -79,6 +79,8 @@ function parse(file) {
   const compactions = []
   const prompts = new Set()
   let effort = null
+  let title = null
+  let renamed = null
   let cwd = null
   let branch = null
   let firstT = 0
@@ -94,6 +96,8 @@ function parse(file) {
       lastT = t
     }
     if (e.cwd) cwd = e.cwd
+    if (e.type === 'ai-title') title = e.aiTitle
+    if (e.type === 'custom-title') renamed = e.customTitle
     if (e.gitBranch) branch = e.gitBranch
     if (e.type === 'assistant' && e.message?.usage) {
       if (e.effort) effort = e.effort
@@ -103,7 +107,9 @@ function parse(file) {
       const req = usageOf(e)
       req.side = e.isSidechain ? 1 : 0
       if (prev) req.t = prev.t
-      seen.set(key, req)
+      // Claude Code's placeholder replies (an interrupt, an error) used no tokens: counted,
+      // they would plot as the context emptying.
+      if (req.model !== '<synthetic>') seen.set(key, req)
       if (e.message.stop_reason) lastStop = e.message.stop_reason
       for (const block of e.message.content || []) {
         // A subagent ends by handing its report back; that call isn't real work.
@@ -144,6 +150,7 @@ function parse(file) {
     compactions,
     prompts: prompts.size,
     effort,
+    title: renamed || title,
     cwd,
     branch,
     firstT,
@@ -200,15 +207,48 @@ if (existsSync(subDir)) {
 }
 subagents.sort((a, b) => a.start - b.start)
 
+// The user's auto-compact windows (Claude Code's modelSettings.<model>.autoCompactWindow,
+// or a top-level autoCompactWindow), from user, then project, then local settings.
+// Tinkr's own "Autocompact size" beats them all: Tinkr passes it to every chat it runs.
+function compactSettings(cwd) {
+  const files = [join(homedir(), '.claude', 'settings.json')]
+  if (cwd) files.push(join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json'))
+  const out = { window: null, models: {}, enabled: true }
+  for (const file of files) {
+    let j
+    try {
+      j = JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      continue
+    }
+    if (Number(j.autoCompactWindow) > 0) out.window = Number(j.autoCompactWindow)
+    if (j.autoCompactEnabled === false) out.enabled = false
+    else if (j.autoCompactEnabled === true) out.enabled = true
+    for (const [model, m] of Object.entries(j.modelSettings ?? {})) {
+      if (Number(m?.autoCompactWindow) > 0) out.models[model] = Number(m.autoCompactWindow)
+    }
+  }
+  try {
+    const tinkr = JSON.parse(readFileSync(join(homedir(), '.config', 'tinkr', 'settings.json'), 'utf8'))
+    const size = Number(tinkr.app?.['chat.autoCompactWindow'])
+    if (size > 0) Object.assign(out, { window: size, models: {} })
+  } catch {
+    // Not run from Tinkr, or its settings can't be read.
+  }
+  return out
+}
+
 process.stdout.write(
   JSON.stringify({
     ok: true,
+    compact: compactSettings(main.cwd),
     sessionId: session.id,
     project: session.project,
     cwd: main.cwd,
     branch: main.branch,
     modified: session.mtime,
     effort: main.effort,
+    title: main.title,
     prompts: main.prompts,
     requests: main.requests,
     tools: main.tools,

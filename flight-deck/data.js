@@ -19,6 +19,13 @@ const PRICES = [
 ]
 const FALLBACK = PRICES[2]
 
+/** The auto-compact window that applies to a model: its own entry, else the global one. */
+export function compactWindowOf(compact, model) {
+  if (!compact || compact.enabled === false || !model) return 0
+  const base = model.replace(/\[.*\]$/, '').replace(/-\d{8}$/, '')
+  return compact.models?.[model] || compact.models?.[base] || compact.window || 0
+}
+
 export function priceOf(model) {
   return PRICES.find(([re]) => re.test(model)) ?? FALLBACK
 }
@@ -61,8 +68,19 @@ export function summarize(raw, opts = {}) {
   const sum = (list, f) => list.reduce((a, r) => a + f(r), 0)
   const last = main.at(-1) ?? null
   const model = last?.model ?? ''
-  const window = windowOverride > 0 ? windowOverride : priceOf(model)[4]
-  const context = last ? contextOf(last) : 0
+  // Prices and window sizes here are Claude's. Another agent's log says its window, and has
+  // no cost rather than a made-up one.
+  const priced = !raw.agent || raw.agent === 'claude'
+  const modelWindow = priced ? priceOf(model)[4] : raw.contextWindow || 0
+  // The panel's own setting first, then the auto-compact window from Tinkr's or Claude
+  // Code's settings (compaction happens there, so that is the real budget), then the model's.
+  // A value at or above the model's window changes nothing (a top-level one can be set
+  // with a bigger model in mind), so it only counts when it is smaller.
+  const configured = priced ? compactWindowOf(raw.compact, model) : 0
+  const compactWindow = configured < modelWindow ? configured : 0
+  const window = windowOverride > 0 ? windowOverride : compactWindow || modelWindow
+  // A log that records usage per turn says how full the context is itself.
+  const context = raw.perTurn ? (raw.context ?? 0) : last ? contextOf(last) : 0
 
   const totals = {
     requests: main.length,
@@ -71,14 +89,14 @@ export function summarize(raw, opts = {}) {
     read: sum(main, (r) => r.r),
     output: sum(main, (r) => r.out),
     thinking: sum(main, (r) => r.think),
-    cost: sum(main, costOf),
-    subCost: sum(sub, costOf),
+    cost: priced ? sum(main, costOf) : null,
+    subCost: priced ? sum(sub, costOf) : null,
     subOutput: sum(sub, (r) => r.out),
     subRequests: sub.length,
   }
   const allInput = totals.input + totals.write + totals.read
   totals.cacheHit = allInput ? totals.read / allInput : 0
-  totals.allCost = totals.cost + totals.subCost
+  totals.allCost = priced ? totals.cost + totals.subCost : null
 
   const toolMap = {}
   const addTools = (map) => {
@@ -102,8 +120,8 @@ export function summarize(raw, opts = {}) {
       id: a.id,
       type: a.type || 'agent',
       description: a.description || a.id,
-      model: a.model || a.requests.at(-1)?.model || '',
-      modelName: prettyModel(a.model || a.requests.at(-1)?.model || ''),
+      model: a.requests.at(-1)?.model || a.model || '',
+      modelName: prettyModel(a.requests.at(-1)?.model || a.model || ''),
       background: !!a.background,
       start: a.start,
       end: status === 'running' ? now : a.end,
@@ -118,7 +136,11 @@ export function summarize(raw, opts = {}) {
   })
 
   return {
+    agent: raw.agent ?? 'claude',
+    perTurn: !!raw.perTurn,
+    logTurns: raw.turns ?? [],
     sessionId: raw.sessionId,
+    title: raw.title,
     project: prettyProject(raw.cwd, raw.project),
     branch: raw.branch,
     effort: raw.effort,
@@ -126,6 +148,7 @@ export function summarize(raw, opts = {}) {
     modelName: prettyModel(model),
     fast: !!last?.fast,
     window,
+    windowSource: windowOverride > 0 ? 'panel' : compactWindow ? 'compact' : 'model',
     context,
     contextPct: window ? context / window : 0,
     prompts: raw.prompts,
@@ -150,9 +173,9 @@ export function summarizeUsage(raw) {
   const now = Date.now()
   const plan = raw.plan
   const limits = (plan?.limits ?? []).map((l) => {
-    const span = l.group === 'session' || l.kind === 'session' ? 5 * 3_600_000 : 7 * 24 * 3_600_000
+    const span = l.minutes ? l.minutes * 60_000 : l.group === 'session' || l.kind === 'session' ? 5 * 3_600_000 : 7 * 24 * 3_600_000
     const label =
-      l.kind === 'session' ? 'Session (5 h)' : l.model || l.surface ? `Weekly · ${l.model || l.surface}` : 'Weekly'
+      l.name || (l.kind === 'session' ? 'Session (5 h)' : l.model || l.surface ? `Weekly · ${l.model || l.surface}` : 'Weekly')
     const expired = !!l.resetsAt && l.resetsAt <= now
     const through = (t) => (l.resetsAt ? Math.min(1, Math.max(0, 1 - (l.resetsAt - t) / span)) : null)
     // Usage at the reading, spread over the part of the window that had gone by then.
@@ -193,14 +216,23 @@ export function summarizeUsage(raw) {
     fromTurn: !!plan?.fromTurn,
     // Signed in with an API key or a cloud provider: no plan limits exist.
     noLimits: plan?.limitsAvailable === false,
+    unavailable: plan?.unavailable ?? null,
     limits,
     session,
     weekly,
     // The fullest limit that's still current: what the tile and the strip lead with.
     top: current.reduce((a, l) => (!a || l.pct > a.pct ? l : a), null),
     extra: plan?.extra ?? null,
-    windows: { session: windowOf(raw.windows.session), day: windowOf(raw.windows.day), week: windowOf(raw.windows.week) },
+    // Measured from this machine's transcripts, which only Claude's reader does.
+    windows: raw.windows ? { session: windowOf(raw.windows.session), day: windowOf(raw.windows.day), week: windowOf(raw.windows.week) } : null,
   }
+}
+
+/** How far through the calendar month (UTC) we are, 0 to 1, and when it ends: credits reset on the 1st. */
+export function monthProgress(now = new Date()) {
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  return { elapsed: (now.getTime() - start) / (end - start), end }
 }
 
 // ---- Formatting ----
@@ -239,6 +271,27 @@ export function fmtCost(d) {
   if (d === 0) return '$0.00'
   if (d < 0.01) return '<$0.01'
   return `$${d < 100 ? d.toFixed(2) : Math.round(d).toLocaleString()}`
+}
+
+/** What an Enterprise chat's billed figure (index.js billed()) means, for its tooltip. */
+export function billedTip(b, estimate) {
+  const since = `since ${fmtWhen(b.since)}`
+  // The tokens haven't been measured yet, so this is the whole account movement.
+  if (b.tokens == null) {
+    return `Billed to your credits ${since}: ${fmtCost(b.moved)} of movement on the account's credits meter. Splitting it between chats is still loading, so anything else run on the account meanwhile is included for now.`
+  }
+  const lines = []
+  if (b.others < 0.005) {
+    lines.push(`Billed to your credits ${since}: the credits meter moved ${fmtCost(b.moved)} and no other chat on this machine ran in that time.`)
+  } else {
+    lines.push(
+      `This chat's share of what your credits moved ${since}: ${fmtCost(b.moved)} in all, split between the chats that ran, by what their tokens cost at API prices (this chat ${fmtCost(b.tokens)} of ${fmtCost(b.tokens + b.others)}).`,
+    )
+  }
+  if (b.outside) lines.push('The credits moved more than the chats on this machine explain, so something else on the account (another device or app) is included in the split.')
+  if (estimate != null) lines.push(`This chat's whole session at API prices: about ${fmtCost(estimate)}.`)
+  lines.push('Credits show whole cents and are read about once a minute.')
+  return lines.join('\n')
 }
 
 export function fmtPct(p) {

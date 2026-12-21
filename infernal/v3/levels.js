@@ -1,4 +1,4 @@
-// Infernal Act 1: the four levels. The format is in ACT1.md. Each grid is built by painting
+// Infernal Act 1: the four levels. The format is read by world.js. Each grid is built by painting
 // rectangles, so rows can't drift out of line; check.js proves each level can be finished.
 
 import { encodeHeight } from './world.js'
