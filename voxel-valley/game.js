@@ -28,7 +28,7 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC, boxesFor } from './shapes.js'
+import { rayBox, FACING_VEC, boxesFor, OPENS } from './shapes.js'
 import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
@@ -189,6 +189,28 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v))
 
 const root_card = (cover) => cover.querySelector('.vv-card')
 
+/**
+ * Draws a shaped block's boxes as a small 3D picture (the same slanted view as a cube): each box shows its
+ * top and its two near sides, with the picture cut to where that part of the box is in the cell.
+ */
+function boxesIcon(g, atlas, B, src) {
+  const boxes = boxesFor(B.shape, 0, 0).slice().sort((a, b) => a[1] - b[1] || (b[0] - b[2]) - (a[0] - a[2]))
+  const part = (tile, m, x0, y0, x1, y1, dark) => {
+    const [sx, sy] = src(tile)
+    const w = (x1 - x0) * 16, h = (y1 - y0) * 16
+    if (w <= 0 || h <= 0) return
+    g.setTransform(...m)
+    g.drawImage(atlas, sx + x0 * 16, sy + y0 * 16, w, h, x0 * 16, y0 * 16, w, h)
+    if (dark) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(x0 * 16, y0 * 16, w, h) }
+  }
+  for (const [x0, y0, z0, x1, y1, z1] of boxes) {
+    part(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9 + 14 * (1 - y1)], x0, z0, x1, z1, 0)
+    part(B.tiles[1], [0.875, 0.4375, 0, 0.875, 2 + 14 * x0, 9 - 7 * x0], z0, 1 - y1, z1, 1 - y0, 0.22)
+    part(B.tiles[1], [0.875, -0.4375, 0, 0.875, 2 + 14 * z1, 9 + 7 * z1], x0, 1 - y1, x1, 1 - y0, 0.4)
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0)
+}
+
 /** Draws a block as a small 3D icon (or a flat picture for plants) on a 32x32 canvas. */
 function drawIcon(canvas, atlas, id) {
   const g = canvas.getContext('2d')
@@ -203,6 +225,7 @@ function drawIcon(canvas, atlas, id) {
     g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
     return
   }
+  if (B.icon === 'boxes') { boxesIcon(g, atlas, B, src); return }
   if (B.icon === 'post') {
     const [sx, sy] = src(B.tiles[0])
     g.drawImage(atlas, sx, sy, 16, 16, 12, 2, 8, 28)
@@ -1654,22 +1677,22 @@ export class Game {
       if (face < 0) { this.flash('Ladders need a wall to be fixed to'); return null }
       return [[px, py, pz, id, { f: face }]]
     }
-    // slabs and stairs sit in the top half when aimed at from below, or at the upper half of a side
+    // slabs, stairs and trapdoors sit in the top half when aimed at from below, or at the upper half of a side
     let v = 0
-    if (shape === 'slab' || shape === 'stair') {
+    if (shape === 'slab' || shape === 'stair' || shape === 'trapdoor') {
       const eye = this.eye(), d = this.forward()
       const aimY = hit.t == null ? 0 : eye[1] + d[1] * hit.t - py
-      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = 1
+      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = shape === 'trapdoor' ? 2 : 1
     }
     return [[px, py, pz, id, { f, v }]]
   }
 
-  /** Opens or shuts the door at a cell (either half of it). */
+  /** Opens or shuts the door, gate or trapdoor at a cell (either half of a door). Bit 0 is "open"; a trapdoor's bit 1 (high) stays. */
   toggleDoor(hit) {
     const y = hit.id === DOOR_TOP ? hit.y - 1 : hit.y
-    const open = !(this.states.variant(hit.x, y, hit.z) & 1)
-    this.changeState(hit.x, y, hit.z, { v: open ? 1 : 0 })
-    this.sfx.play('place', BLOCKS[DOOR].sound)
+    const v = this.states.variant(hit.x, y, hit.z)
+    this.changeState(hit.x, y, hit.z, { v: v ^ 1 })
+    this.sfx.play('place', BLOCKS[hit.id === DOOR_TOP ? DOOR : hit.id].sound)
   }
 
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
@@ -1681,7 +1704,7 @@ export class Game {
       return true
     }
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
-    if (shapeOf(hit.id) === 'door') { this.toggleDoor(hit); return true }
+    if (OPENS.includes(shapeOf(hit.id))) { this.toggleDoor(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)

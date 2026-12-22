@@ -4,10 +4,15 @@ import {
   AIR, MOSS, SOIL, STONE, RUBBLE, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, CRYSTAL, SUNSTONE, SUNORE, SAND, GLASS,
   TINTED, CLAY, BRICK, MOSSY_BRICK, STONE_TILES, BASALT, MUD, GRASS, THATCH, CRATE, SHELF, LAMP, GOURD, GLOWSHROOM,
   GLOWGOURD, SNOW, MIREMOSS, REEDS, GLOOMSILK, FLUFF, CAMPFIRE, COT, CRAFT_TABLE, STICK, ROD, TOOL_IDS,
-  CHEST, FURNACE, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, PANE, DOOR, LADDER,
+  CHEST, FURNACE, COAL, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, PANE, DOOR, LADDER,
+  SLAB_PALE, STAIRS_PALE, POST_PALE, GATE_PLANKS, GATE_PALE, TRAPDOOR_PLANKS, TRAPDOOR_PALE, LATTICE, SLAB_BRICK,
+  STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY, WALL_STONE, WALL_BRICK,
+  WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
+// slabs, stairs, posts, gates and trapdoors keep to one kind of plank, so each wood has its own
+const PLAIN = [PLANKS], PALE_WOOD = [PALE_PLANKS]
 // what each tier's tool heads are made of
 const HEADS = [null, WOOD, [RUBBLE], [CRYSTAL], [SUNSTONE]]
 
@@ -52,11 +57,11 @@ shapeless('Living', GLOWGOURD, 1, [GOURD, GLOWSHROOM])
 
 // --- building ---
 shaped('Building', STONE, 4, ['RR', 'RR'], { R: [RUBBLE] })
-shaped('Building', SLAB_PLANKS, 6, ['PPP'], { P: WOOD })
+shaped('Building', SLAB_PLANKS, 6, ['PPP'], { P: PLAIN })
 shaped('Building', SLAB_STONE, 6, ['SSS'], { S: [STONE] })
-shaped('Building', STAIRS_PLANKS, 4, ['P  ', 'PP ', 'PPP'], { P: WOOD })
+shaped('Building', STAIRS_PLANKS, 4, ['P  ', 'PP ', 'PPP'], { P: PLAIN })
 shaped('Building', STAIRS_STONE, 4, ['S  ', 'SS ', 'SSS'], { S: [STONE] })
-shaped('Building', POST, 3, ['PSP', 'PSP'], { P: WOOD, S: [STICK] })
+shaped('Building', POST, 3, ['PSP', 'PSP'], { P: PLAIN, S: [STICK] })
 shaped('Building', PANE, 8, ['GGG', 'GGG'], { G: [GLASS] })
 shaped('Building', DOOR, 1, ['PP', 'PP', 'PP'], { P: WOOD })
 shaped('Building', LADDER, 3, ['S S', 'SSS', 'S S'], { S: [STICK] })
@@ -69,6 +74,33 @@ shapeless('Building', BASALT, 2, [RUBBLE, MUD])
 shaped('Building', THATCH, 2, ['GGG'], { G: [GRASS, REEDS] })
 shaped('Building', FLUFF, 1, ['GG', 'GG'], { G: [GRASS] })
 shapeless('Building', SUNSTONE, 1, [SUNORE, SUNORE, SUNORE])
+
+// Pale planks get the same pieces as plain planks, and each kind of stone its own slabs, stairs and walls.
+shaped('Building', SLAB_PALE, 6, ['PPP'], { P: PALE_WOOD })
+shaped('Building', STAIRS_PALE, 4, ['P  ', 'PP ', 'PPP'], { P: PALE_WOOD })
+shaped('Building', POST_PALE, 3, ['PSP', 'PSP'], { P: PALE_WOOD, S: [STICK] })
+// a fence gate is sticks and planks the other way round to a post
+shaped('Building', GATE_PLANKS, 1, ['SPS', 'SPS'], { P: PLAIN, S: [STICK] })
+shaped('Building', GATE_PALE, 1, ['SPS', 'SPS'], { P: PALE_WOOD, S: [STICK] })
+shaped('Building', TRAPDOOR_PLANKS, 2, ['PPP', 'PPP'], { P: PLAIN })
+shaped('Building', TRAPDOOR_PALE, 2, ['PPP', 'PPP'], { P: PALE_WOOD })
+shaped('Building', LATTICE, 3, ['SS', 'SS'], { S: [STICK] })
+for (const [stone, slab, stairs, wall] of [
+  [STONE, SLAB_STONE, STAIRS_STONE, WALL_STONE], [BRICK, SLAB_BRICK, STAIRS_BRICK, WALL_BRICK],
+  [STONE_TILES, SLAB_TILES, STAIRS_TILES, WALL_TILES], [BASALT, SLAB_BASALT, STAIRS_BASALT, WALL_BASALT],
+  [MOSSY_BRICK, SLAB_MOSSY, STAIRS_MOSSY, WALL_MOSSY],
+]) {
+  if (slab !== SLAB_STONE) shaped('Building', slab, 6, ['SSS'], { S: [stone] })
+  if (stairs !== STAIRS_STONE) shaped('Building', stairs, 4, ['S  ', 'SS ', 'SSS'], { S: [stone] })
+  shaped('Building', wall, 6, ['SSS', 'SSS'], { S: [stone] })
+}
+
+// --- light and furniture ---
+shaped('Living', TORCH, 4, ['C', 'S'], { C: [COAL, CHARWOOD], S: [STICK] })
+shaped('Living', LANTERN, 1, [' S ', 'GTG', ' P '], { S: [STICK], G: [GLASS], T: [TORCH], P: WOOD })
+shaped('Furniture', STOOL, 2, ['PP', 'SS'], { P: WOOD, S: [STICK] })
+shaped('Furniture', BENCH, 2, ['PPP', 'S S'], { P: WOOD, S: [STICK] })
+shaped('Furniture', TABLE, 1, ['PPP', 'S S', 'S S'], { P: WOOD, S: [STICK] })
 
 // --- nature ---
 shapeless('Nature', MOSS, 1, [SOIL, SOIL, SNOW])

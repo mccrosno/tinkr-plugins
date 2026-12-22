@@ -12,10 +12,22 @@
 //   door    a thin panel on the facing side of its cell; bit 0 = open, swung to the west side. A door
 //           is two blocks tall: the top one reads what the bottom one remembers
 //   ladder  a thin board on the facing side (the wall it is fixed to), which you climb
+//   gate    a fence gate: a thin leaf across the cell (across the way you faced), bit 0 = open, swung back
+//           against its west hinge. Closed, you can't hop it
+//   trapdoor  a thin hatch: bit 0 = open (stands up on the facing side), bit 1 = in the top of its cell
+//   wall    a thick column that reaches out to walls and solid blocks beside it, like a post but heavier
+//   torch   a thin stick with a flame on top; you walk through it
+//   lantern a small cage of light
+//   stool, bench, table  furniture; a bench runs across the cell (across the way you faced)
 //
 // This file imports nothing, so anything can use it.
 
-export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder']
+export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table']
+
+/** The shapes that open and shut when used (bit 0 of their small number is "open"). */
+export const OPENS = ['door', 'gate', 'trapdoor']
+/** The shapes that reach out to neighbours of their own kind and to solid blocks (see boxesFor's `near`). */
+export const JOINS = ['post', 'pane', 'wall']
 
 /** What the four facings look along, as [dx, dz]: north (-z), east (+x), south (+z), west (-x). */
 export const FACING_VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]]
@@ -40,6 +52,16 @@ const PANE_COLUMN = [0.4375, 0, 0.4375, 0.5625, 1, 0.5625]
 const POST_ARM = [[0.4375, 0.375, 0, 0.5625, 0.5625, 0.375], [0.4375, 0.75, 0, 0.5625, 0.9375, 0.375]]
 const POST_ARM_STOP = [0.375, 0, 0, 0.625, 1.5, 0.375]
 const PANE_ARM = [0.4375, 0, 0, 0.5625, 1, 0.4375]
+const WALL_COLUMN = [0.25, 0, 0.25, 0.75, 1, 0.75]
+const WALL_ARM = [0.3125, 0, 0, 0.6875, 0.875, 0.25]
+const WALL_ARM_STOP = [0.25, 0, 0, 0.75, 1.5, 0.25]
+const GATE_SHUT = [0, 0, 0.4375, 1, 1, 0.5625]
+const GATE_OPEN = [0, 0, 0, 0.125, 1, 0.5625]
+
+/** Where the four legs of a stool stand, as [x, z] of each one's corner. */
+const LEGS = [[0.1875, 0.1875], [0.6875, 0.1875], [0.1875, 0.6875], [0.6875, 0.6875]]
+
+const TABLE_LEGS = [[0.0625, 0.0625], [0.8125, 0.0625], [0.0625, 0.8125], [0.8125, 0.8125]]
 
 /**
  * The boxes of a shaped block. `f` is its facing (0 to 3), `v` its small number, and `near` says
@@ -79,6 +101,31 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
       return [turn(v & 1 ? [0, 0, 0, 0.1875, 1, 1] : [0, 0, 0, 1, 1, 0.1875])]
     case 'ladder':
       return collision ? [] : [turn([0, 0, 0, 1, 1, 0.125])]
+    case 'gate':
+      // closed it is as good as a fence (too tall to hop); open, only the swung leaf is left
+      if (v & 1) return [turn(GATE_OPEN)]
+      return [turn(collision ? [0, 0, 0.4375, 1, 1.5, 0.5625] : GATE_SHUT)]
+    case 'trapdoor':
+      if (v & 1) return [turn([0, 0, 0, 1, 1, 0.1875])]
+      return [v & 2 ? [0, 0.8125, 0, 1, 1, 1] : [0, 0, 0, 1, 0.1875, 1]]
+    case 'wall': {
+      // with no neighbours at all (an icon, the hand) it is drawn with an arm each way along its length
+      const n = near || [false, true, false, true]
+      const out = [WALL_COLUMN]
+      for (let i = 0; i < 4; i++) if (n[i]) out.push(turnBox(collision ? WALL_ARM_STOP : WALL_ARM, i))
+      if (collision) out[0] = [WALL_COLUMN[0], 0, WALL_COLUMN[2], WALL_COLUMN[3], 1.5, WALL_COLUMN[5]]
+      return out
+    }
+    case 'torch':
+      return [[0.4375, 0, 0.4375, 0.5625, 0.8125, 0.5625]]
+    case 'lantern':
+      return [[0.3125, 0, 0.3125, 0.6875, 0.5625, 0.6875], [0.4375, 0.5625, 0.4375, 0.5625, 0.8125, 0.5625]]
+    case 'stool':
+      return [[0.125, 0.3125, 0.125, 0.875, 0.5, 0.875], ...LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.3125, z + 0.125])]
+    case 'bench':
+      return [turn([0, 0.3125, 0.25, 1, 0.5, 0.75]), turn([0.0625, 0, 0.3125, 0.1875, 0.3125, 0.6875]), turn([0.8125, 0, 0.3125, 0.9375, 0.3125, 0.6875])]
+    case 'table':
+      return [[0, 0.8125, 0, 1, 1, 1], ...TABLE_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.8125, z + 0.125])]
     default:
       return []
   }

@@ -8,7 +8,7 @@ import {
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
   CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS
 } from './blocks.js'
-import { boxesFor, FACING_VEC } from './shapes.js'
+import { boxesFor, FACING_VEC, JOINS } from './shapes.js'
 export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
@@ -41,9 +41,9 @@ export const heightOf = (id) => HT[id]
 export const occludes = (id) => OCC[id] === 1
 export const solid = (id) => SOLID[id] === 1
 export const plant = (id) => isPlant[id] === 1
-/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder'), or null. */
+/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate' and so on, see shapes.js), or null. */
 export const shapeOf = (id) => SHAPE_OF[id]
-/** Whether a post or pane reaches out to the block beside it: its own kind, or anything whole and solid. */
+/** Whether a post, pane or wall reaches out to the block beside it: its own kind, or anything whole and solid. */
 function joinsOn(kind, nid) {
   return OCC[nid] === 1 || SHAPE_OF[nid] === kind || (kind === 'pane' && (nid === GLASS || nid === TINTED))
 }
@@ -556,7 +556,7 @@ export class World {
     const sy = kind === 'door' && id === DOOR_TOP ? y - 1 : y
     const f = st ? st.facing(x, sy, z) : 0, v = st ? st.variant(x, sy, z) : 0
     let near = null
-    if (kind === 'post' || kind === 'pane') near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
+    if (JOINS.includes(kind)) near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
     return boxesFor(kind, f, v, near, collision)
   }
 
@@ -2092,6 +2092,53 @@ const handPainter = (rows) => (x, y) => [...HAND_COLORS[rows[y][x]], 255]
 /** The two hand tiles, added after every other tile so no existing tile number moves. */
 export const HAND_TILES = { fist: PAINTERS.length, sleeve: PAINTERS.length + 1 }
 PAINTERS.push(handPainter(HAND_GRIDS.fist), handPainter(HAND_GRIDS.sleeve))
+
+// Home stage tiles, 143 on. The cut-out ones return NONE where there is nothing, which the shader leaves clear.
+const WOOD_LOOKS = { planks: { light: [206, 160, 104], dark: [120, 86, 52] }, pale: { light: [234, 214, 176], dark: [176, 150, 112] } }
+/** A fence gate leaf: two stiles, two rails and a middle brace, in the wood's colours (143 and 144). */
+const gatePainter = ({ light, dark }) => (x, y, r) => {
+  const stile = x <= 2 || x >= 13, rail = (y >= 1 && y <= 3) || (y >= 7 && y <= 9), brace = (x === 7 || x === 8) && y >= 1 && y <= 9
+  if (stile) return mul(dark, (x === 0 || x === 15 ? 0.85 : 1) + r() * 0.1)
+  if (brace) return mul(dark, 0.95 + r() * 0.1)
+  if (rail) return mul(light, (y === 1 || y === 7 ? 1.08 : y === 3 || y === 9 ? 0.88 : 1) + r() * 0.08)
+  return NONE
+}
+/** A hatch: boards in a frame with two straps and their studs (145 and 146). */
+const trapdoorPainter = ({ light, dark }) => (x, y, r) => {
+  const strap = (y === 3 || y === 4 || y === 11 || y === 12) && x >= 1 && x <= 14
+  if (strap) return (x === 3 || x === 12) && (y === 3 || y === 11) ? mul([200, 200, 210], 1) : mul([62, 52, 48], 0.9 + r() * 0.15)
+  if (x === 0 || x === 15 || y === 0 || y === 15) return mul(dark, 0.9 + r() * 0.1)
+  if (x === 5 || x === 10) return mul(dark, 1)
+  return mul(light, 0.9 + r() * 0.12)
+}
+PAINTERS.push(
+  gatePainter(WOOD_LOOKS.planks), gatePainter(WOOD_LOOKS.pale), // 143, 144
+  trapdoorPainter(WOOD_LOOKS.planks), trapdoorPainter(WOOD_LOOKS.pale), // 145, 146
+  // 147 wooden lattice: sticks crossing in a frame
+  (x, y, r) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return mul([128, 90, 52], 0.9 + r() * 0.1)
+    if ((x + y) % 6 < 2 || (x - y + 18) % 6 < 2) return mul([176, 128, 76], 0.88 + r() * 0.14)
+    return NONE
+  },
+  // 148 torch: a thin stick in the middle of the tile with a flame at its top (only columns 7 and 8 are ever shown)
+  (x, y, r) => {
+    if (x !== 7 && x !== 8) return NONE
+    if (y < 3 || y > 15) return NONE
+    if (y <= 4) return y === 3 && x === 8 ? NONE : mul([255, 232, 130], 1)
+    if (y === 5) return mul([255, 170, 60], 0.95 + r() * 0.1)
+    if (y === 6) return mul([200, 90, 30], 1)
+    if (y === 7) return mul([60, 40, 28], 1)
+    return mul([152, 106, 62], (x === 7 ? 1.08 : 0.82) + r() * 0.08)
+  },
+  // 149 lantern: a glowing cage with a cap, a base and a handle on top (columns 5 to 10; the handle is columns 7 and 8)
+  (x, y, r) => {
+    if (y >= 3 && y <= 6) return x === 7 || x === 8 ? mul([60, 52, 48], y === 3 ? 1.2 : 0.95) : NONE
+    if (x < 5 || x > 10 || y < 7 || y > 15) return NONE
+    if (y === 7 || y === 8 || y === 15) return mul([66, 56, 50], 0.95 + r() * 0.1)
+    if (x === 5 || x === 10) return mul([66, 56, 50], 1)
+    return mul([255, 214, 110], 0.92 + (x + y) % 3 * 0.06 + r() * 0.06)
+  },
+)
 
 function gridPainter(rows, head) {
   return (x, y, r) => {

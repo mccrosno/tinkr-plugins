@@ -1,0 +1,144 @@
+// The Home stage so far: fence gates, trapdoors, walls, lattice, lights, furniture and the extra materials.
+//   bun test ./voxel-valley-dev/home.test.js
+import { describe, expect, test } from 'bun:test'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const DIR = resolve(process.env.VV_DIR || `${import.meta.dir}/../voxel-valley`)
+const load = (file) => import(pathToFileURL(`${DIR}/${file}`).href)
+const W = await load('world.js')
+const SH = await load('shapes.js')
+const R = await load('recipes.js')
+const { BLOCKS, shapeOf, solid, AIR } = W
+
+const volume = (boxes) => boxes.reduce((a, b) => a + (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]), 0)
+const top = (boxes) => Math.max(...boxes.map((b) => b[4]))
+
+describe('gates, trapdoors and walls', () => {
+  test('a closed gate is too tall to hop and an open one leaves only its swung leaf', () => {
+    expect(top(SH.boxesFor('gate', 0, 0, null, true))).toBe(1.5)
+    const open = SH.boxesFor('gate', 0, 1, null, true)
+    expect(open).toHaveLength(1)
+    expect(open[0][3] - open[0][0]).toBeLessThan(0.2) // the leaf is turned to run along the cell, so it is thin across it
+  })
+  test('a gate turns with the way it faces', () => {
+    const north = SH.boxesFor('gate', 0, 0)[0], east = SH.boxesFor('gate', 1, 0)[0]
+    expect(north[3] - north[0]).toBeCloseTo(1)
+    expect(east[5] - east[2]).toBeCloseTo(1)
+  })
+  test('a trapdoor lies in the bottom or the top of its cell, and stands up on its facing side when open', () => {
+    expect(SH.boxesFor('trapdoor', 0, 0)[0][1]).toBe(0)
+    expect(SH.boxesFor('trapdoor', 0, 2)[0][1]).toBeGreaterThan(0.75)
+    const open = SH.boxesFor('trapdoor', 0, 1)[0]
+    expect(open[4] - open[1]).toBe(1)
+    // the high bit stays when it is opened, so shutting it again puts it back where it was
+    expect(SH.boxesFor('trapdoor', 0, 3)[0][4]).toBe(1)
+  })
+  test('a wall reaches out only where something is beside it, and is taller to walk into than to look at', () => {
+    const alone = SH.boxesFor('wall', 0, 0, [false, false, false, false])
+    const joined = SH.boxesFor('wall', 0, 0, [true, false, false, false])
+    expect(alone).toHaveLength(1)
+    expect(joined).toHaveLength(2)
+    expect(top(SH.boxesFor('wall', 0, 0, null, false))).toBe(1)
+    expect(top(SH.boxesFor('wall', 0, 0, null, true))).toBe(1.5)
+  })
+  test('walls and posts join their own kind and whole blocks, in a real world', () => {
+    const w = new W.World(W.seedFromText('walls'))
+    w.generate(0, 0)
+    for (let x = 0; x < 3; x++) w.set(x, 40, 0, W.WALL_STONE)
+    const mid = w.shapeAt(1, 40, 0)
+    expect(mid).toHaveLength(3) // the column and two arms
+    expect(w.shapeAt(0, 40, 0)).toHaveLength(2) // an end: the column and the one arm
+  })
+})
+
+describe('torches, lanterns and furniture', () => {
+  test('a torch can be walked through and lights the way, a lantern cannot be walked through', () => {
+    expect(solid(W.TORCH)).toBe(false)
+    expect(BLOCKS[W.TORCH].glow).toBeGreaterThan(10)
+    expect(solid(W.LANTERN)).toBe(true)
+    expect(BLOCKS[W.LANTERN].glow).toBeGreaterThan(10)
+  })
+  test('a stool and bench seat are half a block high, a table is a full block', () => {
+    expect(top(SH.boxesFor('stool', 0, 0))).toBeCloseTo(0.5)
+    expect(top(SH.boxesFor('bench', 0, 0))).toBeCloseTo(0.5)
+    expect(top(SH.boxesFor('table', 0, 0))).toBe(1)
+  })
+  test('furniture has room to spare in the mesher (no more than ten boxes)', () => {
+    for (const k of SH.SHAPES) for (const f of [0, 1]) expect(SH.boxesFor(k, f, 0, [true, true, true, true]).length).toBeLessThanOrEqual(10)
+  })
+  test('a torch lights the cells around it in a real world', () => {
+    const w = new W.World(W.seedFromText('torch'))
+    w.generate(0, 0)
+    w.set(8, 40, 8, W.TORCH)
+    const c = w.getChunk(0, 0)
+    W.meshChunk(w, c)
+    const [, near] = w.lightAt(9, 40, 8)
+    expect(near).toBeGreaterThan(0.5) // lightAt gives 0 to 1
+  })
+})
+
+describe('every new block is in order', () => {
+  const first = W.SLAB_PALE
+  test('each shape the new blocks use is one shapes.js knows', () => {
+    for (let id = first; id < BLOCKS.length; id++) expect(SH.SHAPES).toContain(BLOCKS[id].shape)
+  })
+  test('their names are unique and their tiles are on the sheet', () => {
+    // (the two beds share a name on purpose, so check only that nothing new repeats a name)
+    const old = new Set(BLOCKS.slice(0, first).map((b) => b.name))
+    const fresh = BLOCKS.slice(first).map((b) => b.name)
+    expect(new Set(fresh).size).toBe(fresh.length)
+    for (const n of fresh) expect(old.has(n)).toBe(false)
+    for (let id = first; id < BLOCKS.length; id++) for (const t of BLOCKS[id].tiles) expect(t).toBeLessThan(W.ATLAS_COLS * W.ATLAS_ROWS)
+  })
+  test('every shaped block has a picture the icons can draw', () => {
+    for (let id = first; id < BLOCKS.length; id++) {
+      const b = BLOCKS[id]
+      const slotted = b.shape === 'slab' || b.shape === 'stair'
+      expect(slotted || ['flat', 'post', 'boxes'].includes(b.icon)).toBe(true)
+    }
+  })
+  test('each one can be crafted', () => {
+    for (let id = first; id < BLOCKS.length; id++) expect(R.recipesFor(id).length).toBeGreaterThan(0)
+  })
+  test('every painted tile the new blocks use is made by a painter', () => {
+    const tiles = new Set()
+    for (let id = first; id < BLOCKS.length; id++) for (const t of BLOCKS[id].tiles) tiles.add(t)
+    for (const t of tiles) expect(t).toBeLessThan(W.HAND_TILES.sleeve + 1 + 7) // tiles 143 to 149 were added after the hand
+  })
+})
+
+describe('recipes', () => {
+  test('plain and pale planks no longer make each other\'s slabs, stairs or posts', () => {
+    const pale = R.recipesFor(W.SLAB_PALE)[0], plain = R.recipesFor(W.SLAB_PLANKS)[0]
+    expect(pale.key.P).toEqual([W.PALE_PLANKS])
+    expect(plain.key.P).toEqual([W.PLANKS])
+  })
+  test('a torch is coal over a stick, and four come out', () => {
+    const grid = Array(4).fill(AIR)
+    grid[0] = W.COAL
+    grid[2] = W.STICK
+    const r = R.matchRecipe(grid, 2)
+    expect(r.out).toBe(W.TORCH)
+    expect(r.n).toBe(4)
+  })
+  test('a lantern wants a torch, so lights come before lanterns', () => {
+    expect(R.ingredientsOf(R.recipesFor(W.LANTERN)[0])).toContain(W.TORCH)
+  })
+  test('each kind of stone makes its own wall', () => {
+    const grid = Array(9).fill(AIR)
+    for (const [stone, wall] of [[W.STONE, W.WALL_STONE], [W.BRICK, W.WALL_BRICK], [W.BASALT, W.WALL_BASALT]]) {
+      grid.fill(AIR)
+      for (let i = 0; i < 6; i++) grid[Math.floor(i / 3) * 3 + (i % 3)] = stone
+      expect(R.matchRecipe(grid, 3).out).toBe(wall)
+    }
+  })
+  test('no two recipes want the same thing laid out the same way', () => {
+    const seen = new Map()
+    for (const r of R.RECIPES) {
+      const key = r.shape ? JSON.stringify([r.shape, Object.entries(r.key).sort()]) : JSON.stringify(r.list)
+      expect(seen.has(key)).toBe(false)
+      seen.set(key, r)
+    }
+  })
+})

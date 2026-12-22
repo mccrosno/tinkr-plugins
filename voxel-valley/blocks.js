@@ -14,7 +14,11 @@ export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER
   VENISON = 59, ROAST = 60, GRILLED = 61, FLUFF = 62, CAMPFIRE = 63,
   BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83,
   CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87,
-  SLAB_PLANKS = 88, SLAB_STONE = 89, STAIRS_PLANKS = 90, STAIRS_STONE = 91, POST = 92, PANE = 93, DOOR = 94, DOOR_TOP = 95, LADDER = 96
+  SLAB_PLANKS = 88, SLAB_STONE = 89, STAIRS_PLANKS = 90, STAIRS_STONE = 91, POST = 92, PANE = 93, DOOR = 94, DOOR_TOP = 95, LADDER = 96,
+  SLAB_PALE = 97, STAIRS_PALE = 98, POST_PALE = 99, GATE_PLANKS = 100, GATE_PALE = 101, TRAPDOOR_PLANKS = 102,
+  TRAPDOOR_PALE = 103, LATTICE = 104, SLAB_BRICK = 105, STAIRS_BRICK = 106, SLAB_TILES = 107, STAIRS_TILES = 108,
+  SLAB_BASALT = 109, STAIRS_BASALT = 110, SLAB_MOSSY = 111, STAIRS_MOSSY = 112, WALL_STONE = 113, WALL_BRICK = 114,
+  WALL_TILES = 115, WALL_BASALT = 116, WALL_MOSSY = 117, TORCH = 118, LANTERN = 119, STOOL = 120, BENCH = 121, TABLE = 122
 /** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
 export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
 export const BED = COT
@@ -123,4 +127,32 @@ export const BLOCKS = [
   { name: 'Wooden door', tiles: [9, 137, 9], shape: 'door', clear: true, stopsLight: true, icon: 'flat', iconTile: 1, sound: 'wood' },
   { name: 'Wooden door (top)', tiles: [9, 138, 9], shape: 'door', clear: true, stopsLight: true, hidden: true, drop: AIR, sound: 'wood' },
   { name: 'Ladder', tiles: [139, 139, 139], shape: 'ladder', clear: true, passable: true, icon: 'flat', sound: 'wood' },
+  // Home stage: the same shapes in more materials, and the first furniture and lights
+  { name: 'Pale plank slab', tiles: [59, 59, 59], shape: 'slab', clear: true, stopsLight: true, sound: 'wood' },
+  { name: 'Pale plank stairs', tiles: [59, 59, 59], shape: 'stair', clear: true, stopsLight: true, sound: 'wood' },
+  { name: 'Pale plank post', tiles: [59, 59, 59], shape: 'post', clear: true, icon: 'post', sound: 'wood' },
+  { name: 'Plank gate', tiles: [143, 143, 143], shape: 'gate', clear: true, icon: 'flat', sound: 'wood' },
+  { name: 'Pale plank gate', tiles: [144, 144, 144], shape: 'gate', clear: true, icon: 'flat', sound: 'wood' },
+  { name: 'Plank trapdoor', tiles: [145, 145, 145], shape: 'trapdoor', clear: true, stopsLight: true, icon: 'flat', sound: 'wood' },
+  { name: 'Pale plank trapdoor', tiles: [146, 146, 146], shape: 'trapdoor', clear: true, stopsLight: true, icon: 'flat', sound: 'wood' },
+  { name: 'Wooden lattice', tiles: [147, 147, 147], shape: 'pane', clear: true, icon: 'flat', sound: 'wood' },
+  { name: 'Brick slab', tiles: [10, 10, 10], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Brick stairs', tiles: [10, 10, 10], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Stone tile slab', tiles: [56, 56, 56], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Stone tile stairs', tiles: [56, 56, 56], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Basalt slab', tiles: [45, 45, 45], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Basalt stairs', tiles: [45, 45, 45], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Mossy brick slab', tiles: [57, 57, 57], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Mossy brick stairs', tiles: [57, 57, 57], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Stone wall', tiles: [3, 3, 3], shape: 'wall', clear: true, icon: 'boxes', sound: 'hard' },
+  { name: 'Brick wall', tiles: [10, 10, 10], shape: 'wall', clear: true, icon: 'boxes', sound: 'hard' },
+  { name: 'Stone tile wall', tiles: [56, 56, 56], shape: 'wall', clear: true, icon: 'boxes', sound: 'hard' },
+  { name: 'Basalt wall', tiles: [45, 45, 45], shape: 'wall', clear: true, icon: 'boxes', sound: 'hard' },
+  { name: 'Mossy brick wall', tiles: [57, 57, 57], shape: 'wall', clear: true, icon: 'boxes', sound: 'hard' },
+  // lights you can walk through (`passable`), and furniture
+  { name: 'Torch', tiles: [148, 148, 148], shape: 'torch', clear: true, passable: true, glow: 14, icon: 'flat', sound: 'wood' },
+  { name: 'Lantern', tiles: [149, 149, 149], shape: 'lantern', clear: true, glow: 15, icon: 'flat', sound: 'glass' },
+  { name: 'Plank stool', tiles: [9, 9, 9], shape: 'stool', clear: true, icon: 'boxes', sound: 'wood' },
+  { name: 'Plank bench', tiles: [9, 9, 9], shape: 'bench', clear: true, icon: 'boxes', sound: 'wood' },
+  { name: 'Plank table', tiles: [9, 9, 9], shape: 'table', clear: true, icon: 'boxes', sound: 'wood' },
 ]
