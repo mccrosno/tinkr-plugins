@@ -152,7 +152,7 @@ export function createActions({ api, store }) {
       const wasActive = store.active() === c
       store.doc.characters = store.doc.characters.filter((other) => other !== c)
       if (wasActive) {
-        store.setActive(store.doc.characters.find((o) => !o.closed)?.id ?? null)
+        store.setActive(store.tabs()[0]?.id ?? null)
         Object.assign(store.view, { anim: 0, frame: 0, mark: null, playing: false })
         if (store.view.screen !== 'lineup') store.view.screen = 'draw'
       }
