@@ -226,10 +226,13 @@ export const CSS = `
 .vv-inv { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 10px;
   padding: 8px; box-sizing: border-box; overflow: auto; background: rgb(6 9 16 / 0.55); }
 .vv-inv[hidden] { display: none; }
-.vv-invcard, .vv-book { zoom: var(--sc); background: rgb(22 28 40 / 0.96); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 10px;
+.vv-invcard, .vv-book { zoom: calc(var(--sc) * var(--fit, 1)); background: rgb(22 28 40 / 0.96); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 10px;
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.5); padding: 12px; }
-.vv-invcard { display: flex; flex-direction: column; gap: 6px; }
-.vv-book { width: 260px; max-height: calc(100cqh / var(--sc) - 40px); overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.vv-invcard { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.vv-book { width: 260px; max-height: calc(100cqh / (var(--sc) * var(--fit, 1)) - 40px); overflow: auto; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+/* a panel too narrow for the book beside the card (see Inventory.fitBook): a sheet over the lower part, the crafting grid still in view above */
+.vv-inv.vv-stack { align-items: flex-start; }
+.vv-inv.vv-stack .vv-book { position: absolute; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(54cqh / (var(--sc) * var(--fit, 1))); z-index: 3; }
 .vv-book[hidden] { display: none; }
 .vv-invhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: #ffe08a; font-size: 13px; }
 .vv-invhead .vv-on { border-color: #ffe08a; }
@@ -254,7 +257,7 @@ export const CSS = `
 .vv-islot i, .vv-slot i { position: absolute; left: 8%; bottom: 3px; height: 3px; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); }
 .vv-slot i[hidden] { display: none; }
 .vv-invhelp { font-size: 10.5px; opacity: 0.5; text-align: center; max-width: 380px; margin: 2px auto 0; }
-.vv-icursor { position: absolute; width: 40px; height: 40px; translate: -50% -50%; pointer-events: none; zoom: var(--sc); z-index: 2; }
+.vv-icursor { position: absolute; width: 40px; height: 40px; translate: -50% -50%; pointer-events: none; zoom: calc(var(--sc) * var(--fit, 1)); z-index: 2; }
 .vv-icursor[hidden] { display: none; }
 .vv-icursor canvas { width: 100%; height: 100%; image-rendering: pixelated; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.6)); }
 .vv-blist { display: flex; flex-direction: column; gap: 4px; }

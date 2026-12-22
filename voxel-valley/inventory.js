@@ -45,6 +45,8 @@ export class Inventory {
     this.cursorEl.firstChild.width = this.cursorEl.firstChild.height = 32
     this.el.append(this.bookEl, this.card, this.cursorEl)
     root.append(this.el)
+    // the window or the panel changed size: the book may or may not fit beside the card now
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.el)
     this.el.addEventListener('contextmenu', (e) => e.preventDefault())
     this.el.addEventListener('mousemove', (e) => this.follow(e))
     this.el.addEventListener('mousedown', (e) => {
@@ -348,6 +350,27 @@ export class Inventory {
     // the recipe book
     this.bookEl.hidden = !this.book || !!this.container
     if (!this.bookEl.hidden) this.renderBook()
+    this.fit()
+  }
+
+  /**
+   * Makes the window fit the panel. The recipe book sits beside the crafting window when there is room for both;
+   * in a narrow panel it would be squeezed until its names were cut off, so it becomes a sheet over the lower part
+   * (the crafting grid stays in view above it). And if the window itself is bigger than the panel, it is shrunk
+   * to fit (--fit, never below a third of the size) instead of being cut off.
+   */
+  fit() {
+    if (!this.open) return
+    const el = this.el
+    el.style.setProperty('--fit', '1') // measure at full size, side by side, whatever the last answer was
+    el.classList.remove('vv-stack')
+    const gap = 10, pad = 16 // .vv-inv's gap and its padding on both sides
+    const card = this.card.getBoundingClientRect()
+    const book = this.bookEl.hidden ? null : this.bookEl.getBoundingClientRect()
+    const stack = !!book && el.clientWidth < card.width + book.width + gap + pad
+    el.classList.toggle('vv-stack', stack)
+    const fit = Math.min(1, (el.clientWidth - pad) / card.width, (el.clientHeight - pad) / card.height)
+    el.style.setProperty('--fit', String(Number.isFinite(fit) && fit > 0 ? Math.max(0.35, fit) : 1))
   }
 
   /** A chest's slots, or a furnace's three with its fire and progress. */
