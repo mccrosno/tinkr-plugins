@@ -37,8 +37,8 @@ Not done from section 1: a smarter dodging bot, per-weapon dash limits, boss pow
 Lantern beam (sweeping cone), Grave chain (flail arc), Bone orbit (skulls that explode and re-form), Crow murder (diving crows), Tombstone drop (blocks and crushes), Candle trail (fire line), Holy water (burning puddles), Spirit hounds, Mirror shard (ricochet), Scythe sweep (huge slow arc), Hex mark (mark enemies for extra damage), Rosary (heals on kill), Chime (screen stun), Moth swarm (homing distraction), Pumpkin bomb, Wind gust (push and slow), Vampire bat (orbits, steals health), Cursed doll (decoy that explodes), Gravedigger's spade (close shockwave), Soul lance (charged piercing beam).
 
 ## 3. Weapon reworks and evolution paths
-- A branch at level 4 (choose A or B).
-- Two-weapon union evolutions (Thurible + Bell, Cinder + Stormcall).
+- A branch at level 4 (choose A or B). Not started; needs the level-up card UI changed.
+- ~~Two-weapon union evolutions~~ (dropped: the owner does not like evolutions that need other weapons; keep evolutions to one weapon plus its passive).
 - Unique evolutions per hero.
 - Synergy tags (fire, holy, spirit, steel) that passives can target.
 - A fifth weapon slot as a mid-run reward; weapon swap at the chapel.
