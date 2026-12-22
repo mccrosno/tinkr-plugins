@@ -12,6 +12,7 @@ import { Game, STEP, DIFFICULTY } from '../game.js'
 import { Renderer } from '../render.js'
 import { loadArt } from '../creatures.js'
 import { modsFromMeta, DEFAULT_META, WEAPONS } from '../data.js'
+import { RELIC_IDS } from '../relics.js'
 
 const q = new URLSearchParams(location.search)
 const startT = Number(q.get('t') || 200), secs = Number(q.get('secs') || 20)
@@ -28,7 +29,7 @@ const g = new Game(), R = new Renderer()
 await loadArt(); R.buildSprites()
 g.setView(W, H); R.resize(canvas, W, H, dpr)
 if (q.get('glow') === '0') R.opts.glow = false
-g.reset({ hero: 'ember', heat: 0, diff: DIFFICULTY.normal, mods: modsFromMeta({ ...DEFAULT_META }), weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam', 'trail', 'chime'] })
+g.reset({ hero: 'ember', heat: 0, diff: DIFFICULTY.normal, mods: modsFromMeta({ ...DEFAULT_META }), relics: RELIC_IDS, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam', 'trail', 'chime'] })
 g.wOrder.length = 0; g.wl = {}; g.wev = {}; g.wcd = {}
 for (const id of weapons) { g.addWeapon(id); g.wl[id] = 8 }
 for (const id of relics) if (g.applyChoice) g.applyChoice({ k: 'r', id })

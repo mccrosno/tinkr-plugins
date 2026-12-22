@@ -105,6 +105,7 @@ export class Game {
     this.curse = CURSES.find((c) => c.id === opts.curse) || CURSES[0]
     this.mods = { hp: 0, dmg: 0, speed: 0, magnet: 0, xp: 0, embers: 0, rerolls: 0, revive: 0, ...(opts.mods || {}) }
     this.pool = opts.weapons || DEFAULT_META.weapons
+    this.relicPool = new Set(opts.relics || DEFAULT_META.relics)
     this.state = 'play'
     this.t = 0; this.frame = 0; this.kills = 0; this.bossKills = 0; this.evolutions = 0; this.won = false; this.score = 0; this.embers = 0; this.peak = 0
     this.n = 0; this.pn = 0; this.bn = 0; this.gn = 0; this.chn = 0; this.idc = 0; this.gridN = 0
@@ -116,7 +117,7 @@ export class Game {
     this.spCd = 0; this.veilT = 0; this.dashT = 0; this.dashCd = 0; this.dashDx = 1; this.dashDy = 0
     this.wl = {}; this.wev = {}; this.wcd = {}; this.pl = {}; this.wOrder = []; this.pOrder = []
     this.rl = {}; this.rOrder = []; this.killTally = 0; this.hasteT = 0; this.still = 0; this.stillMul = 1; this.nineCd = 0; this.wardCd = 0; this.chain = 0; this.sparking = false; this.chestKind = 0
-    this.addWeapon(this.hero.weapon)
+    this.addWeapon(opts.startWeapon && this.pool.includes(opts.startWeapon) ? opts.startWeapon : this.hero.weapon)
     this.level = 1; this.xp = 0; this.need = this.needFor(1)
     this.choices = []; this.rerolls = 2 + this.mods.rerolls; this.revive = this.mods.revive
     this.chestRes = []
@@ -139,6 +140,9 @@ export class Game {
     this.spawnHeat = (1 + 0.15 * heatN) * this.diff.spawn * this.curse.spawn
     this.hpMul = this.hpHeat
     this.dmgScale = 1
+    // Keepsakes: relics from the chapel that you begin the run holding.
+    for (const id of (opts.keepsakes || [])) if (RELICS[id]) this.applyChoice({ k: 'r', id })
+    this.pmax = this.hpMax; this.php = this.hpMax
   }
 
   needFor(level) { return 6 + 4 * (level - 1) + Math.floor((level - 1) ** 1.5) + (level > 5 ? 3 * (level - 5) : 0) }
@@ -650,10 +654,10 @@ export class Game {
     for (let tries = 0; out.length < want && tries < 60; tries++) {
       let r = Math.random() * (w[0] + w[1] + w[2] + w[3]), rar = 0
       while (rar < 3 && (r -= w[rar]) >= 0) rar++
-      const pool = RELIC_IDS.filter((id) => RELICS[id].rarity === rar && !out.includes(id))
+      const pool = RELIC_IDS.filter((id) => RELICS[id].rarity === rar && !out.includes(id) && this.relicPool.has(id))
       if (pool.length) out.push(pool[(Math.random() * pool.length) | 0])
     }
-    for (const id of RELIC_IDS) { if (out.length >= want) break; if (!out.includes(id)) out.push(id) }
+    for (const id of RELIC_IDS) { if (out.length >= want) break; if (!out.includes(id) && this.relicPool.has(id)) out.push(id) }
     return out.map((id) => ({ k: 'r', id, lv: this.rl[id] || 0, isNew: !this.rl[id] }))
   }
 

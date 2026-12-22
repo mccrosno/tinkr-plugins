@@ -3,6 +3,7 @@
 //   node tools/render-check.mjs [seconds] [hero]
 import { Game, STEP, DIFFICULTY } from '../game.js'
 import { modsFromMeta, DEFAULT_META } from '../data.js'
+import { RELIC_IDS } from '../relics.js'
 
 // A canvas context that accepts anything: methods return more of the same, properties can be set freely.
 function fakeCtx() {
@@ -34,7 +35,7 @@ g.setView(360, 520)
 const R = new Renderer()
 R.resize(fakeCanvas(), 360, 520, 1)
 const mods = modsFromMeta({ ...DEFAULT_META })
-g.reset({ hero, heat: 0, diff: DIFFICULTY.normal, mods, weapons: [...DEFAULT_META.weapons] })
+g.reset({ hero, heat: 0, diff: DIFFICULTY.normal, mods, relics: RELIC_IDS, weapons: [...DEFAULT_META.weapons] })
 
 for (const id of (process.env.RELICS || '').split(',').filter(Boolean)) g.applyChoice({ k: 'r', id })
 let frames = 0, errors = 0

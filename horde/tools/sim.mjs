@@ -4,6 +4,7 @@
 // picks upgrades (smart: weapons and the passive that evolves them first; random: anything).
 import { Game, STEP, ARENA, DIFFICULTY } from '../game.js'
 import { WEAPONS, PASSIVES, WEAPON_IDS, modsFromMeta, DEFAULT_META } from '../data.js'
+import { RELIC_IDS } from '../relics.js'
 
 const runs = Number(process.argv[2] || 10)
 const claude = Number(process.argv[3] || 0)
@@ -36,7 +37,7 @@ function scoreChoice(c) {
 }
 
 for (let r = 0; r < runs; r++) {
-  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', ...(process.env.NONEW ? [] : ['water', 'crows', 'beam', 'trail', 'chime'])] })
+  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, relics: process.env.COMMONS ? undefined : RELIC_IDS, keepsakes: (process.env.KEEP || '').split(',').filter(Boolean), startWeapon: process.env.START || '', weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', ...(process.env.NONEW ? [] : ['water', 'crows', 'beam', 'trail', 'chime'])] })
   g.claudeTarget = claude
   for (const id of (process.env.RELICS || '').split(',').filter(Boolean)) { g.applyChoice({ k: 'r', id }) } // RELICS=salt,wax,... starts the run holding them
   if (evolvedStart) { // late-game stress test: start as a finished build (4 weapons at 8, evolved, with their passives)

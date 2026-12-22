@@ -1,7 +1,7 @@
 {
   "name": "horde",
   "displayName": "Horde",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A roguelike survivor game to play while Claude works: pick a hero, build a run out of weapons and relics that react to each other, beat two bosses, and spend embers on the forge between runs. The horde grows while Claude works, and the game pauses and chimes when Claude is done.",
   "main": "index.js",
   "minTinkr": "3.0.0",

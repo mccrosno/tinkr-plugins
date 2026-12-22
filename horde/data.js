@@ -128,12 +128,14 @@ export const PASSIVE_IDS = ['might', 'haste', 'reach', 'swift', 'magnet', 'vital
 
 // ---- The chapel: permanent upgrades bought with embers ---------------------------------------------------------------
 // One currency, kept small on purpose: mostly it opens up new things to try, and the stat ranks are modest.
+// The chapel sells things that change how a run plays, not stat ranks: relics join the pool you draw from, weapons and heroes
+// are new ways to start, and a few boons are start options. FORGE below is the boons.
+export const START_RELICS = ['tinder', 'frost', 'storm', 'wax', 'teeth', 'ghost', 'moth'] // the common ones are free
+export const RELIC_COST = [0, 120, 300, 260] // by rarity: common, uncommon, rare, cursed
+export const MAX_KEEPSAKES = 2
 export const FORGE = [
-  { id: 'vigor', name: 'Vigor', icon: PASSIVES.vitality.icon, max: 5, base: 40, text: (r) => `+${r * 10} starting health`, per: 'health' },
-  { id: 'might', name: 'Edge', icon: PASSIVES.might.icon, max: 5, base: 50, text: (r) => `+${r * 4}% damage`, per: 'damage' },
-  { id: 'swift', name: 'Fleet', icon: PASSIVES.swift.icon, max: 5, base: 40, text: (r) => `+${r * 3}% speed`, per: 'speed' },
-  { id: 'magnet', name: 'Reach for it', icon: PASSIVES.magnet.icon, max: 5, base: 30, text: (r) => `+${r * 10}% pickup range`, per: 'pickup' },
-  { id: 'learn', name: 'Study', icon: PASSIVES.growth.icon, max: 5, base: 50, text: (r) => `+${r * 5}% experience`, per: 'experience' },
+  { id: 'keepsake', name: 'Keepsake', icon: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z', max: MAX_KEEPSAKES, base: 300, text: (r) => (r === 1 ? 'Begin every run holding one relic you have unlocked' : 'Begin every run holding two relics you have unlocked'), per: 'keepsake' },
+  { id: 'armory', name: 'Armory', icon: 'M5 19L19 5M14 5h5v5M5 14v5h5', max: 1, base: 400, text: () => 'Choose your starting weapon from any you have unlocked', per: 'armory' },
   { id: 'greed', name: 'Greed', icon: 'M12 3l3 6 6 1-4.5 4.3 1.2 6.7-5.7-3.2L6.3 21l1.2-6.7L3 10l6-1z', max: 5, base: 60, text: (r) => `+${r * 8}% embers`, per: 'embers' },
   { id: 'reroll', name: 'Second look', icon: 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5', max: 3, base: 90, text: (r) => `+${r} reroll${r > 1 ? 's' : ''} per run`, per: 'rerolls' },
   { id: 'revive', name: 'Second wind', icon: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10zM9 11h6M12 8v6', max: 1, base: 700, text: () => 'Come back once, at half health', per: 'once' },
@@ -143,6 +145,9 @@ export const forgeCost = (u, rank) => u.base * (rank + 1)
 export const DEFAULT_META = {
   embers: 0,
   ranks: {},
+  relics: START_RELICS, // relic ids that can show up in a reliquary
+  keepsakes: [], // relic ids you begin each run holding
+  v: 2,
   heroes: ['ember'],
   weapons: ['bolt', 'blades', 'pulse'],
   heatMax: 0,
@@ -153,10 +158,24 @@ export const DEFAULT_META = {
 /** Turns forge ranks into the numbers a run starts with. */
 export function modsFromMeta(meta) {
   const r = meta.ranks || {}
-  return {
-    hp: 10 * (r.vigor || 0), dmg: 0.04 * (r.might || 0), speed: 0.03 * (r.swift || 0), magnet: 0.1 * (r.magnet || 0),
-    xp: 0.05 * (r.learn || 0), embers: 0.08 * (r.greed || 0), rerolls: r.reroll || 0, revive: r.revive || 0,
+  return { embers: 0.08 * (r.greed || 0), rerolls: r.reroll || 0, revive: r.revive || 0 }
+}
+
+/**
+ * Saves from before 0.7 bought stat ranks (health, damage, speed, pickup range, experience). Those are gone: give the embers back
+ * and add the free relics, so nobody loses anything. Returns a patch to store, or null when the save is already current.
+ */
+export function migrateMeta(meta) {
+  if (meta.v >= 2) return null
+  const gone = { vigor: 40, might: 50, swift: 40, magnet: 30, learn: 50 }
+  const ranks = { ...(meta.ranks || {}) }
+  let refund = 0
+  for (const id in gone) {
+    const n = ranks[id] || 0
+    for (let i = 0; i < n; i++) refund += gone[id] * (i + 1)
+    delete ranks[id]
   }
+  return { v: 2, embers: (meta.embers || 0) + refund, ranks, relics: meta.relics || START_RELICS, keepsakes: meta.keepsakes || [] }
 }
 
 // Curses: an optional twist chosen on the title screen after your first dawn. Each makes the night harder and pays more.

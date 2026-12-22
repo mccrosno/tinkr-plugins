@@ -5,10 +5,10 @@
 // content (heroes, weapons, upgrades) in data.js.
 import { Game, STEP, EV, fmtTime, DIFFICULTY } from './game.js'
 import { Renderer } from './render.js'
-import { RELICS, RARITY } from './relics.js'
+import { RELICS, RARITY, RELIC_IDS } from './relics.js'
 import { loadArt } from './creatures.js'
 import {
-  HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, HEAT_NAMES, CURSES, MAX_W,
+  HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, migrateMeta, RELIC_COST, START_RELICS, HEAT_NAMES, CURSES, MAX_W,
 } from './data.js'
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
@@ -177,7 +177,8 @@ export function activate(api) {
       readCfg()
       sub(api.settings.onDidChange(readCfg))
       const meta = api.settings.store('meta', DEFAULT_META)
-      const prefs = api.settings.store('prefs', { hero: 'ember', heat: 0, curse: 'none' })
+      const prefs = api.settings.store('prefs', { hero: 'ember', heat: 0, curse: 'none', start: '' })
+      { const patch = migrateMeta(meta.get()); if (patch) meta.set(patch) } // older saves: refund the stat ranks, add the free relics
 
       // ---- DOM ------------------------------------------------------------------------------------------------
       const root = h('div', 'hd')
@@ -369,8 +370,17 @@ export function activate(api) {
       const selHeat = () => clamp(prefs.get().heat | 0, 0, m().heatMax)
       const selCurse = () => (m().wins > 0 && CURSES.some((c) => c.id === prefs.get().curse) ? prefs.get().curse : 'none')
 
+      const rank = (id) => (m().ranks || {})[id] || 0
+      const ownedRelics = () => m().relics || START_RELICS
+      const keepsakes = () => (m().keepsakes || []).filter((id) => RELICS[id] && ownedRelics().includes(id)).slice(0, rank('keepsake'))
+      const startWeapon = () => (rank('armory') && m().weapons.includes(prefs.get().start) ? prefs.get().start : '')
+      const runOpts = () => ({
+        hero: selHero(), heat: selHeat(), curse: selCurse(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()),
+        weapons: m().weapons, relics: ownedRelics(), keepsakes: keepsakes(), startWeapon: startWeapon(),
+      })
+
       function startRun() {
-        g.reset({ hero: selHero(), heat: selHeat(), curse: selCurse(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset(runOpts())
         g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; lastResult = null; acc = 0; away = ''
         if (doneNote) dismissNote()
@@ -379,7 +389,7 @@ export function activate(api) {
       }
       /** Back to the title with a clean, empty arena behind it. */
       function toTitle() {
-        g.reset({ hero: selHero(), heat: selHeat(), curse: selCurse(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset(runOpts())
         g.state = 'title'; g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; away = ''
       }
@@ -477,11 +487,19 @@ export function activate(api) {
         box.append(h('p', 'hd-small hd-hint', 'The longer Claude works, the more the dead rise, and the more experience you earn. When Claude finishes, the game pauses and chimes. Win a run to unlock the next Heat.'))
       }
 
+      let forgeTab = 'relics' // relics | weapons | heroes | boons
+      let forgeScroll = 0
       function buildForge(box) {
         const mm = m()
         box.append(h('h2', 'hd-h2', 'The Chapel'))
         box.append(embersChip())
-        box.append(h('p', 'hd-small', 'Embers are what the night leaves behind. Spend them on small permanent blessings, and on new heroes and weapons to try.'))
+        box.append(h('p', 'hd-small', 'Embers are what the night leaves behind. Spend them on new things to find in a run: relics, weapons, heroes and a few ways to begin.'))
+        const tabs = api.components.create('tk-segmented', {
+          options: [{ value: 'relics', label: 'Relics' }, { value: 'weapons', label: 'Weapons' }, { value: 'heroes', label: 'Heroes' }, { value: 'boons', label: 'Boons' }],
+          value: forgeTab, size: 's', onChange: (v) => { forgeTab = v; forgeScroll = 0; shown = ''; sync() },
+        })
+        screenParts.push(tabs)
+        box.append(tabs.el)
         const list = h('div', 'hd-list')
         const item = (icon, name, text, price, canBuy, onBuy, pips) => {
           const b = h('button', 'hd-item'); b.type = 'button'
@@ -497,37 +515,58 @@ export function activate(api) {
           if (canBuy) b.addEventListener('click', onBuy)
           return b
         }
-        list.append(h('h3', null, 'Upgrades'))
-        for (const u of FORGE) {
-          const rank = mm.ranks[u.id] || 0
-          const full = rank >= u.max
-          const cost = forgeCost(u, rank)
-          list.append(item(u.icon, u.name, u.text(rank + (full ? 0 : 1)) + (rank ? `  (now ${u.text(rank)})` : ''), full ? 'Maxed' : cost, !full && mm.embers >= cost, () => {
-            meta.set({ embers: mm.embers - cost, ranks: { ...mm.ranks, [u.id]: rank + 1 } })
-            shown = ''; sync()
-          }, { n: rank, max: u.max }))
-        }
-        list.append(h('h3', null, 'Heroes'))
-        for (const id of HERO_IDS) {
-          const hero = HEROES[id], owned = mm.heroes.includes(id)
-          if (id === 'ember') continue
-          list.append(item(ICONS.star, hero.name, hero.text, owned ? 'Unlocked' : hero.cost, !owned && mm.embers >= hero.cost, () => {
-            meta.set({ embers: mm.embers - hero.cost, heroes: [...mm.heroes, id] })
-            prefs.set({ hero: id })
-            shown = ''; sync()
-          }))
-        }
-        list.append(h('h3', null, 'Weapons'))
-        for (const id of WEAPON_IDS) {
-          const w = WEAPONS[id]
-          if (!w.cost) continue
-          const owned = mm.weapons.includes(id)
-          list.append(item(w.icon, w.name, w.levels[0], owned ? 'Unlocked' : w.cost, !owned && mm.embers >= w.cost, () => {
-            meta.set({ embers: mm.embers - w.cost, weapons: [...mm.weapons, id] })
-            shown = ''; sync()
-          }))
+        const redraw = () => { forgeScroll = layer.scrollTop; shown = ''; sync() }
+
+        if (forgeTab === 'relics') {
+          const owned = ownedRelics(), keep = keepsakes(), slots = rank('keepsake')
+          list.append(h('p', 'hd-small', slots
+            ? `Keepsakes (${keep.length} of ${slots}): click an unlocked relic to begin every run holding it.`
+            : 'Only unlocked relics turn up in a reliquary. Buy the Keepsake boon to begin runs holding one.'))
+          const ids = RELIC_IDS.slice().sort((x, y) => RELICS[x].rarity - RELICS[y].rarity)
+          for (const id of ids) {
+            const r = RELICS[id], has = owned.includes(id), cost = RELIC_COST[r.rarity]
+            const isKeep = keep.includes(id)
+            const text = `${RARITY[r.rarity]}: ${r.text}`
+            if (!has) {
+              list.append(item(r.icon, r.name, text, cost, mm.embers >= cost, () => { meta.set({ embers: mm.embers - cost, relics: [...owned, id] }); redraw() }))
+            } else if (slots) {
+              const can = isKeep || keep.length < slots
+              list.append(item(r.icon, r.name, text, isKeep ? 'Keepsake' : 'Unlocked', can, () => {
+                const cur = m().keepsakes || []
+                meta.set({ keepsakes: isKeep ? cur.filter((k) => k !== id) : [...cur, id] }); redraw()
+              }))
+            } else list.append(item(r.icon, r.name, text, 'Unlocked', false, null))
+          }
+        } else if (forgeTab === 'weapons') {
+          const armory = rank('armory')
+          if (armory) list.append(h('p', 'hd-small', 'Armory: click an unlocked weapon to start runs with it instead of your hero\'s own.'))
+          for (const id of WEAPON_IDS) {
+            const w = WEAPONS[id], has = mm.weapons.includes(id)
+            if (!has) { list.append(item(w.icon, w.name, w.levels[0], w.cost, mm.embers >= w.cost, () => { meta.set({ embers: mm.embers - w.cost, weapons: [...mm.weapons, id] }); redraw() })); continue }
+            if (armory) {
+              const sel = prefs.get().start === id
+              list.append(item(w.icon, w.name, w.levels[0], sel ? 'Start with' : 'Unlocked', true, () => { prefs.set({ start: sel ? '' : id }); redraw() }))
+            } else list.append(item(w.icon, w.name, w.levels[0], 'Unlocked', false, null))
+          }
+        } else if (forgeTab === 'heroes') {
+          for (const id of HERO_IDS) {
+            const hero = HEROES[id], has = mm.heroes.includes(id)
+            if (id === 'ember') continue
+            list.append(item(ICONS.star, hero.name, hero.text, has ? 'Unlocked' : hero.cost, !has && mm.embers >= hero.cost, () => {
+              meta.set({ embers: mm.embers - hero.cost, heroes: [...mm.heroes, id] })
+              prefs.set({ hero: id }); redraw()
+            }))
+          }
+        } else {
+          for (const u of FORGE) {
+            const rk = rank(u.id), full = rk >= u.max, cost = forgeCost(u, rk)
+            list.append(item(u.icon, u.name, u.text(rk + (full ? 0 : 1)), full ? 'Owned' : cost, !full && mm.embers >= cost, () => {
+              meta.set({ embers: mm.embers - cost, ranks: { ...mm.ranks, [u.id]: rk + 1 } }); redraw()
+            }, u.max > 1 ? { n: rk, max: u.max } : null))
+          }
         }
         box.append(list)
+        requestAnimationFrame(() => { layer.scrollTop = forgeScroll })
         box.append(button('hd-quiet', 'Back', () => { screen = 'title'; sync() }))
       }
 

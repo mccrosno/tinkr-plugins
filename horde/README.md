@@ -23,7 +23,7 @@ Open it from the panel list, or with the command **Horde: open the game**.
 - **11 creatures** (ghost, bat, zombie, spider, rats, scarecrow, jack-o'-lantern, skeleton archer, hellhound, necromancer, haunted knight), elite versions, and **2 bosses** (The Gravedigger at about 3:10, The Reaper at about 6:00). Archers, hounds and necromancers telegraph their attacks; a knight's shield soaks damage until it breaks. After the Reaper falls you can end the run at dawn or keep going into **Endless**, with a stronger boss every couple of minutes.
 - **Curses** (after your first dawn): Glass, Swarm or Hunted make a run harder for more embers.
 - **Heat 0 to 3** (Dusk, Midnight, Witching hour, All Hallows): win a run to unlock the next. Harder, and it pays more embers.
-- **The Chapel**: embers buy stat ranks, a reroll, a second wind, and unlock heroes and weapons. Progress is saved in the plugin's settings.
+- **The Chapel**: embers unlock things to find, not stat ranks. Relics (the common ones are free; uncommon, rare and cursed ones are bought) join the pool a reliquary draws from, and weapons and heroes are new ways to start. A few boons change how you begin: Keepsake (start holding one or two unlocked relics), Armory (pick your starting weapon), extra rerolls, a second wind and more embers. Saves from before 0.7 get their old stat ranks refunded. Progress is saved in the plugin settings.
 
 ## The Claude tie-in
 
