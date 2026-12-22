@@ -3,11 +3,13 @@ import { CSS } from './styles.js'
 import { registerTools } from './agent-tools.js'
 
 let putAwayTestGame = () => {}
+// The game running in the open panel, so Claude's tools can drive what the player sees.
+const live = { game: null }
 
 /** @param {import('../tinkr-api').TinkrApi} api */
 export function activate(api) {
   api.styles.add(CSS)
-  putAwayTestGame = registerTools(api)
+  putAwayTestGame = registerTools(api, live)
 
   const readOpts = () => ({
     seed: api.settings.get('seed'), // only to name the first world, from before there was a list
@@ -35,10 +37,11 @@ export function activate(api) {
     icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12L4 7.5M12 12v9',
     mount(el, ctx) {
       const game = new Game(el, readOpts())
+      live.game = game
       game.setVisible(ctx.visible)
       const vis = ctx.onDidChangeVisibility((v) => game.setVisible(v))
       const set = api.settings.onDidChange((key) => { if (OPTION_KEYS.has(key)) game.setOptions(readOpts()) })
-      return () => { vis.dispose(); set.dispose(); game.dispose() }
+      return () => { vis.dispose(); set.dispose(); if (live.game === game) live.game = null; game.dispose() }
     },
   })
 

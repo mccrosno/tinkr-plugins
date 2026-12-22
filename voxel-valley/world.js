@@ -1432,6 +1432,38 @@ function rng(seed) {
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k, c[3] ?? 255]
 const NONE = [0, 0, 0, 0]
 
+/**
+ * The hand tools are drawn pixel by pixel in Pixel Studio (kit "VV tools") and every one fills the same
+ * diagonal, handle end at the bottom left, head or tip at the top right. In the grids: i is the outline,
+ * a-d the wooden handle (dark to light) and e-h the head (dark to light). `head` is the tier's colour.
+ */
+const TOOL_GRIDS = {
+  shovel: [
+    '................', '..........iiii..', '.........ihggfi.', '........ihggffi.', '.......ihggfffi.', '......iiggfffei.',
+    '........ifffei..', '.......iaifei...', '......ici.ii....', '.....ici..i.....', '....ici.........', '...ici..........',
+    '..ici...........', '.ici............', 'ici.............', '.i..............',
+  ],
+  pick: [
+    '................', '................', '....iiiiii......', '...ihhggggii....', '....iiiiggggi...', '........iiffi...',
+    '........iciffi..', '.......iciiffi..', '......ici..ifi..', '.....ici...ifi..', '....ici....iei..', '...ici.....iei..',
+    '..ici.......i...', '.ici............', 'ici.............', '.i..............',
+  ],
+  axe: [
+    '........i.......', '.......ihi......', '......ihggi.....', '.....ihggfi.....', '....ihggfffi....', '.....igfffei....',
+    '......iifeeei...', '.......iceei....', '......iciii.....', '.....ici........', '....ici.........', '...ici..........',
+    '..ici...........', '.ici............', 'ici.............', '.i..............',
+  ],
+  sword: [
+    '................', '................', '...........iii..', '..........ihgi..', '.........ihgfi..', '........ihgfi...',
+    '.......ihgfi....', '......ihgfi.....', '..i..ihgfi......', '.iciihgfi.......', '..icigfi........', '...icii.........',
+    '..icici.........', '.ici.ici........', 'ici...i.........', '.i..............',
+  ],
+}
+
+const HANDLE_TONES = { a: [74, 48, 28], b: [110, 74, 42], c: [150, 104, 60], d: [184, 134, 80] }
+const HEAD_TONES = { e: 0.62, f: 0.86, g: 1.12, h: 1.4 }
+
+
 // stem shapes for plants: true where a pixel is part of the stalk
 const grassBlade = (x, y, t) => t.blades.some(([bx, h, lean]) => y >= 16 - h && Math.round(bx + (16 - y) * lean) === x)
 
@@ -1912,8 +1944,10 @@ const PAINTERS = [
   // 115 stick
   (x, y, r) => {
     const s2 = x + y
-    if (s2 === 16 && y >= 2 && y <= 13) return mul(x > 8 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
-    if (s2 === 17 && y >= 3 && y <= 13) return [80, 54, 32, 255]
+    // two pixels thick, like the handles of the tools, with a dark edge
+    if ((s2 === 15 || s2 === 16) && y >= 2 && y <= 13) return mul(s2 === 15 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
+    if (s2 === 17 && y >= 3 && y <= 14) return [80, 54, 32, 255]
+    if (s2 === 14 && y >= 1 && y <= 12) return [80, 54, 32, 255]
     return NONE
   },
   // 116 wooden pick
@@ -2031,47 +2065,52 @@ const PAINTERS = [
   },
 ]
 
-/** An axe or shovel, handle from the bottom left, head at the top right. */
-function toolSprite(kind, head) {
-  const handle = (x, y) => (x + y === 13 || x + y === 14) && y >= 5 && y <= 14 && x >= 0
-  const atHead = kind === 'axe'
-    ? (x, y) => {
-        // a wedge sticking out from the top of the handle, widening to its cutting edge
-        const dp = (x - 9.5 + (y - 4.5)) / Math.SQRT2, dh = (x - 9.5 - (y - 4.5)) / Math.SQRT2
-        return (dp >= 0 && dp <= 4.6 && Math.abs(dh) <= 1.1 + dp * 0.5) || (dp < 0 && dp >= -1.6 && Math.abs(dh) <= 0.9)
-      }
-    : (x, y) => Math.abs(x - 11.5) + Math.abs(y - 3.5) <= 2.8
-  const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (handle(x, y) || atHead(x, y))
+/**
+ * The first-person hand, drawn in Pixel Studio (kit "VV hand"): the back of a fist and a sleeve with a leather
+ * cuff. They go on the faces of two small boxes in `renderHand`. Letters: a-d skin, e-h sleeve, i-k cuff.
+ */
+const HAND_GRIDS = {
+  fist: [
+    'ddccccccccccccbb', 'dcccccccccccccbb', 'cccccccccccccbbb', 'cccccccccccccbbb',
+    'cccccccccccbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb',
+    'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'cccccccccbbbbbbb', 'ccccccbbbbbbbbbb',
+    'bbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbba', 'bbbbbbbbbbbbbaaa', 'bbbbbbbbbaaaaaaa',
+  ],
+  sleeve: [
+    'ggfffeeffggfffee', 'hgfffeeffhgfffee', 'ggfffeeffggfffee', 'ggfffeeffggfffee',
+    'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe',
+    'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff',
+    'eeeeeeeeeeeeeeee', 'kkkkkkkkkkkkkkkk', 'jjjjjjjjjjjjjjjj', 'iiiiiiiiiiiiiiii',
+  ],
+}
+const HAND_COLORS = {
+  a: [138, 74, 52], b: [184, 105, 74], c: [220, 148, 104], d: [248, 196, 150],
+  e: [34, 47, 85], f: [52, 80, 140], g: [79, 122, 192], h: [134, 174, 228],
+  i: [107, 74, 42], j: [150, 104, 60], k: [196, 154, 100],
+}
+const handPainter = (rows) => (x, y) => [...HAND_COLORS[rows[y][x]], 255]
+/** The two hand tiles, added after every other tile so no existing tile number moves. */
+export const HAND_TILES = { fist: PAINTERS.length, sleeve: PAINTERS.length + 1 }
+PAINTERS.push(handPainter(HAND_GRIDS.fist), handPainter(HAND_GRIDS.sleeve))
+
+function gridPainter(rows, head) {
   return (x, y, r) => {
-    if (atHead(x, y)) return mul(head, (atHead(x - 1, y - 1) ? 0.85 : 1.2) + r() * 0.1)
-    if (handle(x, y)) return mul((x + y) === 13 ? [150, 104, 60] : [110, 74, 42], 0.9 + r() * 0.15)
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (filled(x + dx, y + dy)) return [24, 20, 26, 255]
-    return NONE
+    const c = rows[y][x]
+    if (c === '.') return NONE
+    if (c === 'i') return [24, 20, 26, 255]
+    if (HEAD_TONES[c]) return mul(head, HEAD_TONES[c] + r() * 0.06)
+    return mul(HANDLE_TONES[c], 0.95 + r() * 0.1)
   }
 }
 
-/** A short sword, tip at the top right: blade, a bright edge, a brass guard, a wrapped grip. */
+/** An axe or shovel, handle from the bottom left, head at the top right. */
+function toolSprite(kind, head) {
+  return gridPainter(TOOL_GRIDS[kind], head)
+}
+
+/** A short sword, tip at the top right, with a brass-coloured guard. */
 function blade(metal) {
-  const kind = (x, y) => {
-    if (x < 0 || y < 0 || x > 15 || y > 15) return null
-    const s = x + y, d = x - y
-    if (y >= 1 && y <= 9 && (s === 15 || s === 16) && x <= 14) return 'B'
-    if (y >= 1 && y <= 9 && s === 14 && x >= 5) return 'L'
-    if (d === -5 && x >= 3 && x <= 7) return 'G'
-    if (s === 15 && y >= 11 && y <= 13) return 'H'
-    if ((x === 1 && (y === 13 || y === 14)) || (x === 2 && y === 14)) return 'P'
-    return null
-  }
-  return (x, y, r) => {
-    const k = kind(x, y)
-    if (k === 'B') return mul(metal, 0.85 + r() * 0.1)
-    if (k === 'L') return mul(metal, 1.25)
-    if (k === 'G') return mul([206, 164, 72], 0.9 + r() * 0.15)
-    if (k === 'H') return mul(y % 2 ? [120, 70, 40] : [80, 46, 30], 1)
-    if (k === 'P') return mul(metal, 0.75)
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (kind(x + dx, y + dy)) return [24, 20, 26, 255]
-    return NONE
-  }
+  return gridPainter(TOOL_GRIDS.sword, metal)
 }
 
 /** A steak with a little bone sticking out: meat and a paler marbling. */
@@ -2117,32 +2156,7 @@ function robe(c) {
 }
 
 function pick(head) {
-  // Measured from where the head meets the handle (11, 5): `a` runs along the head (towards
-  // bottom-right), `b` along the handle (positive towards the top-right).
-  const at = (x, y) => {
-    const dx = x + 0.5 - 11, dy = y + 0.5 - 5
-    return [(dx + dy) / Math.SQRT2, (dx - dy) / Math.SQRT2]
-  }
-  const isHead = (x, y) => {
-    const [a, b] = at(x, y)
-    const mid = 0.6 - a * a * 0.07 // curves back towards the handle at both tips
-    return Math.abs(a) <= 6.3 && Math.abs(b - mid) <= 1.35 * (1 - Math.abs(a) / 10)
-  }
-  const isHandle = (x, y) => {
-    const [a, b] = at(x, y)
-    return b <= -0.4 && b >= -10.5 && Math.abs(a) <= 0.85
-  }
-  const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (isHead(x, y) || isHandle(x, y))
-  return (x, y, r) => {
-    if (isHead(x, y)) {
-      const [, b] = at(x, y)
-      return mul(head, 0.8 + (b > 0.6 ? 0.3 : 0) + r() * 0.12) // lighter along the top edge
-    }
-    if (isHandle(x, y)) return mul([138, 94, 56], 0.85 + r() * 0.2)
-    // a dark outline so it reads clearly when small
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (filled(x + dx, y + dy)) return [28, 22, 26, 255]
-    return NONE
-  }
+  return gridPainter(TOOL_GRIDS.pick, head)
 }
 
 function fur(base, tuft, stripes) {
