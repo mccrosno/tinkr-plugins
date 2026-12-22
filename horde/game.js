@@ -123,7 +123,7 @@ export class Game {
     this.dmgScale = 1
   }
 
-  needFor(level) { return 6 + 4 * (level - 1) + Math.floor((level - 1) ** 1.5) }
+  needFor(level) { return 6 + 4 * (level - 1) + Math.floor((level - 1) ** 1.5) + (level > 5 ? 3 * (level - 5) : 0) }
 
   addWeapon(id) { this.wl[id] = 1; this.wev[id] = false; this.wcd[id] = 0.3; this.wOrder.push(id) }
   addPassive(id) { this.pl[id] = 1; this.pOrder.push(id) }
@@ -295,8 +295,11 @@ export class Game {
     this.c += clamp(this.claudeTarget - this.c, -rate, rate)
     const c = this.c
     if (this.bannerT > 0) this.bannerT -= dt
-    this.hpMul = (1 + this.t / 120) * this.hpHeat
-    this.dmgScale = (1 + this.t / 320) * this.diff.dmg
+    // The wall: enemies outgrow a build that stands still. Late health curves upward, and every evolution the player
+    // owns makes the dead tougher and more numerous, so a strong build is a threat to them but never a stroll.
+    const dread = 1 + 0.18 * this.evolutions
+    this.hpMul = (1 + this.t / 120 + (this.t / 330) ** 2) * this.hpHeat * dread
+    this.dmgScale = (1 + this.t / 280 + (this.t / 420) ** 2) * this.diff.dmg * (1 + 0.05 * this.evolutions)
 
     if (!this.boss1On && !this.boss1Done && this.t >= BOSS1_AT) this.spawnBoss(7)
     if (!this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
@@ -311,7 +314,7 @@ export class Game {
     }
 
     // The steady trickle. Claude working for a long time pushes it from about 65% to 150% of normal.
-    let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c)
+    let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c) * (1 + 0.12 * this.evolutions)
     if (this.boss1On || this.boss2On) {
       this.bossTime += dt
       this.enrage = this.boss2On ? clamp((this.bossTime - 45) / 40, 0, 1) : 0
@@ -737,7 +740,7 @@ export class Game {
     const dmg = 10 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul
     let pierce = 1 + (lv >= 4 ? 1 : 0) + (lv >= 7 ? 1 : 0)
     let cd = 0.75 * (lv >= 6 ? 0.8 : 1)
-    if (evo) { shots += 3; pierce += 2; cd *= 0.7 }
+    if (evo) { shots += 2; pierce += 1; cd *= 0.85 }
     const radius = 4 * (1 + 0.5 * (this.area - 1))
     const spread = shots > 1 ? Math.min(1.3, 0.15 * (shots - 1)) : 0
     for (let s = 0; s < shots; s++) {
@@ -745,7 +748,7 @@ export class Game {
       this.addBolt(px, py, Math.cos(ang) * 440, Math.sin(ang) * 440, dmg, pierce, radius)
     }
     if (evo) {
-      const back = Math.floor(shots / 2)
+      const back = Math.floor(shots / 4)
       for (let s = 0; s < back; s++) { const ang = a + Math.PI - 0.3 + (0.6 * s) / Math.max(1, back - 1); this.addBolt(px, py, Math.cos(ang) * 440, Math.sin(ang) * 440, dmg, pierce, radius) }
     }
     this.wcd.bolt = cd * this.cdMul
@@ -756,10 +759,10 @@ export class Game {
   updateBlades(dt, lv, evo) {
     const nb = 2 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0) + (lv >= 8 ? 1 : 0) + (evo ? 0 : 0)
     const R = 54 * (lv >= 5 ? 1.2 : 1) * this.area
-    const dmg = 10 * (1 + (lv >= 3 ? 0.25 : 0) + (lv >= 7 ? 0.25 : 0)) * this.dmgMul * (evo ? 1.3 : 1)
+    const dmg = 10 * (1 + (lv >= 3 ? 0.25 : 0) + (lv >= 7 ? 0.25 : 0)) * this.dmgMul * (evo ? 1.1 : 1)
     this.oa += dt * (2.6 + 0.1 * lv)
     this.bladeN = nb; this.bladeR = R; this.bladeA = this.oa
-    if (evo) { this.blade2N = nb + 2; this.blade2R = R * 1.75; this.blade2A = -this.oa * 0.8 } else this.blade2N = 0
+    if (evo) { this.blade2N = nb; this.blade2R = R * 1.7; this.blade2A = -this.oa * 0.8 } else this.blade2N = 0
     this.otick -= dt
     if (this.otick <= 0) {
       this.otick = 0.15
@@ -771,7 +774,7 @@ export class Game {
 
   firePulse(lv, evo) {
     const cd = Math.max(0.9, 3.2 * (lv >= 4 ? 0.85 : 1) * (lv >= 7 ? 0.85 : 1)) * this.cdMul
-    const radius = 105 * (1 + (lv >= 2 ? 0.15 : 0) + (lv >= 5 ? 0.15 : 0)) * this.area * (evo ? 1.4 : 1)
+    const radius = 105 * (1 + (lv >= 2 ? 0.15 : 0) + (lv >= 5 ? 0.15 : 0)) * this.area * (evo ? 1.25 : 1)
     const dmg = 18 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 6 ? 0.3 : 0)) * this.dmgMul
     const rings = (lv >= 8 || evo) ? 2 : 1
     for (let q = 0; q < rings; q++) {
@@ -792,8 +795,8 @@ export class Game {
     let chains = 2 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0) + (lv >= 8 ? 1 : 0)
     const dmg = 13 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 5 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul
     const cd = 1.1 * (lv >= 5 ? 0.85 : 1)
-    if (evo) chains = Math.round(chains * 1.5)
-    const arcs = evo ? 3 : 1
+    if (evo) chains = Math.round(chains * 1.25)
+    const arcs = evo ? 2 : 1
     let used = 0
     for (let q = 0; q < arcs; q++) {
       const start = q === 0 ? first : this.nearestTo(px, py, 250, used)
@@ -816,9 +819,9 @@ export class Game {
 
   fireGlaive(lv, evo) {
     const count = 1 + (lv >= 2 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 8 ? 1 : 0) + (evo ? 1 : 0)
-    const size = 14 * (lv >= 4 ? 1.25 : 1) * this.area * (evo ? 1.7 : 1)
-    const dmg = 14 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 6 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.5 : 1)
-    const dist = evo ? 300 : 200
+    const size = 14 * (lv >= 4 ? 1.25 : 1) * this.area * (evo ? 1.35 : 1)
+    const dmg = 14 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 6 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.2 : 1)
+    const dist = evo ? 260 : 200
     const cd = 1.9 * (lv >= 7 ? 0.8 : 1) * this.cdMul
     const j = this.nearestTo(this.px, this.py, 360, 0)
     const base = j >= 0 ? Math.atan2(this.ey[j] - this.py, this.ex[j] - this.px) : Math.atan2(this.fy, this.fx)
@@ -833,9 +836,9 @@ export class Game {
   }
 
   fireMeteor(lv, evo) {
-    const count = 1 + (lv >= 2 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 8 ? 1 : 0) + (evo ? 2 : 0)
-    const radius = 52 * (lv >= 3 ? 1.2 : 1) * this.area * (evo ? 1.4 : 1)
-    const dmg = 34 * (1 + (lv >= 4 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.5 : 1)
+    const count = 1 + (lv >= 2 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 8 ? 1 : 0) + (evo ? 1 : 0)
+    const radius = 52 * (lv >= 3 ? 1.2 : 1) * this.area * (evo ? 1.25 : 1)
+    const dmg = 34 * (1 + (lv >= 4 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.2 : 1)
     const delay = 0.75 * (lv >= 6 ? 0.8 : 1)
     for (let k = 0; k < count && this.metN < MAXMET; k++) {
       let x = this.px + (Math.random() - 0.5) * 220, y = this.py + (Math.random() - 0.5) * 220
