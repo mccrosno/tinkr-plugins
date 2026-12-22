@@ -78,6 +78,7 @@ for (let r = 0; r < runs; r++) {
       if (g.py < m) ay += (m - g.py) / m; if (g.py > ARENA - m) ay -= (g.py - (ARENA - m)) / m
       ax += (ARENA / 2 - g.px) / ARENA * 0.4; ay += (ARENA / 2 - g.py) / ARENA * 0.4
       if (crowd >= 4 && g.dashCd <= 0) g.dash()
+      if (crowd >= 6 && g.spCd <= 0) g.special() // the hero's special, used when crowded
     }
     g.kx = ax; g.ky = ay
     const t0 = performance.now()
