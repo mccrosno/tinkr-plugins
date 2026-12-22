@@ -154,4 +154,11 @@ export function modsFromMeta(meta) {
   }
 }
 
+// Curses: an optional twist chosen on the title screen after your first dawn. Each makes the night harder and pays more.
+export const CURSES = [
+  { id: 'none', name: 'None', text: 'The night as it is.', hp: 1, spawn: 1, speed: 1, reward: 1 },
+  { id: 'glass', name: 'Glass', text: 'Half the health. Everything else is the same. +50% embers.', hp: 0.5, spawn: 1, speed: 1, reward: 1.5 },
+  { id: 'swarm', name: 'Swarm', text: '60% more creatures, but they give more. +40% embers.', hp: 1, spawn: 1.6, speed: 1, reward: 1.4 },
+  { id: 'hunted', name: 'Hunted', text: 'Everything moves 25% faster. +35% embers.', hp: 1, spawn: 1, speed: 1.25, reward: 1.35 },
+]
 export const HEAT_NAMES = ['Dusk', 'Midnight', 'Witching hour', 'All Hallows']

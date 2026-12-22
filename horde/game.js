@@ -5,7 +5,7 @@
 // valid; effects (particles, numbers, lightning) live in fixed pools.
 import {
   SLOTS_W, SLOTS_P, MAX_W, MAX_P, HEROES, WEAPONS, WEAPON_IDS, PASSIVES, PASSIVE_IDS,
-  ER, EHP, ESP, EDMG, EXP, EKB, ENAME, PC, DEFAULT_META, isBoss,
+  ER, EHP, ESP, EDMG, EXP, EKB, ENAME, PC, DEFAULT_META, isBoss, CURSES,
 } from './data.js'
 
 const TAU = Math.PI * 2
@@ -99,6 +99,7 @@ export class Game {
     this.hero = HEROES[opts.hero] || HEROES.ember
     this.heat = opts.heat | 0
     this.diff = opts.diff || DIFFICULTY.normal
+    this.curse = CURSES.find((c) => c.id === opts.curse) || CURSES[0]
     this.mods = { hp: 0, dmg: 0, speed: 0, magnet: 0, xp: 0, embers: 0, rerolls: 0, revive: 0, ...(opts.mods || {}) }
     this.pool = opts.weapons || DEFAULT_META.weapons
     this.state = 'play'
@@ -131,7 +132,7 @@ export class Game {
     this.evN = 0
     const heatN = this.heat
     this.hpHeat = (1 + 0.25 * heatN) * this.diff.hp
-    this.spawnHeat = (1 + 0.15 * heatN) * this.diff.spawn
+    this.spawnHeat = (1 + 0.15 * heatN) * this.diff.spawn * this.curse.spawn
     this.hpMul = this.hpHeat
     this.dmgScale = 1
   }
@@ -148,7 +149,7 @@ export class Game {
     this.area = 1 + 0.1 * (p.reach || 0)
     this.pspeed = 128 * (1 + 0.07 * (p.swift || 0)) * (1 + m.speed) * (h.speed || 1)
     this.magnetR = 60 * (1 + 0.25 * (p.magnet || 0)) * (1 + m.magnet)
-    this.hpMax = h.hp + m.hp + 20 * (p.vitality || 0)
+    this.hpMax = Math.round((h.hp + m.hp + 20 * (p.vitality || 0)) * this.curse.hp)
     this.regen = 0.5 + 0.4 * (p.vitality || 0)
     this.crit = 0.05 + 0.06 * (p.fortune || 0) + (h.crit || 0)
     this.armor = 1 - 0.07 * (p.armor || 0)
@@ -432,7 +433,7 @@ export class Game {
     this.php = Math.max(0, this.php)
     this.score = this.kills * 10 + Math.floor(this.t) * 3 + this.level * 40 + this.bossKills * 300 + this.evolutions * 200 + (won ? 2000 : 0)
     let e = this.kills * 0.08 + (this.t / 60) * 8 + this.level * 2 + this.bossKills * 40 + this.evolutions * 25 + (won ? 120 : 0)
-    e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat) * this.diff.reward
+    e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat) * this.diff.reward * this.curse.reward
     if (this.endlessOn) e = Math.max(0, e - this.paid)
     this.embers = Math.round(e)
     this.emit(won ? EV.WIN : EV.LOSE)
@@ -600,7 +601,7 @@ export class Game {
   updateEnemies(dt) {
     const { ex, ey, ekx, eky, ehp, et, ef, ea, eb, ec, ed, eg, edx, edy, esz, eel, esi, eslow } = this
     const px = this.px, py = this.py
-    const spMul = Math.min(1.35, 1 + this.t / 600) * (this.evKind === 1 ? 1.12 : 1)
+    const spMul = Math.min(1.35, 1 + this.t / 600) * (this.evKind === 1 ? 1.12 : 1) * this.curse.speed
     const kdec = Math.exp(-9 * dt)
     for (let i = 0; i < this.n; i++) {
       if (ehp[i] <= 0) continue

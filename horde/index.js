@@ -7,7 +7,7 @@ import { Game, STEP, EV, fmtTime, DIFFICULTY } from './game.js'
 import { Renderer } from './render.js'
 import { loadArt } from './creatures.js'
 import {
-  HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, HEAT_NAMES, MAX_W,
+  HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, HEAT_NAMES, CURSES, MAX_W,
 } from './data.js'
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
@@ -156,7 +156,7 @@ export function activate(api) {
       readCfg()
       sub(api.settings.onDidChange(readCfg))
       const meta = api.settings.store('meta', DEFAULT_META)
-      const prefs = api.settings.store('prefs', { hero: 'ember', heat: 0 })
+      const prefs = api.settings.store('prefs', { hero: 'ember', heat: 0, curse: 'none' })
 
       // ---- DOM ------------------------------------------------------------------------------------------------
       const root = h('div', 'hd')
@@ -330,9 +330,10 @@ export function activate(api) {
       const m = () => meta.get()
       const selHero = () => (m().heroes.includes(prefs.get().hero) ? prefs.get().hero : 'ember')
       const selHeat = () => clamp(prefs.get().heat | 0, 0, m().heatMax)
+      const selCurse = () => (m().wins > 0 && CURSES.some((c) => c.id === prefs.get().curse) ? prefs.get().curse : 'none')
 
       function startRun() {
-        g.reset({ hero: selHero(), heat: selHeat(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset({ hero: selHero(), heat: selHeat(), curse: selCurse(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
         g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; lastResult = null; acc = 0; away = ''
         if (doneNote) dismissNote()
@@ -341,7 +342,7 @@ export function activate(api) {
       }
       /** Back to the title with a clean, empty arena behind it. */
       function toTitle() {
-        g.reset({ hero: selHero(), heat: selHeat(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset({ hero: selHero(), heat: selHeat(), curse: selCurse(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
         g.state = 'title'; g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; away = ''
       }
@@ -418,6 +419,17 @@ export function activate(api) {
           })
           screenParts.push(seg)
           box.append(seg.el)
+        }
+        if (mm.wins > 0) {
+          const cs = api.components.create('tk-segmented', {
+            options: CURSES.map((c) => ({ value: c.id, label: c.name })),
+            value: selCurse(), label: 'Curse', size: 's',
+            onChange: (v) => { prefs.set({ curse: v }); shown = ''; sync() },
+          })
+          screenParts.push(cs)
+          box.append(cs.el)
+          const cur = CURSES.find((c) => c.id === selCurse())
+          if (cur && cur.id !== 'none') box.append(h('p', 'hd-small', cur.text))
         }
         const row = h('div', 'hd-row')
         row.append(button('hd-main', 'Start', startRun), button('hd-quiet', 'Chapel', () => { screen = 'forge'; sync() }))
@@ -617,7 +629,7 @@ export function activate(api) {
       /** Decide which screen should be showing, and rebuild it only when that changes. */
       function sync() {
         let key = ''
-        if (g.state === 'title') key = `title-${screen}-${selHero()}-${selHeat()}-${m().embers}-${m().heatMax}`
+        if (g.state === 'title') key = `title-${screen}-${selHero()}-${selHeat()}-${selCurse()}-${m().embers}-${m().heatMax}`
         else if (g.state === 'levelup') key = `up${g.level}-${g.rerolls}-${g.choices.map((c) => c.id).join()}`
         else if (g.state === 'chest') key = `chest${g.t.toFixed(2)}`
         else if (g.state === 'over') key = `over${g.won ? 1 : 0}${retired ? 1 : 0}${Math.round(g.t * 10)}-${screen}`
