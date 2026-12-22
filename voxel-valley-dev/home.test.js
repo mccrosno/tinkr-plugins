@@ -90,7 +90,8 @@ describe('chairs, signs and sitting', () => {
   })
   test('the shapes you can sit on and the shapes that open are the ones the game lists', () => {
     expect(SH.SEATS).toEqual(['stool', 'bench', 'chair'])
-    expect(SH.OPENS).toEqual(['door', 'gate', 'trapdoor'])
+    expect(SH.OPENS).toEqual(['door', 'gate', 'trapdoor', 'shutter'])
+    expect(SH.LADDERS).toEqual(['ladder', 'scaffold'])
     for (const k of [...SH.SEATS, ...SH.OPENS, 'sign']) expect(SH.SHAPES).toContain(k)
   })
   test('a sign is a board on a post, and remembers its words in the block', async () => {
@@ -111,6 +112,20 @@ describe('chairs, signs and sitting', () => {
     const st = new BS.BlockStates()
     st.set(0, 0, 0, { t: 'x'.repeat(500) })
     expect(st.get(0, 0, 0).t.length).toBe(BS.TEXT_MAX)
+  })
+})
+
+describe('shutters, rope and scaffolding', () => {
+  test('a shutter shuts across its cell and folds back against the wall when open', () => {
+    const shut = SH.boxesFor('shutter', 0, 0)[0], open = SH.boxesFor('shutter', 0, 1)[0]
+    expect(shut[3] - shut[0]).toBe(1)
+    expect(open[3] - open[0]).toBeLessThan(0.2)
+  })
+  test('rope is a ladder you can climb, scaffolding a frame you can climb through', () => {
+    expect(W.shapeOf(W.ROPE)).toBe('ladder')
+    expect(solid(W.ROPE)).toBe(false)
+    expect(SH.boxesFor('scaffold', 0, 0, null, true)).toEqual([])
+    expect(SH.boxesFor('scaffold', 0, 0).length).toBeGreaterThan(4)
   })
 })
 
@@ -141,7 +156,7 @@ describe('every new block is in order', () => {
   test('the tiles the new blocks use stop where the painters stop', () => {
     const tiles = new Set()
     for (let id = first; id < BLOCKS.length; id++) for (const t of BLOCKS[id].tiles) tiles.add(t)
-    for (const t of tiles) expect(t).toBeLessThanOrEqual(155) // tiles 143 to 155 were painted after the hand tiles (141 and 142)
+    for (const t of tiles) expect(t).toBeLessThan(W.PAINTER_COUNT) // every tile has a picture painted for it
   })
 })
 

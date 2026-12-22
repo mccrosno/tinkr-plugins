@@ -20,14 +20,18 @@
 //   lantern a small cage of light
 //   stool, bench, chair, table  furniture; a bench runs across the cell (across the way you faced), a chair has
 //           its back on the side you came from. Stools, benches and chairs can be sat on
+//   shutter a window shutter: a thin leaf on the facing side, bit 0 = open (folded back to the side)
+//   scaffold  a climbable open frame (no collision)
 //   sign    a board on a short post; it remembers its words in the block's text (see blockstate.js)
 //
 // This file imports nothing, so anything can use it.
 
-export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign']
+export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold']
 
 /** The shapes that open and shut when used (bit 0 of their small number is "open"). */
-export const OPENS = ['door', 'gate', 'trapdoor']
+export const OPENS = ['door', 'gate', 'trapdoor', 'shutter']
+/** The shapes you can climb (hold forward or jump inside them). */
+export const LADDERS = ['ladder', 'scaffold']
 /** The shapes you can sit on (right-click). */
 export const SEATS = ['stool', 'bench', 'chair']
 
@@ -136,6 +140,13 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
         ...CHAIR_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.3125, z + 0.125])]
     case 'sign':
       return [[0.4375, 0, 0.4375, 0.5625, 0.4375, 0.5625], turn([0.0625, 0.4375, 0.4375, 0.9375, 0.875, 0.5625])]
+    case 'shutter':
+      // a window shutter: a thin leaf on the facing side, swung back against the wall when open
+      return [turn(v & 1 ? [0, 0, 0, 0.125, 1, 0.5] : [0, 0, 0, 1, 1, 0.125])]
+    case 'scaffold':
+      // four corner posts and a rim top and bottom; nothing to collide with, you climb through it
+      return collision ? [] : [[0, 0, 0, 0.125, 1, 0.125], [0.875, 0, 0, 1, 1, 0.125], [0, 0, 0.875, 0.125, 1, 1], [0.875, 0, 0.875, 1, 1, 1],
+        [0, 0.875, 0, 1, 1, 0.125], [0, 0.875, 0.875, 1, 1, 1], [0, 0.875, 0.125, 0.125, 1, 0.875], [0.875, 0.875, 0.125, 1, 1, 0.875]]
     case 'table':
       return [[0, 0.8125, 0, 1, 1, 1], ...TABLE_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.8125, z + 0.125])]
     default:

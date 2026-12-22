@@ -2138,6 +2138,16 @@ PAINTERS.push(
     if (x === 5 || x === 10) return mul([66, 56, 50], 1)
     return mul([255, 214, 110], 0.92 + (x + y) % 3 * 0.06 + r() * 0.06)
   },
+  // 150 sign: a plank board with three lines of writing, on a short post (the board is rows 2 to 9, the post below)
+  (x, y, r) => {
+    if (y >= 2 && y <= 9) {
+      if (x === 0 || x === 15) return NONE
+      if (x === 1 || x === 14 || y === 2 || y === 9) return mul([120, 86, 52], 0.9 + r() * 0.1)
+      if ((y === 4 || y === 6 || y === 8) && x >= 3 && x <= (y === 6 ? 12 : y === 4 ? 10 : 8)) return mul([150, 108, 62], 1)
+      return mul([226, 186, 124], 0.92 + r() * 0.1)
+    }
+    return mul([152, 106, 62], 0.9 + r() * 0.12)
+  },
   // 151 polished stone: smooth grey blocks, each edge a shade lighter or darker
   (x, y, r) => {
     if (x === 0 || y === 0) return mul([170, 174, 186], 1)
@@ -2152,17 +2162,22 @@ PAINTERS.push(
   (x, y, r) => mul(y % 5 === 0 ? [60, 68, 82] : [82, 92, 108], 0.94 + r() * 0.1),
   // 155 limestone: pale cream with soft grain
   (x, y, r) => mul([218, 206, 172], 0.93 + r() * 0.1 - (y % 8 === 7 ? 0.06 : 0)),
-  // 150 sign: a plank board with three lines of writing, on a short post (the board is rows 2 to 9, the post below)
+  // 156 shutter: upright slats in a frame with a gap of light between each (the clear pixels are cut out)
   (x, y, r) => {
-    if (y >= 2 && y <= 9) {
-      if (x === 0 || x === 15) return NONE
-      if (x === 1 || x === 14 || y === 2 || y === 9) return mul([120, 86, 52], 0.9 + r() * 0.1)
-      if ((y === 4 || y === 6 || y === 8) && x >= 3 && x <= (y === 6 ? 12 : y === 4 ? 10 : 8)) return mul([150, 108, 62], 1)
-      return mul([226, 186, 124], 0.92 + r() * 0.1)
-    }
-    return mul([152, 106, 62], 0.9 + r() * 0.12)
+    if (x <= 1 || x >= 14 || y <= 1 || y >= 14) return mul([140, 98, 58], 0.9 + r() * 0.1)
+    if (y % 3 === 0) return NONE
+    return mul([196, 148, 92], (y % 3 === 1 ? 1.08 : 0.9) + r() * 0.08)
+  },
+  // 157 rope: a twisted strand down the middle of the tile
+  (x, y, r) => {
+    const mid = 7.5 + Math.sin(y * 0.9) * 0.6
+    if (Math.abs(x - mid) < 1.6) return mul((y + x) % 4 < 2 ? [186, 156, 104] : [140, 112, 70], 0.92 + r() * 0.1)
+    return NONE
   },
 )
+
+/** How many tile pictures there are, for checking that no block points past the last one. */
+export const PAINTER_COUNT = PAINTERS.length
 
 function gridPainter(rows, head) {
   return (x, y, r) => {

@@ -19,7 +19,8 @@ export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER
   TRAPDOOR_PALE = 103, LATTICE = 104, SLAB_BRICK = 105, STAIRS_BRICK = 106, SLAB_TILES = 107, STAIRS_TILES = 108,
   SLAB_BASALT = 109, STAIRS_BASALT = 110, SLAB_MOSSY = 111, STAIRS_MOSSY = 112, WALL_STONE = 113, WALL_BRICK = 114,
   WALL_TILES = 115, WALL_BASALT = 116, WALL_MOSSY = 117, TORCH = 118, LANTERN = 119, STOOL = 120, BENCH = 121, TABLE = 122, CHAIR = 123, SIGN = 124,
-  POLISHED = 125, MARBLE = 126, GRANITE = 127, SLATE = 128, LIMESTONE = 129
+  POLISHED = 125, MARBLE = 126, GRANITE = 127, SLATE = 128, LIMESTONE = 129,
+  SHUTTER = 130, ROPE = 131, SCAFFOLD = 132
 /** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
 export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
 export const BED = COT
@@ -164,4 +165,7 @@ export const BLOCKS = [
   { name: 'Granite', tiles: [153, 153, 153], sound: 'hard' },
   { name: 'Slate', tiles: [154, 154, 154], sound: 'hard' },
   { name: 'Limestone', tiles: [155, 155, 155], sound: 'hard' },
+  { name: 'Plank shutter', tiles: [156, 156, 156], shape: 'shutter', clear: true, stopsLight: true, icon: 'flat', sound: 'wood' },
+  { name: 'Rope', tiles: [157, 157, 157], shape: 'ladder', clear: true, passable: true, icon: 'flat', sound: 'leaf' },
+  { name: 'Scaffolding', tiles: [9, 9, 9], shape: 'scaffold', clear: true, passable: true, icon: 'boxes', sound: 'wood' },
 ]

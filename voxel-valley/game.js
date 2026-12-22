@@ -28,7 +28,7 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS } from './shapes.js'
+import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS } from './shapes.js'
 import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
@@ -2266,7 +2266,7 @@ export class Game {
   /** Whether your body is inside a ladder. */
   onLadder() {
     const p = this.player.pos
-    for (const dy of [0.2, 1.0]) if (shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))) === 'ladder') return true
+    for (const dy of [0.2, 1.0]) if (LADDERS.includes(shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))))) return true
     return false
   }
 
