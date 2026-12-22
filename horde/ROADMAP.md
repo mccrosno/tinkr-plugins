@@ -21,6 +21,8 @@ After playing 0.5.0 the owner found the game too easy, the chapel not worth it, 
 
 **Build order:** 1 status system. 2 relics (replace evolutions, chests give 3). 3 Claude strength and grace period. 4 chapel rework. 5 elites and shrines. 6 new map and heroes.
 
+**Status (0.7.0):** steps 1 to 4 are built. Statuses and elements, 25 relics, the Claude strength and grace setting, and the chapel (relics bought, Keepsake and Armory boons, stat ranks refunded) are in. Not yet played in the real panel: the chapel screen, six-card reliquaries, the HUD relic row on a narrow panel. Next candidates: weapon mutations at levels 3 and 5, elites with affixes and shrines, trimming particles, pickups and glow draws in big fights, tuning Spite doll and Passing bell (both look too strong in bot runs), and stripping the dead evolution code (kept only so the sim's `evolvedStart` option works).
+
 ## Done so far (0.5.0)
 - Section 1: evolutions toned down (about +25-40%), a scaling wall (enemy health curves upward; each evolution adds health, spawn and damage pressure), slower late XP, Endless after the Reaper, a second boss phase, Hard eased a little, the sim bot can start as a finished build (`node tools/sim.mjs 6 0.4 ember 0 1 smart 0 hard bolt,blades,pulse,arc 200`). Idle Claude checked: not easier than busy Claude.
 - Section 2: Holy water, Murder of crows, Lantern beam (each with an evolution).
