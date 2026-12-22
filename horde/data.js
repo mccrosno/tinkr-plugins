@@ -9,7 +9,7 @@ export const MAX_P = 5
 // Colour rule, so a screen full of enemies stays readable: you and everything you make are cool (cyan, blue,
 // white); everything that wants to hurt you is warm (red, orange, pink); things to pick up are gold or green.
 export const COL = {
-  enemy: ['#ff6b6b', '#ff9a4a', '#ff7a3a', '#ff4fa3', '#ff5d73', '#ffc24a', '#ffe36a', '#ff3b5c', '#ff2f6d', '#ffb04a', '#ff5a2a', '#c8ff6a', '#ff8a5a'],
+  enemy: ['#ff6b6b', '#ff9a4a', '#ff7a3a', '#ff4fa3', '#ff5d73', '#ffc24a', '#ffe36a', '#ff3b5c', '#ff2f6d', '#ffb04a', '#ff5a2a', '#c8ff6a', '#ff8a5a', '#ff9a2a', '#8aff9a'],
   gem: ['#6dffb0', '#ffd86b', '#ff9bff'],
   heart: '#ff7a9c', vac: '#9be8ff', chest: '#ffd86b',
   bolt: '#e8fbff', arc: '#bfe9ff', gold: '#ffd86b',
@@ -17,19 +17,20 @@ export const COL = {
 
 // Particle colours, by index (the enemy kinds first, then the rest).
 export const PCOL = [...COL.enemy, '#6ff2de', '#6dffb0', '#ffd86b', '#ffffff', '#bfe9ff', '#ff4d5a']
-export const PC = { HERO: 13, GEM: 14, GOLD: 15, WHITE: 16, CYAN: 17, RED: 18 }
-// Bosses are kinds 7 and 8. Kinds 9 and up are the later regular creatures (archer, hound, necromancer, knight).
-export const isBoss = (t) => t === 7 || t === 8
+export const PC = { HERO: 15, GEM: 16, GOLD: 17, WHITE: 18, CYAN: 19, RED: 20 }
+// Bosses are kinds 7 and 8 (the two of a normal night) and 13 and 14 (the Headless Rider and the Lich Queen, who come in Endless).
+// Kinds 9 to 12 are the later regular creatures (archer, hound, necromancer, knight).
+export const isBoss = (t) => t === 7 || t === 8 || t === 13 || t === 14
 
 // ---- Enemies, by kind ------------------------------------------------------------------------------------------------
 //                   ghost bat zombie spider rats scarecrow jack-o'-lantern gravedigger reaper archer hound necromancer knight
-export const ER =   [9,      8,     17,   9,      7,   13,      10,    34,   44,   9,    11,    11,   15]
-export const EHP =  [14,     10,    70,   16,     4,   30,      12,    720,  2400,  18,   30,    80,   120]
-export const ESP =  [46,     34,    30,   40,     92,  38,      72,    34,   30,    34,   44,    28,   26]
-export const EDMG = [8,      12,    16,   6,      4,   9,       25,    24,   28,    6,    14,    8,    20]
-export const EXP =  [1,      2,     6,    3,      0.5, 3,       2,     60,   150,   4,    4,     9,    8]
-export const EKB =  [1,      0.8,   0.25, 1,      1.3, 0.6,     1,     0.03, 0.02,  1,    0.6,   0.5,  0.15]
-export const ENAME = ['Ghost', 'Bat', 'Zombie', 'Spider', 'Rat', 'Scarecrow', "Jack-o'-lantern", 'The Gravedigger', 'The Reaper', 'Skeleton archer', 'Hellhound', 'Necromancer', 'Haunted knight']
+export const ER =   [9,      8,     17,   9,      7,   13,      10,    34,   44,   9,    11,    11,   15,   30,   26]
+export const EHP =  [14,     10,    70,   16,     4,   30,      12,    720,  2400,  18,   30,    80,   120,   1500,  1900]
+export const ESP =  [46,     34,    30,   40,     92,  38,      72,    34,   30,    34,   44,    28,   26,    40,   26]
+export const EDMG = [8,      12,    16,   6,      4,   9,       25,    24,   28,    6,    14,    8,    20,    26,   22]
+export const EXP =  [1,      2,     6,    3,      0.5, 3,       2,     60,   150,   4,    4,     9,    8,    150,  150]
+export const EKB =  [1,      0.8,   0.25, 1,      1.3, 0.6,     1,     0.03, 0.02,  1,    0.6,   0.5,  0.15,  0.02, 0.02]
+export const ENAME = ['Ghost', 'Bat', 'Zombie', 'Spider', 'Rat', 'Scarecrow', "Jack-o'-lantern", 'The Gravedigger', 'The Reaper', 'Skeleton archer', 'Hellhound', 'Necromancer', 'Haunted knight', 'The Headless Rider', 'The Lich Queen']
 
 // ---- Heroes -----------------------------------------------------------------------------------------------------------
 export const HEROES = {

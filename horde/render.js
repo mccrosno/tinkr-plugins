@@ -8,7 +8,7 @@ import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL, isBoss } from '
 
 const TAU = Math.PI * 2
 const SS = 3 // sprite pixels per world unit
-const FLAP = [3, 9, 2.2, 3, 16, 3, 8, 2, 2.5, 2.5, 10, 2.5, 2] // animation speed per creature kind (frames per second)
+const FLAP = [3, 9, 2.2, 3, 16, 3, 8, 2, 2.5, 2.5, 10, 2.5, 2, 3, 2.5] // animation speed per creature kind (frames per second)
 
 function mk(w, h) {
   const c = document.createElement('canvas')
@@ -445,7 +445,7 @@ export class Renderer {
       if (tp === 6 && G.eb[i] === 1) { const u = 62 * (0.8 + 0.4 * Math.sin(time * 40)); ctx.drawImage(this.fuse, x - u / 2, y - u / 2, u, u) }
       if (tp === 11 && G.eb[i] === 1) { const u = 70 * (1.1 - 0.5 * Math.max(0, G.eg[i])); ctx.strokeStyle = 'rgba(200,255,110,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, u * 0.5, 0, TAU); ctx.stroke(); ctx.drawImage(this.fuse, x - u / 2, y - u / 2, u, u) }
       if (tp === 12 && G.eb[i] === 0) { ctx.strokeStyle = 'rgba(190,200,215,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] + 4, -0.9, 0.9); ctx.stroke() }
-      if (G.eb[i] === 1 && (tp === 1 || tp === 9 || tp === 10 || isBoss(tp))) {
+      if (G.eb[i] === 1 && (tp === 1 || tp === 9 || tp === 10 || (isBoss(tp) && tp !== 14))) {
         const len = tp === 1 || tp === 10 ? 190 : tp === 9 ? 330 : 520, wd = tp === 1 ? 7 : tp === 9 ? 4 : tp === 10 ? 9 : ER[tp] * 1.6
         ctx.strokeStyle = `rgba(255,70,70,${0.14 + 0.1 * Math.sin(time * 30)})`; ctx.lineWidth = wd; ctx.lineCap = 'round'
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + G.edx[i] * len, y + G.edy[i] * len); ctx.stroke()
@@ -459,6 +459,7 @@ export class Renderer {
     const cx = G.camX(), cy = G.camY(), mx = G.hw + 60, my = G.hh + 60
     for (let i = 0; i < G.n; i++) {
       const tp = G.et[i], x = G.ex[i]
+      if (tp === 14 && G.eb[i] === 1) continue // the Lich Queen is gone while she blinks
       if (Math.abs(x - cx) > mx || Math.abs(G.ey[i] - cy) > my) continue
       const y = G.ey[i]
       const fr = ((time * FLAP[tp] + i * 0.37) | 0) & 1

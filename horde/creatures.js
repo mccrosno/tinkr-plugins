@@ -45,7 +45,7 @@ function slit(g, x, y, rx, ry, col) {
 // frames, drawn facing right. When one is missing, the vector drawing below is used instead.
 const imgs = {}
 const PX = 4 // each art pixel becomes PX x PX pixels in the cached canvases, nearest-neighbour, so edges stay crisp
-export const ENEMY_ART = ['ghost', 'bat', 'zombie', 'spider', 'rats', 'scarecrow', 'pumpkin', 'gravedigger', 'reaper', 'archer', 'hound', 'necromancer', 'knight']
+export const ENEMY_ART = ['ghost', 'bat', 'zombie', 'spider', 'rats', 'scarecrow', 'pumpkin', 'gravedigger', 'reaper', 'archer', 'hound', 'necromancer', 'knight', 'headless-rider', 'lich-queen']
 // World units per art pixel. ONE value for every sprite (enemies, heroes, props, bosses) so an art pixel is the same size on
 // screen everywhere; a bigger creature gets a bigger canvas, never a bigger scale. It is PX / SS (4 / 3): art pixels are cached
 // at PX sprite pixels each and stamped at SS sprite pixels per world unit, so one art pixel lands on whole sprite pixels and
@@ -299,7 +299,7 @@ function plainBody(g, r, f, hex) {
   slit(g, r * 0.3, -r * 0.25, r * 0.16, r * 0.1, hex)
 }
 
-const BODY = [wraith, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper, plainBody, plainBody, plainBody, plainBody]
+const BODY = [wraith, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper, plainBody, plainBody, plainBody, plainBody, plainBody, plainBody]
 
 /** One enemy frame. kind: 0..8, frame: 0|1, dir: 0 faces right, 1 faces left, flash: a white hit-flash version. */
 export function enemySprite(kind, frame, dir, flash) {

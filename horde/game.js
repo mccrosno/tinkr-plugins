@@ -121,7 +121,7 @@ export class Game {
     this.bladeN = 0; this.bladeR = 0; this.bladeA = 0; this.blade2N = 0; this.blade2R = 0; this.blade2A = 0
     this.c = 0; this.spawnAcc = 0; this.wave = 0; this.eliteIdx = 0
     this.boss1On = false; this.boss1Done = false; this.boss2On = false; this.bossTime = 0; this.enrage = 0
-    this.phase2 = [0, 0]
+    this.phase2 = {}
     this.evIdx = 0; this.evKind = 0; this.evT = 0; this.evMax = 1
     this.endlessOn = false; this.paid = 0; this.nextEndBoss = 0; this.endBosses = 0
     this.bossAlive = false; this.bossHp = 0; this.bossMax = 1; this.bossName = ''
@@ -287,7 +287,7 @@ export class Game {
   spawnBoss(type) {
     if (type === 7) this.boss1On = true
     else this.boss2On = true
-    this.bossTime = 0; this.phase2[type - 7] = 0
+    this.bossTime = 0; this.phase2[type] = 0
     const toMid = Math.atan2(ARENA / 2 - this.py, ARENA / 2 - this.px)
     let placed = -1
     for (let tries = 0; tries < 10 && placed < 0; tries++) {
@@ -328,7 +328,7 @@ export class Game {
     if (!this.endlessOn && !this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
     if (this.endlessOn && !this.boss1On && !this.boss2On && this.t >= this.nextEndBoss) { // endless: a stronger boss every couple of minutes
       this.endBosses++
-      this.spawnBoss(this.endBosses % 2 ? 7 : 8)
+      this.spawnBoss([7, 13, 8, 14][(this.endBosses - 1) % 4])
       for (let k = this.n - 1; k >= 0; k--) if (isBoss(this.et[k])) { this.ehp[k] *= 1 + 0.6 * this.endBosses; this.emax[k] = this.ehp[k]; break }
       this.nextEndBoss = this.t + 130
     }
@@ -488,6 +488,9 @@ export class Game {
     } else if (tp === 8) {
       this.bossKills++; this.addShake(0.9); this.addFreeze(0.15)
       if (this.endlessOn) { this.boss2On = false; this.addChest(x, y, 1) } else this.finish(true)
+    } else if (tp === 13 || tp === 14) {
+      this.bossKills++; this.boss2On = false; this.addChest(x, y, 1); this.addShake(0.8); this.addFreeze(0.14)
+      this.banner = `${ENAME[tp]} is banished`; this.bannerT = 3
     }
   }
 
@@ -702,11 +705,13 @@ export class Game {
   }
 
   bossAI(i, tp, x, y, d, ux, uy, dt) {
+    if (tp === 13) return this.riderAI(i, x, y, d, ux, uy, dt)
+    if (tp === 14) return this.lichAI(i, x, y, d, ux, uy, dt)
     const { ex, ey, ea, eb, ec, ed, eg, edx, edy, ehp } = this
     const b2 = tp === 8
     const en = this.enrage
     const rage = ehp[i] < this.emax[i] * 0.5 // second phase: half health gone
-    if (rage && !this.phase2[tp - 7]) { this.phase2[tp - 7] = 1; this.banner = b2 ? 'The Reaper tears the veil' : 'The Gravedigger howls'; this.bannerT = 2.2; this.addShake(0.5); this.emit(EV.BOSS) }
+    if (rage && !this.phase2[tp]) { this.phase2[tp] = 1; this.banner = b2 ? 'The Reaper tears the veil' : 'The Gravedigger howls'; this.bannerT = 2.2; this.addShake(0.5); this.emit(EV.BOSS) }
     const sp = ESP[tp] * (1 + 0.5 * en) * (rage ? 1.2 : 1)
     const st = eb[i]
     if (st === 0) {
@@ -740,6 +745,70 @@ export class Game {
       if (eg[i] <= 0) { eb[i] = 0; ed[i] = (b2 ? 5 : 7) / (1 + 0.4 * en); this.addShake(0.25) }
     }
     void ehp
+  }
+
+  /** The Headless Rider: gallops in telegraphed charges and flings flaming pumpkins in fans. */
+  riderAI(i, x, y, d, ux, uy, dt) {
+    const { ex, ey, ea, eb, ed, eg, edx, edy, ehp } = this
+    const rage = ehp[i] < this.emax[i] * 0.5
+    if (rage && !this.phase2[13]) { this.phase2[13] = 1; this.banner = 'The Rider spurs his horse'; this.bannerT = 2.2; this.addShake(0.5); this.emit(EV.BOSS) }
+    const sp = ESP[13] * (rage ? 1.25 : 1)
+    const st = eb[i]
+    if (st === 0) {
+      if (d > 150) { ex[i] = x + ux * sp * dt; ey[i] = y + uy * sp * dt }
+      ea[i] -= dt
+      if (ea[i] <= 0) { // a fan of flaming pumpkins, aimed at you
+        const base = Math.atan2(uy, ux), n = rage ? 7 : 5
+        for (let k = 0; k < n; k++) { const a = base + (k - (n - 1) / 2) * 0.2; this.addBullet(x, y, Math.cos(a) * 150, Math.sin(a) * 150, 11) }
+        this.emit(EV.PULSE)
+        ea[i] = rage ? 1.9 : 2.5
+      }
+      ed[i] -= dt
+      if (ed[i] <= 0 && d > 120) { eb[i] = 1; eg[i] = 0.8; edx[i] = ux; edy[i] = uy }
+    } else if (st === 1) { // rears up: the line shows where he will go
+      eg[i] -= dt
+      if (eg[i] > 0.25) { edx[i] = ux; edy[i] = uy }
+      if (eg[i] <= 0) { eb[i] = 2; eg[i] = rage ? 0.8 : 0.65 }
+    } else { // the charge
+      ex[i] = x + edx[i] * 430 * dt; ey[i] = y + edy[i] * 430 * dt
+      eg[i] -= dt
+      if (eg[i] <= 0) { eb[i] = 0; ed[i] = rage ? 3.2 : 4.6; this.addShake(0.3) }
+    }
+  }
+
+  /** The Lich Queen: keeps her distance, blinks away, loops rings of green fire and raises the dead. */
+  lichAI(i, x, y, d, ux, uy, dt) {
+    const { ex, ey, ea, eb, ec, ed, eg, ehp } = this
+    const rage = ehp[i] < this.emax[i] * 0.5
+    if (rage && !this.phase2[14]) { this.phase2[14] = 1; this.banner = 'The Lich Queen unveils her crown'; this.bannerT = 2.2; this.addShake(0.5); this.emit(EV.BOSS) }
+    const sp = ESP[14] * (rage ? 1.25 : 1)
+    if (eb[i] === 0) {
+      if (d > 280) { ex[i] = x + ux * sp * dt; ey[i] = y + uy * sp * dt } else if (d < 200) { ex[i] = x - ux * sp * 0.8 * dt; ey[i] = y - uy * sp * 0.8 * dt }
+      ea[i] -= dt
+      if (ea[i] <= 0) { // a ring that turns, with a gap
+        const count = rage ? 26 : 18, rot = this.t * 0.9
+        for (let k = 0; k < count; k++) { if (k % 9 === 0) continue; const a = rot + (k / count) * TAU; this.addBullet(x, y, Math.cos(a) * 100, Math.sin(a) * 100, 10) }
+        this.emit(EV.PULSE)
+        ea[i] = rage ? 2.2 : 3
+      }
+      ec[i] -= dt
+      if (ec[i] <= 0) { // the dead rise around her
+        if (this.n < 430) { for (let k = 0; k < 3; k++) this.spawn(0, x + (Math.random() - 0.5) * 100, y + (Math.random() - 0.5) * 100); this.spawn(rage ? 11 : 9, x + (Math.random() - 0.5) * 80, y + (Math.random() - 0.5) * 80) }
+        this.burst(x, y, 14, 14, 140, 0.5, 2.6)
+        ec[i] = rage ? 7 : 9
+      }
+      ed[i] -= dt
+      if (ed[i] <= 0) { eb[i] = 1; eg[i] = 0.7 }
+    } else { // blinking: she fades, then reappears somewhere else near you
+      eg[i] -= dt
+      if (eg[i] <= 0) {
+        const a = Math.random() * TAU, r = 210 + Math.random() * 60
+        this.burst(x, y, 14, 14, 160, 0.5, 2.6)
+        ex[i] = clamp(this.px + Math.cos(a) * r, 80, ARENA - 80); ey[i] = clamp(this.py + Math.sin(a) * r, 80, ARENA - 80)
+        this.burst(ex[i], ey[i], 14, 14, 160, 0.5, 2.6)
+        eb[i] = 0; ed[i] = rage ? 5 : 7; ea[i] = Math.min(ea[i], 0.6)
+      }
+    }
   }
 
   separate() {
