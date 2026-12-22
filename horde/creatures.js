@@ -45,7 +45,7 @@ function slit(g, x, y, rx, ry, col) {
 // frames, drawn facing right. When one is missing, the vector drawing below is used instead.
 const imgs = {}
 const PX = 4 // each art pixel becomes PX x PX pixels in the cached canvases, nearest-neighbour, so edges stay crisp
-export const ENEMY_ART = ['ghost', 'bat', 'zombie', 'spider', 'rats', 'scarecrow', 'pumpkin', 'gravedigger', 'reaper']
+export const ENEMY_ART = ['ghost', 'bat', 'zombie', 'spider', 'rats', 'scarecrow', 'pumpkin', 'gravedigger', 'reaper', 'archer', 'hound', 'necromancer', 'knight']
 // World units per art pixel. ONE value for every sprite (enemies, heroes, props, bosses) so an art pixel is the same size on
 // screen everywhere; a bigger creature gets a bigger canvas, never a bigger scale. It is PX / SS (4 / 3): art pixels are cached
 // at PX sprite pixels each and stamped at SS sprite pixels per world unit, so one art pixel lands on whole sprite pixels and
@@ -292,7 +292,14 @@ function reaper(g, r, f, acc) { // 8: The Reaper, a hooded robe that floats; no 
   }
 }
 
-const BODY = [wraith, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper]
+/** Stand-in used until a creature's pixel art is built: a dark lump with a glowing eye. */
+function plainBody(g, r, f, hex) {
+  g.beginPath(); g.ellipse(0, f ? -r * 0.05 : 0, r * 0.9, r * 1.1, 0, 0, TAU)
+  rim(g, hex, '#3a2a3c', '#150d18', -r, r, 1.1)
+  slit(g, r * 0.3, -r * 0.25, r * 0.16, r * 0.1, hex)
+}
+
+const BODY = [wraith, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper, plainBody, plainBody, plainBody, plainBody]
 
 /** One enemy frame. kind: 0..8, frame: 0|1, dir: 0 faces right, 1 faces left, flash: a white hit-flash version. */
 export function enemySprite(kind, frame, dir, flash) {

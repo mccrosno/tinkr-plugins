@@ -4,11 +4,11 @@
 import { fmtTime, ARENA, WALL } from './game.js'
 import { groundTile, buildScenery, buildPaths } from './scenery.js'
 import { enemySprite, heroSprite, hasArt, artSprite, ART_UNIT } from './creatures.js'
-import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL } from './data.js'
+import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL, isBoss } from './data.js'
 
 const TAU = Math.PI * 2
 const SS = 3 // sprite pixels per world unit
-const FLAP = [3, 9, 2.2, 3, 16, 3, 8, 2, 2.5] // animation speed per creature kind (frames per second)
+const FLAP = [3, 9, 2.2, 3, 16, 3, 8, 2, 2.5, 2.5, 10, 2.5, 2] // animation speed per creature kind (frames per second)
 
 function mk(w, h) {
   const c = document.createElement('canvas')
@@ -429,10 +429,12 @@ export class Renderer {
       const tp = G.et[i], x = G.ex[i], y = G.ey[i]
       if (Math.abs(x - cx) > mx || Math.abs(y - cy) > my) continue
       if (G.eel[i]) { const u = ER[tp] * G.esz[i] * 5; ctx.drawImage(this.auraE, x - u / 2, y - u / 2, u, u) }
-      if (tp >= 7) { const u = ER[tp] * 4.2 * (1 + 0.05 * Math.sin(time * 5)); ctx.drawImage(this.auraB, x - u / 2, y - u / 2, u, u) }
+      if (isBoss(tp)) { const u = ER[tp] * 4.2 * (1 + 0.05 * Math.sin(time * 5)); ctx.drawImage(this.auraB, x - u / 2, y - u / 2, u, u) }
       if (tp === 6 && G.eb[i] === 1) { const u = 62 * (0.8 + 0.4 * Math.sin(time * 40)); ctx.drawImage(this.fuse, x - u / 2, y - u / 2, u, u) }
-      if (G.eb[i] === 1 && (tp === 1 || tp >= 7)) {
-        const len = tp === 1 ? 190 : 520, wd = tp === 1 ? 7 : ER[tp] * 1.6
+      if (tp === 11 && G.eb[i] === 1) { const u = 70 * (1.1 - 0.5 * Math.max(0, G.eg[i])); ctx.strokeStyle = 'rgba(200,255,110,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, u * 0.5, 0, TAU); ctx.stroke(); ctx.drawImage(this.fuse, x - u / 2, y - u / 2, u, u) }
+      if (tp === 12 && G.eb[i] === 0) { ctx.strokeStyle = 'rgba(190,200,215,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] + 4, -0.9, 0.9); ctx.stroke() }
+      if (G.eb[i] === 1 && (tp === 1 || tp === 9 || tp === 10 || isBoss(tp))) {
+        const len = tp === 1 || tp === 10 ? 190 : tp === 9 ? 330 : 520, wd = tp === 1 ? 7 : tp === 9 ? 4 : tp === 10 ? 9 : ER[tp] * 1.6
         ctx.strokeStyle = `rgba(255,70,70,${0.14 + 0.1 * Math.sin(time * 30)})`; ctx.lineWidth = wd; ctx.lineCap = 'round'
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + G.edx[i] * len, y + G.edy[i] * len); ctx.stroke()
         ctx.strokeStyle = 'rgba(255,170,150,0.5)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineCap = 'butt'
@@ -668,7 +670,7 @@ export class Renderer {
       ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.stroke(); ctx.fill(); ctx.restore()
     }
     for (let i = 0; i < G.chn; i++) arrow(G.cx_[i], G.cy_[i], '#ffd86b')
-    for (let i = 0; i < G.n; i++) if (G.eel[i] || G.et[i] >= 7) arrow(G.ex[i], G.ey[i], '#ff4a6e')
+    for (let i = 0; i < G.n; i++) if (G.eel[i] || isBoss(G.et[i])) arrow(G.ex[i], G.ey[i], '#ff4a6e')
   }
 
   // ---- HUD ------------------------------------------------------------------------------------------------------------

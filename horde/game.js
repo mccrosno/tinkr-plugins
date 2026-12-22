@@ -5,7 +5,7 @@
 // valid; effects (particles, numbers, lightning) live in fixed pools.
 import {
   SLOTS_W, SLOTS_P, MAX_W, MAX_P, HEROES, WEAPONS, WEAPON_IDS, PASSIVES, PASSIVE_IDS,
-  ER, EHP, ESP, EDMG, EXP, EKB, ENAME, PC, DEFAULT_META,
+  ER, EHP, ESP, EDMG, EXP, EKB, ENAME, PC, DEFAULT_META, isBoss,
 } from './data.js'
 
 const TAU = Math.PI * 2
@@ -182,12 +182,12 @@ export class Game {
     if (this.n >= MAXE) return -1
     const i = this.n++
     this.ex[i] = x; this.ey[i] = y; this.ekx[i] = 0; this.eky[i] = 0; this.et[i] = type; this.ef[i] = 0
-    const boss = type >= 7
+    const boss = isBoss(type)
     let hp = boss ? EHP[type] * this.hpHeat : EHP[type] * this.hpMul
     if (elite) hp *= 5
     this.ehp[i] = hp; this.emax[i] = hp
     this.esz[i] = elite ? 1.45 : 1; this.eel[i] = elite
-    this.ea[i] = type === 1 || type === 3 ? 1 + Math.random() * 1.5 : boss ? 2.5 : 0
+    this.ea[i] = type === 1 || type === 3 || type === 9 || type === 10 ? 1 + Math.random() * 1.5 : type === 11 ? 3 : boss ? 2.5 : 0
     this.eb[i] = 0; this.ec[i] = boss ? 5 : 0; this.ed[i] = boss ? 4 : 0; this.eg[i] = 0; this.edx[i] = 0; this.edy[i] = 0
     this.esi[i] = boss ? 0.6 : 0.35; this.eslow[i] = 0
     this.eid[i] = ++this.idc
@@ -210,13 +210,19 @@ export class Game {
     const ws = Math.min(0.28, Math.max(0, (t - 55) / 190))
     const wp = Math.min(0.2, Math.max(0, (t - 75) / 230))
     const wm = Math.min(0.2, Math.max(0, (t - 110) / 230))
-    let r = Math.random() * (1 + wd + wg + wb + ws + wp + wm)
+    const wa = Math.min(0.12, Math.max(0, (t - 70) / 240)), wh = Math.min(0.12, Math.max(0, (t - 55) / 240))
+    const wk = Math.min(0.14, Math.max(0, (t - 95) / 260)), wn = Math.min(0.09, Math.max(0, (t - 140) / 300))
+    let r = Math.random() * (1 + wd + wg + wb + ws + wp + wm + wa + wh + wk + wn)
     if ((r -= 1) < 0) return 0
     if ((r -= wd) < 0) return 1
     if ((r -= wg) < 0) return 4
     if ((r -= wb) < 0) return 2
     if ((r -= ws) < 0) return 3
     if ((r -= wp) < 0) return 5
+    if ((r -= wa) < 0) return 9
+    if ((r -= wh) < 0) return 10
+    if ((r -= wk) < 0) return 12
+    if ((r -= wn) < 0) return 11
     return 6
   }
 
@@ -256,7 +262,7 @@ export class Game {
   spawnElite() {
     const t = this.t
     const r = Math.random()
-    const type = r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.85 ? 2 : t > 100 ? 5 : 2
+    const type = r < 0.25 ? 0 : r < 0.45 ? 1 : r < 0.6 ? 2 : r < 0.75 && t > 70 ? 12 : r < 0.9 && t > 90 ? 10 : t > 100 ? 5 : 2
     for (let tries = 0; tries < 8; tries++) {
       if (this.edgePoint(Math.random() * TAU)) { this.spawn(type, this.sx, this.sy, 1); break }
     }
@@ -396,12 +402,17 @@ export class Game {
     if (this.ehp[j] <= 0) return 0
     let crit = 0
     if (Math.random() < this.crit) { dmg *= 2; crit = 1 }
+    if (this.et[j] === 12 && this.eb[j] === 0) { // the knight's shield soaks most of it until enough has landed
+      this.ec[j] += dmg
+      dmg *= 0.4
+      if (this.ec[j] > this.emax[j] * 0.9) { this.eb[j] = 1; this.burst(this.ex[j], this.ey[j], 12, 6, 160, 0.5, 2.6); this.addShake(0.1) }
+    }
     this.ehp[j] -= dmg
     this.ef[j] = 0.08
     const kb = EKB[this.et[j]]
     this.ekx[j] += kx * kb; this.eky[j] += ky * kb
     if (crit) { this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 1); this.emit(EV.CRIT) }
-    else if (this.et[j] >= 7 || this.eel[j]) this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 0)
+    else if (isBoss(this.et[j]) || this.eel[j]) this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 0)
     else this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 0)
     if (this.ehp[j] <= 0) this.killEnemy(j)
     return dmg
@@ -411,7 +422,7 @@ export class Game {
     const tp = this.et[j], x = this.ex[j], y = this.ey[j], elite = this.eel[j]
     this.kills++
     const xp = EXP[tp] * (elite ? 5 : 1)
-    if (tp >= 7) {
+    if (isBoss(tp)) {
       for (let k = 0; k < 8; k++) this.addPickup(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, 0, xp / 8)
     } else if (elite) {
       for (let k = 0; k < 4; k++) this.addPickup(x + (Math.random() - 0.5) * 30, y + (Math.random() - 0.5) * 30, 0, xp / 4)
@@ -421,7 +432,7 @@ export class Game {
       if (r < 0.012) this.addPickup(x, y, 1, 0)
       else if (r < 0.018) this.addPickup(x, y, 2, 0)
     }
-    this.burst(x, y, elite || tp >= 7 ? 22 : this.n > 260 ? 2 : 5, tp, elite || tp >= 7 ? 190 : 110, 0.45, elite ? 3 : 2.2)
+    this.burst(x, y, elite || isBoss(tp) ? 22 : this.n > 260 ? 2 : 5, tp, elite || isBoss(tp) ? 190 : 110, 0.45, elite ? 3 : 2.2)
     this.emit(EV.KILL)
     if (tp === 5) for (let k = 0; k < 3; k++) this.spawn(4, x + (Math.random() - 0.5) * 18, y + (Math.random() - 0.5) * 18)
     if (elite) {
@@ -562,22 +573,58 @@ export class Game {
           x += ux * sp * dt; y += uy * sp * dt
           if (tp === 4) { x += -uy * Math.sin(this.t * 9 + i) * 22 * dt; y += ux * Math.sin(this.t * 9 + i) * 22 * dt }
           break
-        case 1: {
+        case 1: case 10: { // bat and hellhound: close in, stop and aim (telegraphed), then charge in a straight line
+          const hound = tp === 10
           const st = eb[i]
           if (st === 0) {
             x += ux * sp * dt; y += uy * sp * dt
             ea[i] -= dt
-            if (ea[i] <= 0 && d < 260) { eb[i] = 1; ea[i] = 0.6 }
+            if (ea[i] <= 0 && d < (hound ? 300 : 260)) { eb[i] = 1; ea[i] = hound ? 0.55 : 0.6 }
           } else if (st === 1) {
-            ea[i] -= dt; edx[i] = ux; edy[i] = uy
-            if (ea[i] <= 0) { eb[i] = 2; ea[i] = 0.42 }
+            ea[i] -= dt; if (ea[i] > 0.18) { edx[i] = ux; edy[i] = uy }
+            if (ea[i] <= 0) { eb[i] = 2; ea[i] = hound ? 0.5 : 0.42 }
           } else {
-            x += edx[i] * 300 * dt; y += edy[i] * 300 * dt
+            const cs = hound ? 400 : 300
+            x += edx[i] * cs * dt; y += edy[i] * cs * dt
             ea[i] -= dt
-            if (ea[i] <= 0) { eb[i] = 0; ea[i] = 1.8 + Math.random() * 1.5 }
+            if (ea[i] <= 0) { eb[i] = 0; ea[i] = hound ? 2.0 + Math.random() * 1.4 : 1.8 + Math.random() * 1.5 }
           }
           break
         }
+        case 9: { // skeleton archer: keeps its distance, plants its feet, aims (a line shows), and looses an arrow
+          if (eb[i] === 0) {
+            if (d > 270) { x += ux * sp * dt; y += uy * sp * dt } else if (d < 190) { x -= ux * sp * 0.9 * dt; y -= uy * sp * 0.9 * dt }
+            ea[i] -= dt
+            if (ea[i] <= 0 && d < 400) { eb[i] = 1; eg[i] = 0.75 }
+          } else {
+            eg[i] -= dt
+            if (eg[i] > 0.15) { edx[i] = ux; edy[i] = uy }
+            if (eg[i] <= 0) {
+              this.addBullet(x, y, edx[i] * 210, edy[i] * 210, 9)
+              eb[i] = 0; ea[i] = 2.2 * (1 - 0.3 * this.c) + Math.random() * 0.8
+            }
+          }
+          break
+        }
+        case 11: { // necromancer: hangs back and raises ghosts around itself (a green ring warns)
+          if (eb[i] === 0) {
+            if (d > 250) { x += ux * sp * dt; y += uy * sp * dt } else if (d < 170) { x -= ux * sp * 0.8 * dt; y -= uy * sp * 0.8 * dt }
+            ea[i] -= dt
+            if (ea[i] <= 0) { eb[i] = 1; eg[i] = 0.9 }
+          } else {
+            eg[i] -= dt
+            if (eg[i] <= 0) {
+              if (this.n < 430) for (let k = 0; k < 2; k++) this.spawn(0, x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 50)
+              this.burst(x, y, 10, 11, 120, 0.5, 2.4)
+              eb[i] = 0; ea[i] = 5.5 + Math.random() * 1.5
+            }
+          }
+          break
+        }
+        case 12: // haunted knight: slow and armoured; once its shield breaks it charges on, faster
+          if (eb[i] === 1) sp *= 1.6
+          x += ux * sp * dt; y += uy * sp * dt
+          break
         case 3:
           if (d > 210) { x += ux * sp * dt; y += uy * sp * dt } else if (d < 150) { x -= ux * sp * 0.8 * dt; y -= uy * sp * 0.8 * dt }
           ea[i] -= dt
@@ -607,7 +654,7 @@ export class Game {
       x += ekx[i] * dt; y += eky[i] * dt
       ekx[i] *= kdec; eky[i] *= kdec
       ex[i] = clamp(x, WALL - 8, ARENA - WALL + 8); ey[i] = clamp(y, WALL - 8, ARENA - WALL + 8)
-      if (tp >= 7) { this.bossAlive = true; this.bossHp = ehp[i]; this.bossMax = this.emax[i]; this.bossName = ENAME[tp] }
+      if (isBoss(tp)) { this.bossAlive = true; this.bossHp = ehp[i]; this.bossMax = this.emax[i]; this.bossName = ENAME[tp] }
       if (d < ER[tp] * esz[i] + PR && this.inv <= 0 && esi[i] <= 0 && tp !== 6) this.hurt(EDMG[tp] * (eel[i] ? 1.5 : 1))
     }
   }
@@ -691,7 +738,7 @@ export class Game {
       let skip = false
       for (let k = 0; k < skipN; k++) if (this.chainBuf[k] === i) { skip = true; break }
       if (skip) continue
-      const score = et[i] >= 7 ? d2 * 0.02 : d2 // the bolts prefer a boss
+      const score = isBoss(et[i]) ? d2 * 0.02 : d2 // the bolts prefer a boss
       if (score < bs) { bs = score; best = i }
     }
     return best
@@ -876,7 +923,7 @@ export class Game {
   fireWater(lv, evo) {
     const count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 6 ? 1 : 0) + (evo ? 1 : 0)
     const radius = 44 * (1 + (lv >= 2 ? 0.2 : 0) + (lv >= 7 ? 0.2 : 0)) * this.area * (evo ? 1.4 : 1)
-    const dmg = 6 * (1 + (lv >= 6 ? 0.3 : 0) + (lv >= 8 ? 0.3 : 0)) * this.dmgMul
+    const dmg = 5 * (1 + (lv >= 6 ? 0.3 : 0) + (lv >= 8 ? 0.3 : 0)) * this.dmgMul
     const life = 4 + (lv >= 4 ? 1.5 : 0) + (evo ? 1 : 0)
     for (let k = 0; k < count && this.uN < MAXPUD; k++) {
       let x = this.px + (Math.random() - 0.5) * 160, y = this.py + (Math.random() - 0.5) * 160
@@ -925,7 +972,7 @@ export class Game {
     const j0 = this.nearestTo(this.px, this.py, 380, 0)
     if (j0 < 0) { this.wcd.crows = 0.15; return }
     const count = 2 + (lv >= 2 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 8 ? 2 : 0) + (evo ? 1 : 0)
-    const dmg = 9 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.15 : 1)
+    const dmg = 13 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.15 : 1)
     const pierce = 2 + (lv >= 4 ? 1 : 0) + (evo ? 1 : 0)
     const base = Math.atan2(this.ey[j0] - this.py, this.ex[j0] - this.px)
     for (let k = 0; k < count; k++) {
@@ -934,7 +981,7 @@ export class Game {
       if (i < 0) break
       this.pk[i] = 2; this.plf[i] = 2.6; this.ptk[i] = 0
     }
-    this.wcd.crows = 3.0 * (lv >= 6 ? 0.85 : 1) * this.cdMul
+    this.wcd.crows = 2.4 * (lv >= 6 ? 0.85 : 1) * this.cdMul
     this.emit(EV.CROW)
   }
 
@@ -999,7 +1046,7 @@ export class Game {
   stunNear(x, y, radius) {
     const { ex, ey, ehp, et, esz, esi } = this
     for (let j = 0; j < this.n; j++) {
-      if (ehp[j] <= 0 || et[j] >= 7) continue
+      if (ehp[j] <= 0 || isBoss(et[j])) continue
       const dx = ex[j] - x, dy = ey[j] - y, rr = radius + ER[et[j]] * esz[j]
       if (dx * dx + dy * dy < rr * rr) { esi[j] = Math.max(esi[j], 0.3); this.eslow[j] = Math.max(this.eslow[j], 0.8) }
     }
