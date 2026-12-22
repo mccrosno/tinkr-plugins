@@ -13,13 +13,14 @@ const botSkill = Number(process.argv[6] ?? 1)
 const smart = process.argv[7] !== 'random'
 const rank = Number(process.argv[8] || 0)
 const diff = process.argv[9] || 'normal'
+const evolvedStart = process.argv[10] || '' // e.g. bolt,blades,pulse,arc
 
 const ranks = { vigor: rank, might: rank, swift: rank, magnet: rank, learn: rank, greed: rank, reroll: Math.min(3, rank), revive: 0 }
 const mods = modsFromMeta({ ...DEFAULT_META, ranks })
 const g = new Game()
 g.setView(360, 520)
 const rows = []
-let stepMs = 0, steps = 0, worst = 0
+let minHp = 1, stepMs = 0, steps = 0, worst = 0
 
 function scoreChoice(c) {
   if (c.k === 'heal') return 0
@@ -36,6 +37,11 @@ function scoreChoice(c) {
 for (let r = 0; r < runs; r++) {
   g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam'] })
   g.claudeTarget = claude
+  if (evolvedStart) { // late-game stress test: start as a finished build (4 weapons at 8, evolved, with their passives)
+    g.wOrder.length = 0; g.wl = {}; g.wev = {}; g.wcd = {}
+    for (const id of evolvedStart.split(',')) { g.addWeapon(id); g.wl[id] = 8; g.wev[id] = true; g.evolutions++; g.pl[WEAPONS[id].evo.passive] = 3; if (!g.pOrder.includes(WEAPONS[id].evo.passive)) g.pOrder.push(WEAPONS[id].evo.passive) }
+    g.recalc(); g.php = g.pmax; g.t = Number(process.argv[11] || 0); g.level = 25; g.need = g.needFor(25)
+  }
   let safety = 0
   while (g.state !== 'over' && g.t < 420 && safety++ < 60 * 600) {
     if (g.state === 'levelup') {
@@ -77,6 +83,7 @@ for (let r = 0; r < runs; r++) {
     const t0 = performance.now()
     g.step(STEP)
     const dt = performance.now() - t0
+    minHp = Math.min(minHp, g.php / g.pmax)
     stepMs += dt; steps++; if (dt > worst) worst = dt
     g.evN = 0
   }
@@ -92,5 +99,6 @@ console.table(rows)
 const avg = (k) => (rows.reduce((a, x) => a + x[k], 0) / rows.length).toFixed(1)
 console.log(`hero=${hero} heat=${heat} claude=${claude} forgeRank=${rank} skill=${botSkill} ${smart ? 'smart' : 'random'} runs=${runs}`)
 console.log(`avg time ${avg('time')}s | wins ${rows.filter((x) => x.won).length}/${rows.length} | avg kills ${avg('kills')} | avg level ${avg('level')} | avg peak enemies ${avg('peak')} | avg evolutions ${avg('evo')} | avg embers ${avg('embers')}`)
+console.log(`lowest health reached across all runs: ${(minHp * 100).toFixed(0)}%`)
 console.log(`step cost: avg ${(stepMs / steps).toFixed(3)} ms, worst ${worst.toFixed(2)} ms over ${steps} steps`)
 void PASSIVES; void WEAPON_IDS
