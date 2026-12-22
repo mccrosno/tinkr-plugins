@@ -80,7 +80,7 @@ export class Game {
     this.chainBuf = new Int32Array(32)
     this.ev = new Uint8Array(96); this.evN = 0
     // ---- What the panel tells us ----
-    this.claudeTarget = 0
+    this.claudeTarget = 0; this.claudeLive = false; this.dmgBase = 1
     this.cl = { busy: false, work: 0, tool: '' }
     this.hudPadR = 0
     this.reduced = false
@@ -144,7 +144,8 @@ export class Game {
 
   recalc() {
     const p = this.pl, h = this.hero, m = this.mods
-    this.dmgMul = (1 + 0.12 * (p.might || 0)) * (1 + m.dmg)
+    this.dmgBase = (1 + 0.12 * (p.might || 0)) * (1 + m.dmg)
+    this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * this.c : 0))
     this.cdMul = Math.max(0.3, 1 - 0.08 * (p.haste || 0))
     this.area = 1 + 0.1 * (p.reach || 0)
     this.pspeed = 128 * (1 + 0.07 * (p.swift || 0)) * (1 + m.speed) * (h.speed || 1)
@@ -305,6 +306,26 @@ export class Game {
     this.spawnGroup(n, 'arc', 0)
   }
 
+  /** Claude's tool decides who comes: kind is an enemy type, n how many, from one side of the screen. */
+  claudeSpawn(kind, n) {
+    if (this.state !== 'play' || this.n > 340) return
+    this.spawnGroup(n, 'arc', kind)
+  }
+
+  /** A tool failed: an elite arrives (the reliquary it guards is the reward). */
+  claudeElite() {
+    if (this.state !== 'play' || this.n > 340) return
+    this.spawnElite()
+  }
+
+  /** Claude finished a long task successfully: a chest lands near you. */
+  claudeChest() {
+    if (this.state !== 'play') return
+    const a = Math.random() * TAU
+    this.addChest(clamp(this.px + Math.cos(a) * 90, 60, ARENA - 60), clamp(this.py + Math.sin(a) * 90, 60, ARENA - 60), 0)
+    this.banner = 'Claude finished a long task. A chest has landed near you.'; this.bannerT = 3.4
+  }
+
   /** Claude finished a tool: a small shower of gems lands near you. */
   sprinkle(n) {
     if (this.state !== 'play') return
@@ -318,6 +339,8 @@ export class Game {
     const rate = (this.claudeTarget > this.c ? 1 / 40 : 1 / 20) * dt
     this.c += clamp(this.claudeTarget - this.c, -rate, rate)
     const c = this.c
+    // Long thinking slowly buffs you: up to +20% damage while Claude has been at it a while (only when following Claude).
+    this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * c : 0))
     if (this.bannerT > 0) this.bannerT -= dt
     // The wall: enemies outgrow a build that stands still. Late health curves upward, and every evolution the player
     // owns makes the dead tougher and more numerous, so a strong build is a threat to them but never a stroll.

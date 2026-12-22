@@ -98,6 +98,18 @@ const OUTCOME_TEXT = {
   success: ['Claude is done', 'The game is paused. Have a look at the chat, then come back.'],
   aborted: ['Claude stopped', 'The reply was stopped. The game is paused.'],
   error: ['Claude hit an error', 'Something went wrong in the chat. The game is paused.'],
+  question: ['Claude has a question', 'Claude is waiting for you in the chat. The game is paused.'],
+}
+
+// The kind of tool decides who comes: reading and searching bring ghosts and bats, editing brings zombies,
+// running commands brings skeleton archers. Anything else (agents, other tools) brings drifting ghosts.
+function toolKind(name) {
+  const n = String(name).toLowerCase()
+  if (/^(grep|glob|search|websearch|toolsearch|ls)$|search|find/.test(n)) return 1
+  if (/^(read|webfetch|fetch)$|read|fetch|view|screenshot/.test(n)) return 0
+  if (/edit|write|notebook|patch|save|draw/.test(n)) return 2
+  if (/bash|powershell|shell|run|exec|command|terminal/.test(n)) return 9
+  return 0
 }
 
 function h(tag, cls, text) {
@@ -255,7 +267,7 @@ export function activate(api) {
 
       // ---- Watching Claude -----------------------------------------------------------------------------------
       // busy: whether Claude is replying in the chat we watch. since: when this turn began (as far as we know).
-      const claude = { busy: false, since: 0, tool: '', lastEvent: 0, quietUntil: 0, surgeAt: 0, gemAt: 0 }
+      const claude = { busy: false, since: 0, tool: '', lastEvent: 0, quietUntil: 0, surgeAt: 0, gemAt: 0, eliteAt: 0 }
       const nowMs = () => performance.now()
       const watched = (e) => cfg.watchAny || !e.chatId || e.chatId === api.app.chat().id
       const markBusy = () => { if (!claude.busy) { claude.busy = true; claude.since = nowMs() } claude.lastEvent = nowMs() }
@@ -276,7 +288,10 @@ export function activate(api) {
           markBusy()
           claude.tool = String(t.name).replace(/^mcp__[^_]+(?:_[^_]+)*__/, '').slice(0, 24) // "mcp__server__tool" becomes "tool"
           // A tool call sends a few extra drifters. Gently: at most one pack every five seconds.
-          if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.surgeAt > 5000) { claude.surgeAt = nowMs(); g.surge(4) }
+          if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.surgeAt > 5000) { claude.surgeAt = nowMs(); g.claudeSpawn(toolKind(t.name), 4) }
+        } else if (t.status === 'error') {
+          // A failed tool sends something worse: an elite, at most one every twenty seconds.
+          if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.eliteAt > 20000) { claude.eliteAt = nowMs(); g.claudeElite() }
         } else if (t.status === 'done') {
           // A finished tool is a small gift: a few gems land near you. At most one shower every two seconds.
           if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.gemAt > 2000) { claude.gemAt = nowMs(); g.sprinkle(3) }
@@ -299,7 +314,20 @@ export function activate(api) {
       disposers.push(() => clearInterval(poll))
       if (api.agent.busy()) markBusy()
 
+      // Claude is waiting on a question, a plan or a permission: stop the night until it is answered.
+      sub(api.app.onDidNeedAttention((r) => {
+        if (!watched(r) || !cfg.tieIn) return
+        if (doneNote) return
+        doneNote = { outcome: 'question' }
+        notePending = true
+        if (g.state === 'play' || g.state === 'levelup' || g.state === 'chest') claudeHold = true
+        renderNote()
+        sync()
+      }))
+
       function onClaudeDone(outcome) {
+        // A long task that ended well drops a chest by your feet (it waits for you through the pause).
+        if (cfg.tieIn && outcome === 'success' && claude.since && nowMs() - claude.since > 60000 && g.state === 'play') g.claudeChest()
         doneNote = { outcome: OUTCOME_TEXT[outcome] ? outcome : 'success' }
         notePending = true
         chime(doneNote.outcome)
@@ -705,6 +733,7 @@ export function activate(api) {
         const work = claude.busy ? (nowMs() - claude.since) / 1000 : 0
         g.cl.busy = claude.busy; g.cl.work = work; g.cl.tool = claude.busy ? claude.tool : ''
         // Busy for 100 seconds is the full horde; idle lets it thin out. With the tie-in off, a steady middle.
+        g.claudeLive = !!cfg.tieIn
         g.claudeTarget = cfg.tieIn ? (claude.busy ? clamp(work / 100, 0, 1) : 0) : 0.3
       }
 
