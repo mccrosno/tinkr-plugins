@@ -2138,6 +2138,20 @@ PAINTERS.push(
     if (x === 5 || x === 10) return mul([66, 56, 50], 1)
     return mul([255, 214, 110], 0.92 + (x + y) % 3 * 0.06 + r() * 0.06)
   },
+  // 151 polished stone: smooth grey blocks, each edge a shade lighter or darker
+  (x, y, r) => {
+    if (x === 0 || y === 0) return mul([170, 174, 186], 1)
+    if (x === 15 || y === 15) return mul([108, 112, 124], 1)
+    return mul([142, 146, 158], 0.96 + r() * 0.06)
+  },
+  // 152 marble: near white with faint grey veins running one way
+  (x, y, r) => mul((x + y * 2) % 11 === 0 || (x * 2 - y + 40) % 13 === 0 ? [196, 198, 208] : [236, 234, 238], 0.97 + r() * 0.05),
+  // 153 granite: pink-grey speckle
+  (x, y, r) => mul(r() < 0.14 ? [124, 96, 94] : r() < 0.3 ? [190, 152, 144] : [164, 128, 122], 0.95 + r() * 0.08),
+  // 154 slate: blue-grey in thin layers
+  (x, y, r) => mul(y % 5 === 0 ? [60, 68, 82] : [82, 92, 108], 0.94 + r() * 0.1),
+  // 155 limestone: pale cream with soft grain
+  (x, y, r) => mul([218, 206, 172], 0.93 + r() * 0.1 - (y % 8 === 7 ? 0.06 : 0)),
   // 150 sign: a plank board with three lines of writing, on a short post (the board is rows 2 to 9, the post below)
   (x, y, r) => {
     if (y >= 2 && y <= 9) {

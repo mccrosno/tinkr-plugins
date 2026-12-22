@@ -155,7 +155,7 @@
 "items": [
   {"id": "blocks-and-building-materials-and-colour-01", "done": false, "text": "Planks from every tree, including mushroom and mire wood"},
   {"id": "blocks-and-building-materials-and-colour-02", "done": false, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
-  {"id": "blocks-and-building-materials-and-colour-03", "done": false, "text": "Marble, granite, slate and limestone"},
+  {"id": "blocks-and-building-materials-and-colour-03", "done": true, "text": "Marble, granite, slate and limestone"},
   {"id": "blocks-and-building-materials-and-colour-04", "done": false, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
   {"id": "blocks-and-building-materials-and-colour-05", "done": false, "text": "Timber-framed wall blocks"},
   {"id": "blocks-and-building-materials-and-colour-06", "done": false, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}

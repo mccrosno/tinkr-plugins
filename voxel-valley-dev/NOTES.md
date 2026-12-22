@@ -85,7 +85,7 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 
 - New shapes (shapes.js): gate, trapdoor, wall, torch, lantern, stool, bench, chair, table, sign. `OPENS` lists the shapes
   right-click opens (bit 0 of the small number), `SEATS` those you sit on, `JOINS` those that reach out to neighbours.
-- New textures are 143 to 150, painted after the two hand tiles (141, 142) so no old tile number moves.
+- New textures are 143 to 155, painted after the two hand tiles (141, 142) so no old tile number moves.
 - Plain and pale planks make separate slabs, stairs and posts (before, either kind of plank made all of them).
 - vv_panel script steps added for testing: `sign x y z WORDS` and `sit x y z`.
 - The world is 64 blocks tall, so a test platform at y=50 is about as high as it goes.

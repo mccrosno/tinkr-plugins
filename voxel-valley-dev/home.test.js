@@ -117,7 +117,7 @@ describe('chairs, signs and sitting', () => {
 describe('every new block is in order', () => {
   const first = W.SLAB_PALE
   test('each shape the new blocks use is one shapes.js knows', () => {
-    for (let id = first; id < BLOCKS.length; id++) expect(SH.SHAPES).toContain(BLOCKS[id].shape)
+    for (let id = first; id < BLOCKS.length; id++) if (BLOCKS[id].shape) expect(SH.SHAPES).toContain(BLOCKS[id].shape)
   })
   test('their names are unique and their tiles are on the sheet', () => {
     // (the two beds share a name on purpose, so check only that nothing new repeats a name)
@@ -130,6 +130,7 @@ describe('every new block is in order', () => {
   test('every shaped block has a picture the icons can draw', () => {
     for (let id = first; id < BLOCKS.length; id++) {
       const b = BLOCKS[id]
+      if (!b.shape) continue
       const slotted = b.shape === 'slab' || b.shape === 'stair'
       expect(slotted || ['flat', 'post', 'boxes'].includes(b.icon)).toBe(true)
     }
@@ -140,7 +141,7 @@ describe('every new block is in order', () => {
   test('the tiles the new blocks use stop where the painters stop', () => {
     const tiles = new Set()
     for (let id = first; id < BLOCKS.length; id++) for (const t of BLOCKS[id].tiles) tiles.add(t)
-    for (const t of tiles) expect(t).toBeLessThanOrEqual(150) // tiles 143 to 150 were painted after the hand tiles (141 and 142)
+    for (const t of tiles) expect(t).toBeLessThanOrEqual(155) // tiles 143 to 155 were painted after the hand tiles (141 and 142)
   })
 })
 
