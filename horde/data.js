@@ -24,7 +24,7 @@ export const isBoss = (t) => t === 7 || t === 8 || t === 13 || t === 14
 
 // ---- Enemies, by kind ------------------------------------------------------------------------------------------------
 //                   ghost bat zombie spider rats scarecrow jack-o'-lantern gravedigger reaper archer hound necromancer knight
-export const ER =   [9,      8,     17,   9,      7,   13,      10,    34,   44,   9,    11,    11,   15,   30,   26]
+export const ER =   [9,      8,     17,   9,      7,   13,      10,    34,   44,   9,    11,    11,   15,   40,   34]
 export const EHP =  [14,     10,    70,   16,     4,   30,      12,    720,  2400,  18,   30,    80,   120,   1500,  1900]
 export const ESP =  [46,     34,    30,   40,     92,  38,      72,    34,   30,    34,   44,    28,   26,    40,   26]
 export const EDMG = [8,      12,    16,   6,      4,   9,       25,    24,   28,    6,    14,    8,    20,    26,   22]
