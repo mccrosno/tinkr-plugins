@@ -280,7 +280,7 @@ export function registerTools(api, live = { game: null }) {
       'mode "creative" or "survival" (test world only); play true presses Play (hides the menu), false goes back to the menu; ' +
       'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
       'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5). ' +
-      'script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
+      'recipes "open" | "makes NAME" | "uses NAME" | "group NAME" | "close" shows the recipe book beside the Survival inventory; script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
       'block x y z (what is there), light x y z (sky and lamp light there), tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
     readOnly: false,
     timeoutMs: 60000,
@@ -294,6 +294,7 @@ export function registerTools(api, live = { game: null }) {
       show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
       wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
       swing: { type: 'number', description: 'Hold the held-tool swing pose at 0 to 1 (about 0.7 is a real dig) while playing; 0 lets go', optional: true },
+      recipes: { type: 'string', description: 'With the inventory open: "open", "close", "makes NAME", "uses NAME" or "group NAME" for the recipe book', optional: true },
       script: { type: 'string', description: 'Steps separated by semicolons: build, fill, clear, tp, face, select, place, dig, use, walk, wait, report (test world, playing)', optional: true },
       lock_test: { type: 'boolean', description: 'true: really ask for the mouse for about a second (test world only), report if it was granted, then release it', optional: true },
     },
@@ -365,12 +366,31 @@ export function registerTools(api, live = { game: null }) {
         game.openPalette()
       } else if (input.open === 'close') game.closePalette(false)
       else if (input.open) throw new Error('open must be "inventory", "palette" or "close"')
+      if (input.recipes) {
+        if (!game.survival.on) throw new Error('The recipe book is in the Survival inventory: set mode "survival" and open "inventory"')
+        if (!game.inv.show) throw new Error('no inventory')
+        const [what, ...restWords] = String(input.recipes).trim().split(/\s+/)
+        const text = restWords.join(' ')
+        const find = game.inv.find || (game.inv.find = { query: '', mode: 'makes', group: '' })
+        if (what === 'close') game.inv.book = false
+        else {
+          game.inv.book = true
+          if (what === 'makes' || what === 'uses') Object.assign(find, { mode: what, query: text, group: '' })
+          else if (what === 'group') Object.assign(find, { group: text, query: '' })
+          else if (what !== 'open') throw new Error('recipes must be open, close, makes NAME, uses NAME or group NAME')
+        }
+        if (!game.paletteOpen) game.openInventory(2)
+        game.inv.render()
+      }
 
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(20, input.wait ?? 1.5)) * 1000))
       if (input.show) {
         const root = game.root
         const spot = [...root.querySelectorAll('[title]')].find((e) => e.title && e.title.toLowerCase().startsWith(String(input.show).toLowerCase()))
         spot?.scrollIntoView({ block: 'center' })
+        // the palette card is zoomed and scrolls inside itself, which scrollIntoView can miss: move it by hand too
+        const card = spot?.closest('.vv-card')
+        if (spot && card) card.scrollTop = Math.max(0, spot.offsetTop - card.clientHeight / 2 + spot.offsetHeight / 2)
       }
       let lockNote = ''
       if (input.script) lockNote = (await runScript(game, input.script, needCheck)) + '\n'

@@ -203,15 +203,35 @@ function drawIcon(canvas, atlas, id) {
     g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
     return
   }
+  if (B.icon === 'post') {
+    const [sx, sy] = src(B.tiles[0])
+    g.drawImage(atlas, sx, sy, 16, 16, 12, 2, 8, 28)
+    return
+  }
   const face = (tile, m, dark) => {
     const [sx, sy] = src(tile)
     g.setTransform(...m)
     g.drawImage(atlas, sx, sy, 16, 16, 0, 0, 16, 16)
     if (dark) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(0, 0, 16, 16) }
   }
-  face(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9], 0)
-  face(B.tiles[1], [0.875, 0.4375, 0, 0.875, 2, 9], 0.22)
-  face(B.tiles[1], [0.875, -0.4375, 0, 0.875, 16, 16], 0.4)
+  // a block drawn as a cube; `h` is how tall it is (a slab is half a cube, which sits lower in its square)
+  const cube = (h) => {
+    const drop = 14 * (1 - h)
+    face(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9 + drop], 0)
+    face(B.tiles[1], [0.875, 0.4375, 0, 0.875 * h, 2, 9 + drop], 0.22)
+    face(B.tiles[1], [0.875, -0.4375, 0, 0.875 * h, 16, 16 + drop], 0.4)
+  }
+  if (B.shape === 'slab') cube(0.5)
+  else if (B.shape === 'stair') {
+    // a step: a slab with a full-height block over its left half
+    cube(0.5)
+    g.save()
+    g.beginPath()
+    g.rect(0, 0, 16, 32)
+    g.clip()
+    cube(1)
+    g.restore()
+  } else cube(1)
   g.setTransform(1, 0, 0, 1, 0, 0)
 }
 

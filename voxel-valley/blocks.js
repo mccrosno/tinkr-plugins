@@ -118,7 +118,7 @@ export const BLOCKS = [
   { name: 'Stone slab', tiles: [3, 3, 3], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
   { name: 'Plank stairs', tiles: [9, 9, 9], shape: 'stair', clear: true, stopsLight: true, sound: 'wood' },
   { name: 'Stone stairs', tiles: [3, 3, 3], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
-  { name: 'Plank post', tiles: [9, 9, 9], shape: 'post', clear: true, icon: 'flat', sound: 'wood' },
+  { name: 'Plank post', tiles: [9, 9, 9], shape: 'post', clear: true, icon: 'post', sound: 'wood' },
   { name: 'Glass pane', tiles: [140, 140, 140], shape: 'pane', clear: true, icon: 'flat', sound: 'glass' },
   { name: 'Wooden door', tiles: [9, 137, 9], shape: 'door', clear: true, stopsLight: true, icon: 'flat', iconTile: 1, sound: 'wood' },
   { name: 'Wooden door (top)', tiles: [9, 138, 9], shape: 'door', clear: true, stopsLight: true, hidden: true, drop: AIR, sound: 'wood' },

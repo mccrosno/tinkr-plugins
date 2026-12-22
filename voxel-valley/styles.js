@@ -238,7 +238,7 @@ export const CSS = `
 .vv-bsearch input { background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: inherit; padding: 4px 8px; font: inherit; }
 .vv-bchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .vv-invhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: #ffe08a; font-size: 13px; }
-.vv-invhead .vv-on { border-color: #ffe08a; }
+.vv-invhead .vv-on, .vv-bchips .vv-on { border-color: #ffe08a; }
 .vv-invtop { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
 .vv-craftrow { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .vv-cgrid { display: grid; gap: 3px; }
