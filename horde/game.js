@@ -26,9 +26,15 @@ const WAVES = [
   { at: 14, m: 'arc' }, { at: 36, m: 'ring' }, { at: 58, m: 'arc' }, { at: 82, m: 'swarm' }, { at: 106, m: 'ring' }, { at: 130, m: 'arc' },
   { at: 160, m: 'swarm' }, { at: 215, m: 'ring' }, { at: 240, m: 'arc' }, { at: 270, m: 'swarm' }, { at: 300, m: 'ring' }, { at: 330, m: 'arc' },
 ]
-const ELITES = [80, 140, 250, 310]
+const ELITES = [60, 110, 160, 230, 290, 330]
 export const BOSS1_AT = 190
 export const BOSS2_AT = 360
+/** How hard a run is, on top of Heat: enemy health, how many come, how hard they hit, and the embers a run pays. */
+export const DIFFICULTY = {
+  normal: { hp: 1, spawn: 1, dmg: 1, reward: 1 },
+  hard: { hp: 1.35, spawn: 1.3, dmg: 1.2, reward: 1.3 },
+  brutal: { hp: 1.8, spawn: 1.7, dmg: 1.45, reward: 1.7 },
+}
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
 export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -82,6 +88,7 @@ export class Game {
   reset(opts) {
     this.hero = HEROES[opts.hero] || HEROES.ember
     this.heat = opts.heat | 0
+    this.diff = opts.diff || DIFFICULTY.normal
     this.mods = { hp: 0, dmg: 0, speed: 0, magnet: 0, xp: 0, embers: 0, rerolls: 0, revive: 0, ...(opts.mods || {}) }
     this.pool = opts.weapons || DEFAULT_META.weapons
     this.state = 'play'
@@ -110,8 +117,8 @@ export class Game {
     this.trauma = 0; this.freeze = 0; this.numTok = 0; this.levelFlash = 0
     this.evN = 0
     const heatN = this.heat
-    this.hpHeat = 1 + 0.25 * heatN
-    this.spawnHeat = 1 + 0.15 * heatN
+    this.hpHeat = (1 + 0.25 * heatN) * this.diff.hp
+    this.spawnHeat = (1 + 0.15 * heatN) * this.diff.spawn
     this.hpMul = this.hpHeat
     this.dmgScale = 1
   }
@@ -194,12 +201,12 @@ export class Game {
 
   pickType() {
     const t = this.t
-    const wd = Math.min(0.45, Math.max(0, (t - 25) / 150))
-    const wg = Math.min(0.3, Math.max(0, (t - 40) / 200))
-    const wb = Math.min(0.25, Math.max(0, (t - 50) / 300))
-    const ws = Math.min(0.28, Math.max(0, (t - 75) / 250))
-    const wp = Math.min(0.2, Math.max(0, (t - 100) / 300))
-    const wm = Math.min(0.2, Math.max(0, (t - 150) / 300))
+    const wd = Math.min(0.45, Math.max(0, (t - 20) / 120))
+    const wg = Math.min(0.3, Math.max(0, (t - 30) / 160))
+    const wb = Math.min(0.25, Math.max(0, (t - 35) / 220))
+    const ws = Math.min(0.28, Math.max(0, (t - 55) / 190))
+    const wp = Math.min(0.2, Math.max(0, (t - 75) / 230))
+    const wm = Math.min(0.2, Math.max(0, (t - 110) / 230))
     let r = Math.random() * (1 + wd + wg + wb + ws + wp + wm)
     if ((r -= 1) < 0) return 0
     if ((r -= wd) < 0) return 1
@@ -288,8 +295,8 @@ export class Game {
     this.c += clamp(this.claudeTarget - this.c, -rate, rate)
     const c = this.c
     if (this.bannerT > 0) this.bannerT -= dt
-    this.hpMul = (1 + this.t / 150) * this.hpHeat
-    this.dmgScale = 1 + this.t / 380
+    this.hpMul = (1 + this.t / 120) * this.hpHeat
+    this.dmgScale = (1 + this.t / 320) * this.diff.dmg
 
     if (!this.boss1On && !this.boss1Done && this.t >= BOSS1_AT) this.spawnBoss(7)
     if (!this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
@@ -304,7 +311,7 @@ export class Game {
     }
 
     // The steady trickle. Claude working for a long time pushes it from about 65% to 150% of normal.
-    let rateN = (2.3 + 0.058 * this.t) * this.spawnHeat * (0.65 + 0.85 * c)
+    let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c)
     if (this.boss1On || this.boss2On) {
       this.bossTime += dt
       this.enrage = this.boss2On ? clamp((this.bossTime - 45) / 40, 0, 1) : 0
@@ -373,7 +380,7 @@ export class Game {
     this.php = Math.max(0, this.php)
     this.score = this.kills * 10 + Math.floor(this.t) * 3 + this.level * 40 + this.bossKills * 300 + this.evolutions * 200 + (won ? 2000 : 0)
     let e = this.kills * 0.08 + (this.t / 60) * 8 + this.level * 2 + this.bossKills * 40 + this.evolutions * 25 + (won ? 120 : 0)
-    e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat)
+    e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat) * this.diff.reward
     this.embers = Math.round(e)
     this.emit(won ? EV.WIN : EV.LOSE)
   }

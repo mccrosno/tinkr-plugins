@@ -1,8 +1,8 @@
 // Headless balance and speed check:
-//   node tools/sim.mjs [runs] [claudeTarget 0-1] [hero] [heat 0-3] [skill 0|1] [smart|random] [forgeRank 0-5]
+//   node tools/sim.mjs [runs] [claudeTarget 0-1] [hero] [heat 0-3] [skill 0|1] [smart|random] [forgeRank 0-5] [normal|hard|brutal]
 // A simple bot kites away from the nearest enemies, drifts towards gems and chests, dashes when cornered, and
 // picks upgrades (smart: weapons and the passive that evolves them first; random: anything).
-import { Game, STEP, ARENA } from '../game.js'
+import { Game, STEP, ARENA, DIFFICULTY } from '../game.js'
 import { WEAPONS, PASSIVES, WEAPON_IDS, modsFromMeta, DEFAULT_META } from '../data.js'
 
 const runs = Number(process.argv[2] || 10)
@@ -12,6 +12,7 @@ const heat = Number(process.argv[5] || 0)
 const botSkill = Number(process.argv[6] ?? 1)
 const smart = process.argv[7] !== 'random'
 const rank = Number(process.argv[8] || 0)
+const diff = process.argv[9] || 'normal'
 
 const ranks = { vigor: rank, might: rank, swift: rank, magnet: rank, learn: rank, greed: rank, reroll: Math.min(3, rank), revive: 0 }
 const mods = modsFromMeta({ ...DEFAULT_META, ranks })
@@ -33,7 +34,7 @@ function scoreChoice(c) {
 }
 
 for (let r = 0; r < runs; r++) {
-  g.reset({ hero, heat, mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor'] })
+  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor'] })
   g.claudeTarget = claude
   let safety = 0
   while (g.state !== 'over' && g.t < 420 && safety++ < 60 * 600) {

@@ -1,0 +1,12 @@
+{
+  "frameWidth": 22,
+  "frameHeight": 22,
+  "animations": [
+    {
+      "name": "idle",
+      "row": 0,
+      "frames": 2,
+      "fps": 6
+    }
+  ]
+}

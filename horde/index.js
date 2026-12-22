@@ -3,7 +3,7 @@
 // This file is the panel: the canvas, the screens on top of it (title, chapel, upgrade cards, reliquaries, pause, end of
 // run), the sounds, and the part that watches Claude. The game is in game.js, the drawing in render.js and the
 // content (heroes, weapons, upgrades) in data.js.
-import { Game, STEP, EV, fmtTime } from './game.js'
+import { Game, STEP, EV, fmtTime, DIFFICULTY } from './game.js'
 import { Renderer } from './render.js'
 import { loadArt } from './creatures.js'
 import {
@@ -145,12 +145,12 @@ export function activate(api) {
       const sub = (d) => { disposers.push(() => d.dispose()); return d }
 
       // ---- Settings and saved progress -----------------------------------------------------------------------
-      const cfg = { sound: true, chime: true, tieIn: true, watchAny: false, nums: true, shake: true, glow: true, autoPause: true }
+      const cfg = { sound: true, chime: true, tieIn: true, watchAny: false, nums: true, shake: true, glow: true, autoPause: true, diff: 'hard' }
       const readCfg = () => {
         const s = (k, d) => api.settings.get(k, d)
         cfg.sound = s('sound', true) !== false; cfg.chime = s('chime', true) !== false; cfg.tieIn = s('claudeHorde', true) !== false
         cfg.watchAny = s('watch', 'current') === 'any'; cfg.nums = s('damageNumbers', true) !== false
-        cfg.shake = s('shake', true) !== false; cfg.glow = s('glow', true) !== false; cfg.autoPause = s('autoPause', true) !== false
+        cfg.diff = s('difficulty', 'hard'); cfg.shake = s('shake', true) !== false; cfg.glow = s('glow', true) !== false; cfg.autoPause = s('autoPause', true) !== false
         R.opts.glow = cfg.glow; R.opts.shake = cfg.shake; g.showNums = cfg.nums
       }
       readCfg()
@@ -330,7 +330,7 @@ export function activate(api) {
       const selHeat = () => clamp(prefs.get().heat | 0, 0, m().heatMax)
 
       function startRun() {
-        g.reset({ hero: selHero(), heat: selHeat(), mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset({ hero: selHero(), heat: selHeat(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
         g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; lastResult = null; acc = 0; away = ''
         if (doneNote) dismissNote()
@@ -339,7 +339,7 @@ export function activate(api) {
       }
       /** Back to the title with a clean, empty arena behind it. */
       function toTitle() {
-        g.reset({ hero: selHero(), heat: selHeat(), mods: modsFromMeta(m()), weapons: m().weapons })
+        g.reset({ hero: selHero(), heat: selHeat(), diff: DIFFICULTY[cfg.diff] || DIFFICULTY.hard, mods: modsFromMeta(m()), weapons: m().weapons })
         g.state = 'title'; g.hudPadR = 34
         manual = false; claudeHold = false; retired = false; away = ''
       }

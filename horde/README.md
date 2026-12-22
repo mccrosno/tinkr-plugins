@@ -55,6 +55,6 @@ The simulation uses a fixed 1/60 s step, typed-array pools and a counting-sort s
 
 ## Known rough edges
 
-- The creature art is vector shapes with neon rims, not pixel art, and still reads as geometric. Redrawing the bestiary as pixel art in Pixel Studio is the obvious next step; `creatures.js` is the only file that would need to change for the enemies.
+- All creatures, heroes and props are hand-drawn pixel art from Pixel Studio, drawn at one scale (`ART_UNIT` in `creatures.js`) so every art pixel is the same size on screen. The old vector drawings remain only as a fallback when a sprite is missing.
 - Not tried by hand: real mouse play, how the sounds feel, and a real win through both bosses. Balance comes from a bot, which dodges worse than a person.
 - Tinkr's own "done" sound may play alongside the chime; turn one off.

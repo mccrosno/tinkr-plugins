@@ -1,0 +1,88 @@
+# Horde: roadmap
+
+Ideas, fixes and tweaks, grouped by area. Written after a play test of 0.4.0: the game was too easy, and after the first weapon evolution the player became overpowered and stopped being threatened. Weapons also felt samey.
+
+## 0. Why the evolution breaks the game
+- Evolutions are huge flat jumps (Wildfire: three more cinders, faster, piercing, plus a volley behind you) and nothing in the enemy curve answers them. Enemy health only scales linearly with time.
+- Nothing punishes a strong build: no enemy type counters piercing, crowds or kiting.
+- The run is a fixed 360 seconds, so a strong player just waits out the clock.
+
+## 1. Fixes and tuning
+1. Make evolutions a big upgrade, not a 3x multiplier (aim for about +60-80% effective power, keep the spectacle).
+2. Add a scaling wall: late enemy health and spawn should outgrow a fully evolved build.
+3. Elite and boss waves that scale with the player's power (evolved weapons, total weapon levels).
+4. Cap piercing and chain counts per tier.
+5. Enemy damage scales harder late.
+6. XP curve: slow levels 6-10, or gate max level behind a rarer pickup.
+7. Enemy density at 5 minutes should look like a wall.
+8. After the second boss offer Endless instead of a hard win.
+9. Rebalance with a smarter bot (dodge look-ahead, dash use, chest seeking); the current bot plays far worse than a person.
+10. Balance-test at several heroes and at claude = 0, 0.5 and 1.
+11. Dash needs a cost or limit.
+12. Check "Horde follows Claude" does not make the game easier when Claude is idle.
+
+## 2. New weapons (more verbs, not just more bolts)
+Lantern beam (sweeping cone), Grave chain (flail arc), Bone orbit (skulls that explode and re-form), Crow murder (diving crows), Tombstone drop (blocks and crushes), Candle trail (fire line), Holy water (burning puddles), Spirit hounds, Mirror shard (ricochet), Scythe sweep (huge slow arc), Hex mark (mark enemies for extra damage), Rosary (heals on kill), Chime (screen stun), Moth swarm (homing distraction), Pumpkin bomb, Wind gust (push and slow), Vampire bat (orbits, steals health), Cursed doll (decoy that explodes), Gravedigger's spade (close shockwave), Soul lance (charged piercing beam).
+
+## 3. Weapon reworks and evolution paths
+- A branch at level 4 (choose A or B).
+- Two-weapon union evolutions (Thurible + Bell, Cinder + Stormcall).
+- Unique evolutions per hero.
+- Synergy tags (fire, holy, spirit, steel) that passives can target.
+- A fifth weapon slot as a mid-run reward; weapon swap at the chapel.
+- DPS per weapon on the pause screen.
+- Distinct colour, shape and hit sound per weapon; thin-effects option for readability.
+
+## 4. Passives and items
+Thorns, Lifesteal, Dodge, Armor, Crit damage, Projectile speed, Cooldown, Duration, Area, Luck, Gold find, Curse. Cursed items with a real downside, a trinket slot, boss relics, consumables, and a run modifier chosen at the start.
+
+## 5. Enemies
+Archer and witch (ranged), charger, exploder, necromancer (summons), shielded knight, priest (heals), wraith (teleports), splitter, burrower, dark knight mini-boss. Elite modifiers (Fast, Armored, Explosive, Vampiric, Cursed, Shielded) with visual tells. Environmental threats (carts, lightning, falling branches). Telegraph every attack.
+
+## 6. Bosses
+- A boss every 90-120 seconds with real phases.
+- Gravedigger: digs holes that spawn zombies, spade charge, invulnerable lantern phase.
+- Reaper: teleports behind you, slow scythe arcs, souls you must not collect, a "time stops" finale.
+- New: Headless Rider, Lich Queen, Witch Coven, Scarecrow King, Cathedral Bell.
+- Boss intro card, phase music, slow-mo on the kill, arenas that change.
+
+## 7. Heroes
+More heroes (Gravedigger, Witch, Hunter, Priest, Pumpkin Knight, Banshee, Raven, Lantern Kid), an active ability each, passive traits that change playstyle, skins, hero-only weapons and mastery levels.
+
+## 8. Maps and biomes
+Graveyard, Haunted Forest, Cathedral, Crypt, Swamp, Pumpkin Farm, Old Mill, each with its own enemy mix, hazards and ground tile. Destructibles, shrines, a merchant ghost, altars, a day/night cycle, weather, secret areas.
+
+## 9. Run structure
+Timed events (blood moon, ghost parade, rat plague), mid-run challenges, a gem shop, path choices after bosses, Endless mode, a daily seeded run, boss rush, one-weapon challenge, hardcore.
+
+## 10. Meta progression
+Achievements that unlock heroes and weapons, a chapel skill tree, bestiary, collection screen, Heat modifiers, prestige, run history.
+
+## 11. Claude tie-ins (the unique part)
+Claude's tools shape the horde (Read = ghosts, Edit = zombies, Bash = skeletons, Search = bats). Finishing a big task drops a chest, a failed tool spawns an elite. Long thinking slowly buffs you. Token spend as currency. A bigger boss the longer a single turn runs. Gentle pause when Claude asks a question. Weapons named after tools.
+
+## 12. Feel and juice
+Hit stop on big hits, per-weapon shake, colour-coded damage numbers, death animations, squash and stretch, camera look-ahead, level-up fanfare, a dramatic evolution moment, dash trail, footstep dust, ambient particles, real lantern lighting, shadows under sprites, boss bar polish.
+
+## 13. Audio
+Music that intensifies with the horde, boss themes, layered per-weapon sounds, quiet positional enemy sounds, an ambient bed. Keep every notification sound short.
+
+## 14. Art (Pixel Studio)
+Walk and attack animations, death sprites, elite palette swaps, hand-pixelled projectiles and effects, per-biome tilesets, UI art. Weak spots to redo: Bat wing frame 2, Wisp ribbons, Thurible glow, Scarecrow side tufts, Gravedigger coat. Draw everything at one pixel scale (`ART_UNIT`).
+
+## 15. UI and quality of life
+Pause screen with build, stats and DPS; tooltips with next-level previews; evolution progress on the level-up screen; minimap and off-screen threat arrows; run summary; gamepad; colour-blind and reduce-flashing options; HUD scaling for the narrow panel; first-run hints; volume and effect-density settings.
+
+## 16. Tech
+Startup check that every renderer member exists (the missing `this.dots` crashed every frame), a headless boot-and-step test, save versioning, a performance budget at 600 enemies, split `game.js` and `render.js`, data-driven content in `data.js`, a live tuning panel, a replay seed.
+
+## 17. Wild ideas
+Co-op between two chats' hordes, deck-builder mode, a town rebuilt with embers, seasonal events, photo mode and replays, mod support through JSON.
+
+## Suggested order
+1. Balance pass (section 1).
+2. Five or six new weapons with distinct verbs, plus weapon branches.
+3. Eight new enemy types with telegraphs, then three more bosses.
+4. Juice pass (hit stop, evolution moment, death animations).
+5. Events and a second biome.
+6. Claude tie-ins.

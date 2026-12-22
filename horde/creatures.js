@@ -46,10 +46,14 @@ function slit(g, x, y, rx, ry, col) {
 const imgs = {}
 const PX = 4 // each art pixel becomes PX x PX pixels in the cached canvases, nearest-neighbour, so edges stay crisp
 export const ENEMY_ART = ['ghost', 'bat', 'zombie', 'spider', 'rats', 'scarecrow', 'pumpkin', 'gravedigger', 'reaper']
-// World units per art pixel, per enemy kind: tuned so each sprite's body is about twice as wide as its hitbox.
-export const ENEMY_SCALE = [1.25, 1.25, 1.5, 1.25, 1.3, 1.4, 1.5, 1.7, 2.0]
+// World units per art pixel. ONE value for every sprite (enemies, heroes, props, bosses) so an art pixel is the same size on
+// screen everywhere; a bigger creature gets a bigger canvas, never a bigger scale. It is PX / SS (4 / 3): art pixels are cached
+// at PX sprite pixels each and stamped at SS sprite pixels per world unit, so one art pixel lands on whole sprite pixels and
+// stays crisp instead of being resampled.
+export const ART_UNIT = 4 / 3
+export const ENEMY_SCALE = ENEMY_ART.map(() => ART_UNIT)
 export const HERO_ART = { ember: 'ember', warden: 'sexton', wisp: 'wisp' }
-export const HERO_SCALE = 1.5
+export const HERO_SCALE = ART_UNIT
 
 /** Decodes every packed sprite. Resolves when they are all ready (a broken one is simply skipped). */
 export function loadArt() {

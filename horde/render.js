@@ -3,7 +3,7 @@
 // look lit and rounded without slowing down. Nothing here allocates inside the per-frame loops.
 import { fmtTime, ARENA, WALL } from './game.js'
 import { groundTile, buildScenery, buildPaths } from './scenery.js'
-import { enemySprite, heroSprite, hasArt, artSprite } from './creatures.js'
+import { enemySprite, heroSprite, hasArt, artSprite, ART_UNIT } from './creatures.js'
 import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL } from './data.js'
 
 const TAU = Math.PI * 2
@@ -168,15 +168,15 @@ export class Renderer {
       this.spr.push(a); this.sprF.push(f)
     }
     this.soulArt = hasArt('soul')
-    this.gem = this.soulArt ? COL.gem.map((h, k) => propSprite('soul', 0, h, 40, 1.4, SOUL_FILTER[k], 0.55)) : [gemSprite(COL.gem[0]), gemSprite(COL.gem[1]), gemSprite(COL.gem[2])]
+    this.gem = this.soulArt ? COL.gem.map((h, k) => propSprite('soul', 0, h, 40, ART_UNIT, SOUL_FILTER[k], 0.55)) : [gemSprite(COL.gem[0]), gemSprite(COL.gem[1]), gemSprite(COL.gem[2])]
     this.heart = iconSprite('heart'); this.vac = iconSprite('vac')
     this.chestArt = hasArt('reliquary')
-    this.chest = this.chestArt ? [propSprite('reliquary', 0, COL.chest, 56, 1.8, '', 0.5), propSprite('reliquary', 0, COL.chest, 56, 1.8, '', 0.8)] : [chestSprite(false), chestSprite(true)]
+    this.chest = this.chestArt ? [propSprite('reliquary', 0, COL.chest, 56, ART_UNIT, '', 0.5), propSprite('reliquary', 0, COL.chest, 56, ART_UNIT, '', 0.8)] : [chestSprite(false), chestSprite(true)]
     this.bladeArt = hasArt('thurible'); this.bladeSz = this.bladeArt ? 30 : 24
-    this.blade = this.bladeArt ? propSprite('thurible', 0, '#8fe9ff', 40, 1.33, '', 0.55) : bladeSprite('#8fe9ff')
-    this.blade2 = this.bladeArt ? propSprite('thurible', 0, '#ffd86b', 40, 1.33, 'hue-rotate(-130deg) saturate(1.2)', 0.55) : bladeSprite('#ffd86b')
-    this.glaive = hasArt('sickle') ? propSprite('sickle', 0, '#8fe9ff', 40, 1.5, '', 0.3) : glaiveSprite('#8fe9ff')
-    this.glaiveE = hasArt('sickle') ? propSprite('sickle', 0, '#ffd86b', 40, 1.5, GOLD_FILTER, 0.45) : glaiveSprite('#ffd86b')
+    this.blade = this.bladeArt ? propSprite('thurible', 0, '#8fe9ff', 40, ART_UNIT, '', 0.55) : bladeSprite('#8fe9ff')
+    this.blade2 = this.bladeArt ? propSprite('thurible', 0, '#ffd86b', 40, ART_UNIT, 'hue-rotate(-130deg) saturate(1.2)', 0.55) : bladeSprite('#ffd86b')
+    this.glaive = hasArt('sickle') ? propSprite('sickle', 0, '#8fe9ff', 40, ART_UNIT, '', 0.3) : glaiveSprite('#8fe9ff')
+    this.glaiveE = hasArt('sickle') ? propSprite('sickle', 0, '#ffd86b', 40, ART_UNIT, GOLD_FILTER, 0.45) : glaiveSprite('#ffd86b')
   }
 
   build() {
@@ -192,6 +192,7 @@ export class Renderer {
     this.paths2 = buildPaths()
     this.pattern = null
     this.candleGlow = glowSprite('#ff9a40', 34, 0.55)
+    this.dots = PCOL.map((h) => glowSprite(h, 6, 1)) // one soft glow per particle colour (sparks, fireflies, meteors)
     this.fog = glowSprite('#9db4c8', 160, 0.5)
     this.rune = glowSprite('#5fe9d0', 120, 0.5)
     this.motes = []

@@ -1,7 +1,7 @@
 {
   "name": "horde",
   "displayName": "Horde",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A roguelike survivor game to play while Claude works: pick a hero, build a run out of weapons that evolve, beat two bosses, and spend embers on the forge between runs. The horde grows while Claude works, and the game pauses and chimes when Claude is done.",
   "main": "index.js",
   "minTinkr": "3.0.0",
@@ -44,6 +44,27 @@
         {
           "value": "any",
           "label": "Any chat"
+        }
+      ]
+    },
+    {
+      "key": "difficulty",
+      "label": "Difficulty",
+      "description": "How tough each run is: enemy health, how many come and how hard they hit. Harder runs pay more embers. Applies from the next run.",
+      "type": "select",
+      "default": "hard",
+      "options": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "hard",
+          "label": "Hard"
+        },
+        {
+          "value": "brutal",
+          "label": "Brutal"
         }
       ]
     },
