@@ -1995,6 +1995,34 @@ const PAINTERS = [
   },
 ]
 
+/**
+ * The first-person hand, drawn in Pixel Studio (kit "VV hand"): the back of a fist and a sleeve with a leather
+ * cuff. They go on the faces of two small boxes in `renderHand`. Letters: a-d skin, e-h sleeve, i-k cuff.
+ */
+const HAND_GRIDS = {
+  fist: [
+    'ddccccccccccccbb', 'dcccccccccccccbb', 'cccccccccccccbbb', 'cccccccccccccbbb',
+    'cccccccccccbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb',
+    'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'cccccccccbbbbbbb', 'ccccccbbbbbbbbbb',
+    'bbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbba', 'bbbbbbbbbbbbbaaa', 'bbbbbbbbbaaaaaaa',
+  ],
+  sleeve: [
+    'ggfffeeffggfffee', 'hgfffeeffhgfffee', 'ggfffeeffggfffee', 'ggfffeeffggfffee',
+    'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe',
+    'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff',
+    'eeeeeeeeeeeeeeee', 'kkkkkkkkkkkkkkkk', 'jjjjjjjjjjjjjjjj', 'iiiiiiiiiiiiiiii',
+  ],
+}
+const HAND_COLORS = {
+  a: [138, 74, 52], b: [184, 105, 74], c: [220, 148, 104], d: [248, 196, 150],
+  e: [34, 47, 85], f: [52, 80, 140], g: [79, 122, 192], h: [134, 174, 228],
+  i: [107, 74, 42], j: [150, 104, 60], k: [196, 154, 100],
+}
+const handPainter = (rows) => (x, y) => [...HAND_COLORS[rows[y][x]], 255]
+/** The two hand tiles, added after every other tile so no existing tile number moves. */
+export const HAND_TILES = { fist: PAINTERS.length, sleeve: PAINTERS.length + 1 }
+PAINTERS.push(handPainter(HAND_GRIDS.fist), handPainter(HAND_GRIDS.sleeve))
+
 function gridPainter(rows, head) {
   return (x, y, r) => {
     const c = rows[y][x]

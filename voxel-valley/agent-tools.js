@@ -12,6 +12,7 @@ const IDLE_MS = 60000
 
 export function registerTools(api, live = { game: null }) {
   let test = null // { game, host, timer }
+  const swingHold = { timer: 0 } // keeps the held-tool swing pose still for a screenshot
   const checkWorld = { id: null, back: null } // the throwaway world vv_panel makes in the open panel
 
   const store = {}
@@ -207,6 +208,7 @@ export function registerTools(api, live = { game: null }) {
       open: { type: 'string', description: '"inventory", "palette" or "close"', optional: true },
       show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
       wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
+      swing: { type: 'number', description: 'Hold the held-tool swing pose at 0 to 1 (about 0.7 is a real dig) while playing; 0 lets go', optional: true },
       lock_test: { type: 'boolean', description: 'true: really ask for the mouse for about a second (test world only), report if it was granted, then release it', optional: true },
     },
     async run(input) {
@@ -239,9 +241,25 @@ export function registerTools(api, live = { game: null }) {
         game.setMode(input.mode)
       }
       if (input.play === true && !game.playing) {
-        game.lockPointer = () => {} // press Play without taking the user's mouse
-        try { game.begin() } finally { delete game.lockPointer }
+        // press Play without taking the user's mouse, and without pulling keyboard focus out of what they are typing in
+        game.lockPointer = () => {}
+        game.root.focus = () => {}
+        try { game.begin() } finally { delete game.lockPointer; delete game.root.focus }
       } else if (input.play === false && game.playing) game.end('asked to stop')
+
+      if (input.swing !== undefined) {
+        // hold the held-tool swing pose still so a screenshot can catch it (0 lets go); the game's own frame loop would let it fade in a fraction of a second
+        clearInterval(swingHold.timer)
+        swingHold.timer = 0
+        const amount = Math.max(0, Math.min(1, Number(input.swing) || 0))
+        if (amount > 0) {
+          swingHold.timer = setInterval(() => {
+            if (!game.playing || (checkWorld.id && game.worldId !== checkWorld.id)) { clearInterval(swingHold.timer); swingHold.timer = 0; return }
+            game.swing = amount
+          }, 16)
+        }
+      }
+      if (input.play === false || input.world === 'back') { clearInterval(swingHold.timer); swingHold.timer = 0 }
 
       if (input.hotbar) {
         needCheck('hotbar')

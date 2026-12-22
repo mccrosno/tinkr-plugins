@@ -5,7 +5,7 @@ import {
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
   GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
-  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey,
+  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
 } from './world.js'
 import { Sfx } from './audio.js'
 import { Creatures } from './creatures.js'
@@ -52,11 +52,20 @@ function perspective(fovy, aspect, near, far) {
   const f = 1 / Math.tan(fovy / 2)
   return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0])
 }
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const norm3 = (a) => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
 const translate = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1])
 const scale = (s) => new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1])
 function rotX(a) {
   const c = Math.cos(a), s = Math.sin(a)
   return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1])
+}
+function rotZ(a) {
+  const c = Math.cos(a), s = Math.sin(a)
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 }
 function rotY(a) {
   const c = Math.cos(a), s = Math.sin(a)
@@ -2684,41 +2693,95 @@ export class Game {
     const B0 = BLOCKS[id]
     const B = B0.item ? { plant: true, tiles: B0.tiles, glow: B0.glow } : B0
     const [sk, bl0] = this.world.lightAt(...eyeBlock)
-    const bl = Math.max(bl0, 0.3) // what you hold stays readable in the dark
+    // What you hold is lit like a glowing block (shade above 1.5 is flat light, the shader's "glowing" path),
+    // so it never goes near-black at night or in a cave. A little of the surroundings still shows through.
+    const amb = 0.72 + 0.28 * Math.max(sk, bl0)
+    const lit = (face) => (B.glow ? 2 : 1 + Math.max(0.55, amb * face))
     const arr = []
     if (B.plant) {
       const t = tileUV(B.tiles[0])
       const c = [[-0.5, -0.5, 0, 1], [0.5, -0.5, 1, 1], [0.5, 0.5, 1, 0], [-0.5, 0.5, 0, 0]]
-      for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, 1, sk, bl)
+      for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, lit(1), sk, bl0)
     } else {
       for (const f of FACES) {
         const t = tileUV(B.tiles[f.slot])
         for (const k of [0, 1, 2, 0, 2, 3]) {
           const c = f.corners[k]
-          arr.push(c.p[0] - 0.5, c.p[1] - 0.5, c.p[2] - 0.5, t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, B.glow ? 2 : f.light, sk, bl)
+          arr.push(c.p[0] - 0.5, c.p[1] - 0.5, c.p[2] - 0.5, t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, lit(f.light), sk, bl0)
         }
       }
     }
+    // Fit the hand to the view: a tool is a flat square seen at an angle, so keep its whole diagonal inside the
+    // screen whatever the panel's shape (a tall narrow panel has little width, a wide short one little height).
+    const halfH = Math.tan((((this.opts.fov || 75) * Math.PI) / 180) / 2)
+    const halfW = halfH * (this.canvas.width / this.canvas.height)
+    const size = B.plant ? 0.4 : 0.2
+    // The hand is placed from the tool's numbers whatever is held, so it is in the same spot with a block too.
+    const toolSize = 0.4
+    // Where the fist is on screen: low and to the right. The fist stays here; a tool is slid along its own handle
+    // so the hand grips it low and most of the tool stands up out of the fist (less stick below the hand).
+    const ax = Math.min(0.38, halfW - (toolSize + 0.05)) + 0.08 // a flatter tool reaches about its own size right of the grip: keep its head on screen
+    const ay = -Math.min(0.5, halfH - toolSize * 0.55 - 0.1) - 0.1
     const bobX = Math.cos(this.walk) * 0.025, bobY = -Math.abs(Math.sin(this.walk)) * 0.035
     const s = this.swing
-    const model = mulAll(
-      translate(0.58 + bobX, -0.55 + bobY - s * 0.12, -1.0 + s * 0.08),
-      rotX(-s * 0.9),
-      rotY(B.plant ? -0.3 : 0.78),
-      rotX(B.plant ? 0 : 0.12),
-      scale(B.plant ? 0.5 : 0.4),
-    )
+    const slide = 0.27 // how far along the handle the fist grips, in sprite units
+    const origin = translate(ax + bobX, ay + bobY - s * 0.07, -1.0 + s * 0.08)
+    const model = B.plant
+      ? mulAll(origin, rotX(-s * 0.9), rotY(-0.3), rotZ(0.4), scale(size), translate(slide, slide, 0)) // lay a tool by turning it about the fist
+      : mulAll(origin, rotX(-s * 0.9), translate(-0.02, 0.19, 0), rotY(0.78), rotX(0.12), scale(size)) // a block sits on top of the fist
+    // The hand: a fist gripping the handle and a sleeved forearm that comes in from the bottom right, close to
+    // you. Two small boxes with the pixel-art textures from Pixel Studio ("VV hand"), tilted in 3D so you see
+    // their top and side. They are lit from the top left on their real orientation, and swing with the item.
+    // The fist sits on the middle of the handle line (pixel 4, 11 of the tool sprite, which every tool shares) and
+    // in the sprite's own plane, so the shaft goes through the hand and comes out on both sides.
+    const grip = [0, 0, 0]
+    const hd = norm3([0.7, -0.62, 0.25]) // from the fist toward the elbow: down, right and toward you
+    const hs = norm3(cross3([0, 1, 0], hd)) // the arm's sideways axis
+    const hv = norm3(cross3(hd, hs)) // and its third axis
+    const toLight = norm3([-0.4, 0.8, 0.45])
+    const hand = []
+    const addLimb = (center, w, len, tile, vFrom = 0, vTo = 1) => {
+      const t = tileUV(tile)
+      for (const f of FACES) {
+        const n = [0, 1, 2].map((i) => hs[i] * f.n[0] + hd[i] * f.n[1] + hv[i] * f.n[2])
+        const lightN = Math.max(0, n[0] * toLight[0] + n[1] * toLight[1] + n[2] * toLight[2])
+        const shade = 1 + Math.max(0.55, amb * (0.62 + 0.38 * lightN))
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const c = f.corners[k]
+          const a = (c.p[0] - 0.5) * w, b = (c.p[1] - 0.5) * len, d = (c.p[2] - 0.5) * w
+          hand.push(
+            center[0] + hs[0] * a + hd[0] * b + hv[0] * d, center[1] + hs[1] * a + hd[1] * b + hv[1] * d, center[2] + hs[2] * a + hd[2] * b + hv[2] * d,
+            t.u0 + c.tu * t.du, t.v0 + (vFrom + c.tv * (vTo - vFrom)) * t.dv, shade, sk, bl0,
+          )
+        }
+      }
+    }
+    // The hand is one size and in one place whatever is held (only the item changes), so it looks the same with a
+    // tool or a block. The sleeve comes in two pieces: the short one with its cuff by the fist, then a plain blue one
+    // that carries on past the edge of the screen, so the arm never ends in mid-air.
+    const hk = 0.4 / 0.6
+    const fistSize = 0.18 * hk, armLen = 0.55 * hk, armW = 0.15 * hk, armTail = 1.4 * hk
+    addLimb(grip, fistSize, fistSize, HAND_TILES.fist)
+    const armAt = fistSize / 2 + armLen / 2 - 0.01
+    addLimb([grip[0] + hd[0] * armAt, grip[1] + hd[1] * armAt, grip[2] + hd[2] * armAt], armW, armLen, HAND_TILES.sleeve)
+    const tailAt = fistSize / 2 + armLen + armTail / 2 - 0.02
+    addLimb([grip[0] + hd[0] * tailAt, grip[1] + hd[1] * tailAt, grip[2] + hd[2] * tailAt], armW, armTail, HAND_TILES.sleeve, 0, 0.7)
+
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.disable(gl.CULL_FACE)
-    gl.uniformMatrix4fv(loc.uMVP, false, mul4(proj, model))
     gl.uniform3f(loc.uEye, 0, 0, 0)
     gl.uniform1f(loc.uFogNear, 1000)
     gl.uniform1f(loc.uFogFar, 1001)
     gl.uniform1f(loc.uAlpha, 1)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STREAM_DRAW)
-    this.bindMesh(loc, this.dynBuf)
-    gl.drawArrays(gl.TRIANGLES, 0, arr.length / FLOATS)
+    // the same turn as the item, so the fist stays on its handle
+    const handModel = mulAll(origin, rotX(-s * 0.9), rotY(-0.3))
+    for (const [m, verts] of [[model, arr], [handModel, hand]]) {
+      gl.uniformMatrix4fv(loc.uMVP, false, mul4(proj, m))
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / FLOATS)
+    }
   }
 
   // ---------- loop ----------
