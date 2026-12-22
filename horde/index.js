@@ -592,6 +592,14 @@ export function activate(api) {
           if (claudeHold) line = 'Claude is done. Go and look at the chat; the night will wait.'
           else if (away === 'pointer') line = 'The mouse left the panel, so the game paused. You get a moment of safety when you resume.'
           box.append(h('p', 'hd-line', line))
+          const carried = [
+            ...g.wOrder.map((id) => (g.wev[id] ? `${WEAPONS[id].evo.name} (evolved)` : `${WEAPONS[id].name} ${g.wl[id]}/${MAX_W}`)),
+            ...g.pOrder.map((id) => `${PASSIVES[id].name} ${g.pl[id]}`),
+          ].join(' · ')
+          if (carried) box.append(h('p', 'hd-small', `Build: ${carried}`))
+          const hints = g.wOrder.filter((id) => g.wl[id] >= MAX_W && !g.wev[id]).map((id) => `${WEAPONS[id].name} is ready to evolve: find a reliquary and carry ${PASSIVES[WEAPONS[id].evo.passive].name}.`)
+          for (const t of hints) box.append(h('p', 'hd-small', t))
+          box.append(h('p', 'hd-small', `${fmtTime(g.t)} survived · ${g.kills} banished · level ${g.level}`))
           const row = h('div', 'hd-row')
           const main = button('hd-main', 'Resume', resume)
           row.append(main, button('hd-quiet', 'End run', endRun))

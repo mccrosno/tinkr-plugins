@@ -2,6 +2,15 @@
 
 Ideas, fixes and tweaks, grouped by area. Written after a play test of 0.4.0: the game was too easy, and after the first weapon evolution the player became overpowered and stopped being threatened. Weapons also felt samey.
 
+## Done so far (0.5.0)
+- Section 1: evolutions toned down (about +25-40%), a scaling wall (enemy health curves upward; each evolution adds health, spawn and damage pressure), slower late XP, Endless after the Reaper, a second boss phase, Hard eased a little, the sim bot can start as a finished build (`node tools/sim.mjs 6 0.4 ember 0 1 smart 0 hard bolt,blades,pulse,arc 200`). Idle Claude checked: not easier than busy Claude.
+- Section 2: Holy water, Murder of crows, Lantern beam (each with an evolution).
+- Section 4: Mourning veil, Grave chill, Killing edge.
+- Section 5: skeleton archer, hellhound, necromancer, haunted knight (pixel art done, telegraphed attacks).
+- Section 9: timed events (Blood moon twice, Rat plague).
+- Section 15: pause screen shows the build and evolution hints.
+Not done from section 1: a smarter dodging bot, per-weapon dash limits, boss power scaling by build.
+
 ## 0. Why the evolution breaks the game
 - Evolutions are huge flat jumps (Wildfire: three more cinders, faster, piercing, plus a volley behind you) and nothing in the enemy curve answers them. Enemy health only scales linearly with time.
 - Nothing punishes a strong build: no enemy type counters piercing, crowds or kiting.

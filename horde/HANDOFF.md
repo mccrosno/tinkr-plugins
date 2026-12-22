@@ -10,7 +10,7 @@ Where things stand, so the work can carry on from another device. (The player-fa
 
 Every sprite is a Pixel Studio character named `Horde <Name>` in the style kit "Hallow's End" (dark graveyard palette, 1px near-black outline `#0d0810`, light from the top left, warm glow for enemies, cool glow for heroes). Each faces RIGHT and has an `idle` animation of 2 frames.
 
-All 16 are drawn: ghost, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper (enemies); ember, sexton, wisp (heroes); soul, reliquary, thurible, sickle (props).
+All 20 are drawn (the last four, archer, hound, necromancer and knight, were added in 0.5.0 at 26x32, 34x22, 28x34 and 32x38): ghost, bat, zombie, spider, rats, scarecrow, pumpkin, gravedigger, reaper (enemies); ember, sexton, wisp (heroes); soul, reliquary, thurible, sickle (props).
 
 Pipeline: edit a sprite in Pixel Studio (`studio_open` the file in `art/sprites/`), `studio_save` it back to `art/sprites`, `studio_export` it to `art`, then run `node tools/build-art.mjs` to repack `art.js` (data URIs, so the plugin has no file loading at run time).
 
@@ -24,6 +24,11 @@ Canvas sizes: bat 28x20, rats 26x18, spider 34x26, ghost 26x28, zombie 32x36, sc
 
 - Bat frame 2 wing is a plain dark shape; Wisp ribbons and hand-wisps are thin; Thurible glow bands are blocky, not flame-shaped; Scarecrow side tufts are cluttered; Gravedigger coat is still one big mass between details.
 - Not yet checked by hand: real mouse play, the narrow (360 px) layout, the "Claude is done" banner during a run, and sound.
+
+## Notes for the next session
+- Enemy kinds: 0-6 regular, 7-8 bosses, 9-12 archer, hound, necromancer, knight. Use `isBoss(kind)` from `data.js`, never `>= 7`.
+- Files are CRLF in the working copy and LF in git; edit scripts must detect the line ending.
+- Do not use `change_layout` or the browser tools from a background chat: they act on the chat on screen. Check visuals with the `screenshot` tool and `panel: "horde.panel"`.
 
 ## Handy commands
 
