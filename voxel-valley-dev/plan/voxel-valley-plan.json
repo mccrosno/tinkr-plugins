@@ -111,17 +111,17 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "materials-and-crafting-workstations-01", "done": false, "text": "Furnace and, later, a faster blast furnace"},
-  {"id": "materials-and-crafting-workstations-02", "done": false, "text": "Anvil for repairs and charms"},
+  {"id": "materials-and-crafting-workstations-01", "done": true, "text": "Furnace and, later, a faster blast furnace"},
+  {"id": "materials-and-crafting-workstations-02", "done": true, "text": "Anvil for repairs and charms"},
   {"id": "materials-and-crafting-workstations-03", "done": true, "text": "Sawbench and stonecutter for slabs, stairs and carvings"},
-  {"id": "materials-and-crafting-workstations-04", "done": false, "text": "Loom for cloth, rugs and banners"},
-  {"id": "materials-and-crafting-workstations-05", "done": false, "text": "Dye pot"},
-  {"id": "materials-and-crafting-workstations-06", "done": false, "text": "Cooking pot, oven and drying rack"},
-  {"id": "materials-and-crafting-workstations-07", "done": false, "text": "Alchemy table"},
-  {"id": "materials-and-crafting-workstations-08", "done": false, "text": "Grindstone and millstone"},
-  {"id": "materials-and-crafting-workstations-09", "done": false, "text": "Jeweller's bench for rings and amulets"},
+  {"id": "materials-and-crafting-workstations-04", "done": true, "text": "Loom for cloth, rugs and banners"},
+  {"id": "materials-and-crafting-workstations-05", "done": true, "text": "Dye pot"},
+  {"id": "materials-and-crafting-workstations-06", "done": true, "text": "Cooking pot, oven and drying rack"},
+  {"id": "materials-and-crafting-workstations-07", "done": true, "text": "Alchemy table"},
+  {"id": "materials-and-crafting-workstations-08", "done": true, "text": "Grindstone and millstone"},
+  {"id": "materials-and-crafting-workstations-09", "done": true, "text": "Jeweller's bench for rings and amulets"},
   {"id": "materials-and-crafting-workstations-10", "done": false, "text": "Tinker's bench for gadgets and machines"},
-  {"id": "materials-and-crafting-workstations-11", "done": false, "text": "Barrel for brewing cider, pickles and cheese"}
+  {"id": "materials-and-crafting-workstations-11", "done": true, "text": "Barrel for brewing cider, pickles and cheese"}
 ]
 },
 {

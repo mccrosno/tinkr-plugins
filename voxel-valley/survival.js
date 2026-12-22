@@ -184,6 +184,7 @@ export class Survival {
   wearOut(i, n = 1) {
     const s = this.bag[i], t = toolOf(s?.id)
     if (!t || !this.on) return false
+    if (s.extra?.charms?.includes('sturdy') && Math.random() < 0.5) return false
     s.wear = (s.wear || 0) + n
     if (s.wear < t.uses) return false
     s.id = AIR
@@ -205,10 +206,15 @@ export class Survival {
     return k
   }
 
+  /** Whether a charm item (a ring or amulet, see blocks.js) is anywhere in the bag: it works while you carry it. */
+  charmed(name) {
+    return this.bag.some((s) => s.count && BLOCKS[s.id]?.charm === name)
+  }
+
   /** Effort makes you hungry: sprinting, jumping, digging, fighting. */
   exert(amount) {
     if (!this.on) return
-    this.tiredness += amount
+    this.tiredness += amount * (this.charmed('hunger') ? 0.6 : 1)
     while (this.tiredness >= 1) { this.tiredness -= 1; this.food = Math.max(0, this.food - 1) }
   }
 
@@ -266,7 +272,7 @@ export class Survival {
   tick(dt, headUnderwater) {
     if (!this.on) return false
     if (headUnderwater) {
-      this.air = Math.max(0, this.air - dt)
+      this.air = Math.max(0, this.air - dt * (this.charmed('breath') ? 0.5 : 1))
       if (this.air <= 0) {
         this.drownTick -= dt
         if (this.drownTick <= 0) { this.drownTick = 1; this.hurt(2) }
@@ -278,7 +284,7 @@ export class Survival {
     this.calm += dt
     this.exert(HUNGER_REST * dt)
     // you heal only when well fed, and healing uses up food
-    if (this.calm > 4 && this.health < MAX_HEALTH && this.food >= 14) {
+    if (this.calm > 4 && this.health < MAX_HEALTH && this.food >= (this.charmed('mending') ? 9 : 14)) {
       this.healTick -= dt
       if (this.healTick <= 0) { this.healTick = 2.5; this.health++; this.exert(0.6) }
     }

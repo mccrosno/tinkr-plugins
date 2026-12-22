@@ -26,8 +26,8 @@ import { Perf, viewPlanes, boxInView } from './perf.js'
 import { FarTerrain } from './lod.js'
 import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleRuns, quadIndices } from './pack.js'
 import { exportWorld, importWorld } from './backup.js'
-import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
-import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
+import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers, isFurnace, isStation, tickStation } from './containers.js'
+import { loadStates, saveStates, facingFromYaw, FACING_NAMES } from './blockstate.js'
 import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS, WALL_MOUNTED, HOLDERS, WRITABLE } from './shapes.js'
 import { displayName } from './itemextra.js'
 
@@ -1196,7 +1196,7 @@ export class Game {
     const food = BLOCKS[e.id].food
     this.survival.take(this.slot)
     this.survival.feed(food * 2)
-    this.survival.heal(Math.ceil(food / 3))
+    this.survival.heal(Math.ceil(food / 3) + (BLOCKS[e.id].heal || 0))
     this.journal.add('eat')
     this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}`)
     this.eating = null
@@ -1419,7 +1419,12 @@ export class Game {
 
   /** How hard you hit right now. */
   attackDamage() {
-    return this.survival.on ? damageOf(this.heldTool()) : 99
+    return this.survival.on ? damageOf(this.heldTool()) + (this.heldCharms().includes('keen') ? 2 : 0) : 99
+  }
+
+  /** The charms set into the tool in your hand (see the anvil). */
+  heldCharms() {
+    return (this.survival.on && this.survival.bag[this.slot]?.extra?.charms) || []
   }
 
   /** Using what's in your hand wears it down; a tool that breaks says so. */
@@ -1979,7 +1984,12 @@ export class Game {
       const [x, y, z] = key.split(',').map(Number)
       if (!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
       if (this.world.get(x, y, z) !== blockOf(c.kind)) { this.spillContainer(key); continue }
-      if (c.kind !== 'furnace') continue
+      if (isStation(c)) {
+        const done = tickStation(c, dt)
+        if (this.inv.container === c) this.inv.tick(done)
+        continue
+      }
+      if (!isFurnace(c)) continue
       const changed = tickFurnace(c, dt)
       if (this.inv.container === c) this.inv.tick(changed)
       if (c.burn > 0 && Math.random() < dt * 2) this.burstSmoke(x + 0.3 + Math.random() * 0.4, y + 1.05, z + 0.3 + Math.random() * 0.4)
@@ -2141,7 +2151,7 @@ export class Game {
       return
     }
     const tool = this.heldTool()
-    const bt = breakTime(hit.id, tool)
+    const bt = breakTime(hit.id, tool) * (this.heldCharms().includes('swift') ? 0.65 : 1)
     m.progress += bt > 0 ? dt / bt : 1
     m.tick -= dt
     if (m.tick <= 0) {
@@ -3068,7 +3078,7 @@ export class Game {
     this.windText = storm < 0.25 ? 'Fair' : this.weather.kind === 'snow' ? 'Snow' : this.weather.kind === 'rain' ? 'Rain' : 'Overcast'
     const biome = BIOME_NAMES[this.world.biomeAt(Math.floor(pp[0]), Math.floor(pp[2]))]
     const sky = storm < 0.25 ? '' : this.weather.kind === 'snow' ? ' · snowing' : this.weather.kind === 'rain' ? ' · raining' : ' · overcast'
-    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
+    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${this.survival.on && this.survival.charmed('compass') ? ` · facing ${FACING_NAMES[facingFromYaw(p.yaw)]}` : ''}${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
   }
 
   renderHand(proj, loc, eyeBlock) {

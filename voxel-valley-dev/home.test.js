@@ -9,6 +9,7 @@ const load = (file) => import(pathToFileURL(`${DIR}/${file}`).href)
 const W = await load('world.js')
 const SH = await load('shapes.js')
 const R = await load('recipes.js')
+const { madeAt } = await load('stations.js')
 const { BLOCKS, shapeOf, solid, AIR } = W
 
 const volume = (boxes) => boxes.reduce((a, b) => a + (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]), 0)
@@ -151,7 +152,7 @@ describe('every new block is in order', () => {
     }
   })
   test('each one can be crafted', () => {
-    for (let id = first; id < BLOCKS.length; id++) expect(R.recipesFor(id).length).toBeGreaterThan(0)
+    for (let id = first; id < BLOCKS.length; id++) expect(R.recipesFor(id).length + madeAt(id).length).toBeGreaterThan(0)
   })
   test('the tiles the new blocks use stop where the painters stop', () => {
     const tiles = new Set()
@@ -307,7 +308,7 @@ describe('colours and dyes', () => {
   test('there are sixteen colours of each family and every one can be made', () => {
     for (const list of [W.DYE_IDS, W.WOOL_IDS, W.STAINED_IDS, W.CLAY_TILE_IDS, W.PLASTER_IDS]) {
       expect(list).toHaveLength(16)
-      for (const id of list) expect(R.recipesFor(id).length).toBeGreaterThan(0)
+      for (const id of list) expect(R.recipesFor(id).length + madeAt(id).length).toBeGreaterThan(0)
     }
   })
   test('every dye can be traced back to something you can find', () => {

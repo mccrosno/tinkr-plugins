@@ -224,6 +224,20 @@ shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P:
   shaped('Building', H.WATERWHEEL, 1, ['PSP', 'SPS', 'PSP'], { P: WOOD, S: [STICK] })
   shaped('Building', H.BRIDGE, 2, ['S S', 'PPP'], { S: [STICK], P: WOOD })
   shaped('Building', H.DOCK, 2, ['P P', 'PPP'], { P: WOOD })
+  // workstations
+  shaped('Workstations', H.ANVIL, 1, ['BBB', ' B ', 'BBB'], { B: [BASALT] })
+  shaped('Workstations', H.LOOM, 1, ['SSS', 'PFP', 'P P'], { S: [STICK], P: WOOD, F: [FLUFF] })
+  shaped('Workstations', H.DYE_POT, 1, ['B B', 'BDB', 'BBB'], { B: [BASALT], D: DYE_IDS })
+  shaped('Workstations', H.COOKING_POT, 1, ['B B', 'BCB', 'BBB'], { B: [BASALT], C: [COAL] })
+  shaped('Workstations', H.OVEN, 1, ['BBB', 'BFB', 'BBB'], { B: [BRICK], F: [FURNACE] })
+  shaped('Workstations', H.BLAST_FURNACE, 1, ['BBB', 'BFB', 'BBB'], { B: [BASALT], F: [FURNACE] })
+  shaped('Workstations', H.DRYING_RACK, 1, ['SSS', 'PPP', 'S S'], { S: [STICK], P: WOOD })
+  shaped('Workstations', H.ALCHEMY, 1, ['GCG', 'PPP', 'P P'], { G: [GLASS], C: [CRYSTAL], P: WOOD })
+  shaped('Workstations', H.GRINDSTONE, 1, ['SS', 'PP'], { S: [STONE], P: WOOD })
+  shaped('Workstations', H.MILLSTONE, 1, ['SSS', 'SCS', 'SSS'], { S: [STONE_TILES], C: [STICK] })
+  shaped('Workstations', H.JEWELLER, 1, ['C  ', 'PPP', 'P P'], { C: [CRYSTAL], P: WOOD })
+  shaped('Workstations', H.TINKER, 1, ['S  ', 'PPP', 'P P'], { S: [STICK], P: WOOD })
+  shaped('Workstations', H.BARREL, 1, ['P P', 'P P', 'PPP'], { P: WOOD })
 }
 
 /** The smallest grid a recipe fits in (2 or 3). */

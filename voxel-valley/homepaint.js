@@ -162,6 +162,58 @@ export function homePainters(mul, NONE, lampColours) {
       return core < 3 ? mul(light, 1) : mul(c, 1.02 - core * 0.03 + r() * 0.05)
     }
   })
+
+  // ---- workstations ----
+  const noise = (c, r, k = 0.1) => mul(c, 1 - k / 2 + r() * k)
+  const hoops = (x, y, r) => (y === 3 || y === 12 ? mul([70, 70, 80], 1) : null)
+  const station = (side, top) => { P[side[0]] = side[1]; P[top[0]] = top[1] }
+  station(['anvilSide', (x, y, r) => (x >= 3 && x <= 12 && y >= 4 && y <= 8 ? noise([74, 78, 90], r) : x >= 6 && x <= 9 && y > 8 && y <= 11 ? noise([58, 60, 70], r) : y > 11 ? noise([96, 70, 48], r) : noise([150, 118, 84], r, 0.2))],
+    ['anvilTop', (x, y, r) => (edge(x, y) < 3 ? noise([90, 62, 42], r) : noise([86, 90, 104], r, 0.14))])
+  station(['loomSide', (x, y, r) => (x % 4 === 1 && y > 2 && y < 13 ? [[200, 70, 60], [70, 110, 190], [226, 190, 70], [90, 160, 90]][(x >> 2) % 4].concat(255) : x < 2 || x > 13 || y < 2 || y > 13 ? noise([112, 78, 48], r) : noise([196, 170, 130], r, 0.12))],
+    ['loomTop', (x, y, r) => (edge(x, y) < 2 ? noise([112, 78, 48], r) : y % 3 === 0 ? mul([226, 220, 200], 1) : noise([196, 170, 130], r, 0.12))])
+  station(['dyepotSide', (x, y, r) => (y < 3 ? noise([60, 60, 68], r) : x < 2 || x > 13 ? noise([50, 50, 58], r) : noise([86, 88, 100], r, 0.16))],
+    ['dyepotTop', (x, y, r) => (edge(x, y) < 2 ? noise([60, 60, 68], r) : mul([[70, 110, 200], [200, 70, 90], [90, 180, 100]][((x >> 2) + (y >> 2)) % 3], 0.9 + r() * 0.15))])
+  station(['potSide', (x, y, r) => (y < 3 ? noise([40, 40, 46], r) : noise([66, 68, 78], r, 0.18))],
+    ['potTop', (x, y, r) => (edge(x, y) < 2 ? noise([40, 40, 46], r) : noise(hash2(x, y, 9) > 0.8 ? [210, 150, 70] : [160, 96, 50], r, 0.2))])
+  station(['ovenSide', (x, y, r) => (x >= 4 && x <= 11 && y >= 6 && y <= 13 && (y > 8 || Math.abs(x - 7.5) < 3) ? noise([240, 130 + (13 - y) * 8, 40], r, 0.2) : (x % 8 === 0 || y % 4 === 3 ? noise([80, 66, 62], r) : noise([150, 120, 104], r, 0.16)))],
+    ['ovenTop', (x, y, r) => (x % 8 === 0 || y % 8 === 0 ? noise([70, 58, 54], r) : noise([140, 112, 96], r, 0.16))])
+  station(['rackSide', (x, y, r) => (y % 4 === 0 || x < 2 || x > 13 ? noise([120, 84, 52], r) : x % 3 === 1 ? noise([214, 190, 150], r, 0.2) : noise([170, 130, 90], r, 0.12))],
+    ['rackTop', (x, y, r) => (edge(x, y) < 2 ? noise([120, 84, 52], r) : x % 3 === 0 ? noise([100, 70, 44], r) : noise([180, 140, 96], r, 0.12))])
+  station(['alchemySide', (x, y, r) => (y >= 4 && y <= 8 && x % 5 < 3 ? mul([[150, 80, 200], [80, 190, 130], [220, 90, 90]][(x / 5 | 0) % 3], 1) : y < 3 ? noise([96, 70, 110], r) : noise([86, 62, 100], r, 0.14))],
+    ['alchemyTop', (x, y, r) => (edge(x, y) < 2 ? noise([66, 46, 80], r) : Math.hypot(x - 7.5, y - 7.5) < 3 ? mul([120, 220, 160], 0.9 + r() * 0.2) : noise([104, 76, 120], r, 0.14))])
+  station(['grindSide', (x, y, r) => (y < 3 || y > 12 ? noise([112, 78, 48], r) : x < 2 || x > 13 ? noise([112, 78, 48], r) : noise([150, 152, 162], r, 0.2))],
+    ['grindTop', (x, y, r) => (Math.hypot(x - 7.5, y - 7.5) < 6.5 ? (Math.hypot(x - 7.5, y - 7.5) < 1.5 ? noise([60, 60, 66], r) : noise([164, 166, 176], r, 0.2)) : noise([112, 78, 48], r))])
+  station(['millSide', (x, y, r) => (y % 5 === 4 ? noise([100, 100, 108], r) : noise([170, 168, 160], r, 0.2))],
+    ['millTop', (x, y, r) => (Math.hypot(x - 7.5, y - 7.5) < 1.5 ? noise([60, 60, 66], r) : Math.hypot(x - 7.5, y - 7.5) < 6.8 ? noise([190, 188, 180], r, 0.2) : noise([100, 100, 108], r))])
+  station(['jewelSide', (x, y, r) => (y < 3 ? noise([200, 170, 90], r) : (x === 7 || x === 8) && y > 5 && y < 9 ? mul([110, 210, 230], 1) : noise([84, 56, 44], r, 0.14))],
+    ['jewelTop', (x, y, r) => (edge(x, y) < 2 ? noise([200, 170, 90], r) : Math.hypot(x - 7.5, y - 7.5) < 2.2 ? mul([230, 90, 120], 0.95 + r() * 0.1) : noise([60, 110, 90], r, 0.12))])
+  station(['tinkerSide', (x, y, r) => (Math.hypot(x - 7.5, y - 8) < 4.5 && Math.hypot(x - 7.5, y - 8) > 2 && ((x + y) % 3 !== 0 || Math.hypot(x - 7.5, y - 8) < 3.4) ? noise([200, 170, 90], r) : noise([124, 92, 60], r, 0.16))],
+    ['tinkerTop', (x, y, r) => (x % 4 === 0 || y % 4 === 0 ? noise([90, 90, 100], r) : noise([140, 144, 156], r, 0.14))])
+  station(['barrelSide', (x, y, r) => hoops(x, y, r) || (x % 4 === 0 ? noise([100, 66, 40], r) : noise([170, 122, 76], r, 0.14))],
+    ['barrelTop', (x, y, r) => (Math.hypot(x - 7.5, y - 7.5) > 7 ? noise([70, 70, 80], r) : Math.hypot(x - 7.5, y - 7.5) < 1.2 ? noise([50, 34, 24], r) : noise([176, 130, 84], r, 0.14))])
+  station(['blastSide', (x, y, r) => (x >= 5 && x <= 10 && y >= 8 && y <= 11 ? noise([255, 120 + y * 6, 30], r, 0.2) : (x % 8 === 0 || y % 4 === 3 ? noise([40, 38, 44], r) : noise([76, 72, 80], r, 0.16)))],
+    ['blastTop', (x, y, r) => (edge(x, y) < 3 ? noise([40, 38, 44], r) : noise([90, 52, 40], r, 0.3))])
+
+  // ---- things made at them: small pictures on a see-through background ----
+  const disc = (cx, cy, rad, col) => (x, y, r) => (Math.hypot(x - cx, y - cy) <= rad ? noise(col, r, 0.12) : NONE)
+  const rows = (...parts) => (x, y, r) => { for (const f of parts) { const c = f(x, y, r); if (c !== NONE && c[3] !== 0) return c } return NONE }
+  const rect = (x0, y0, x1, y1, col, k = 0.1) => (x, y, r) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? noise(col, r, k) : NONE)
+  P.flour = rows(rect(6, 3, 9, 4, [140, 100, 60]), rect(4, 5, 11, 13, [236, 226, 200], 0.1), rect(4, 8, 11, 8, [200, 188, 160]))
+  P.bread = rows((x, y, r) => (Math.hypot((x - 7.5) / 6, (y - 9) / 3.6) <= 1 ? (y < 8 ? noise([226, 168, 90], r) : noise([176, 118, 56], r)) : NONE))
+  P.stew = rows(rect(3, 8, 12, 12, [70, 56, 52]), rect(4, 6, 11, 7, [150, 90, 50]), rect(5, 13, 10, 13, [70, 56, 52]))
+  P.cider = rows(rect(5, 3, 10, 4, [240, 220, 180]), rect(4, 5, 11, 13, [220, 150, 50]), rect(4, 5, 4, 13, [250, 200, 110]))
+  P.pickles = rows(rect(5, 3, 10, 4, [150, 150, 160]), rect(4, 5, 11, 13, [100, 170, 90]), rect(6, 7, 7, 11, [60, 120, 60]), rect(9, 7, 9, 11, [60, 120, 60]))
+  P.cheese = rows((x, y, r) => (y >= 7 && y <= 12 && x >= 2 + (12 - y) * 0 && x <= 13 && y >= 12 - (x - 2) * 0.5 - 4 ? (((x * 3 + y * 5) % 11 === 0) ? [190, 140, 40, 255] : noise([240, 200, 70], r, 0.12)) : NONE))
+  P.driedFish = rows((x, y, r) => (Math.hypot((x - 7) / 5.5, (y - 8) / 2.4) <= 1 || (x >= 11 && x <= 14 && Math.abs(y - 8) <= (x - 10) * 0.9) ? noise([196, 150, 100], r, 0.2) : NONE), rect(4, 7, 4, 7, [30, 30, 30]))
+  P.jerky = rows(rect(3, 6, 12, 9, [120, 62, 46], 0.2), rect(3, 7, 12, 7, [90, 44, 34]), rect(2, 5, 2, 10, [200, 180, 150]))
+  P.bottle = rows(rect(6, 2, 9, 3, [176, 132, 84]), rect(7, 4, 8, 5, [210, 226, 232]), (x, y, r) => (x >= 4 && x <= 11 && y >= 6 && y <= 14 ? (x === 4 || x === 11 || y === 14 || y === 6 ? [210, 226, 232, 255] : [180, 210, 220, 200]) : NONE))
+  const potion = (c) => rows(rect(6, 2, 9, 3, [176, 132, 84]), rect(7, 4, 8, 5, [210, 226, 232]), (x, y, r) => (x >= 4 && x <= 11 && y >= 6 && y <= 14 ? (x === 4 || x === 11 || y === 14 || y === 6 ? [210, 226, 232, 255] : mul(c, (x < 7 ? 1.12 : 0.92) + r() * 0.06)) : NONE))
+  P.potionRed = potion([214, 60, 70])
+  P.potionGold = potion([236, 190, 60])
+  P.ringCrystal = rows((x, y, r) => { const d = Math.hypot(x - 7.5, y - 9); return d <= 5 && d >= 3.2 ? noise([220, 188, 90], r, 0.14) : NONE }, rect(6, 2, 9, 5, [150, 220, 250], 0.12))
+  P.amuletSun = rows(rect(7, 1, 8, 5, [90, 70, 50], 0.1), (x, y, r) => (Math.hypot(x - 7.5, y - 9.5) <= 4 ? (Math.hypot(x - 7.5, y - 9.5) < 2.4 ? noise([255, 214, 90], r, 0.1) : noise([200, 160, 60], r, 0.12)) : NONE))
+  P.amuletEmber = rows(rect(7, 1, 8, 5, [90, 70, 50], 0.1), (x, y, r) => (Math.hypot(x - 7.5, y - 9.5) <= 4 ? (Math.hypot(x - 7.5, y - 9.5) < 2.4 ? noise([255, 120, 50], r, 0.1) : noise([180, 60, 40], r, 0.12)) : NONE))
+  P.compass = rows((x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5); return d <= 6.5 ? (d >= 5.4 ? noise([200, 170, 90], r, 0.1) : (Math.abs(x - 7.5) < 1 && y < 8 ? [214, 60, 60, 255] : Math.abs(x - 7.5) < 1 ? [230, 230, 236, 255] : noise([236, 228, 206], r, 0.06))) : NONE })
   return HOME_TILE_NAMES.map((n) => {
     if (!P[n]) throw new Error('no painter for tile ' + n)
     return P[n]

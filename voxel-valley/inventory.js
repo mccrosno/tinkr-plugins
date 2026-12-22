@@ -10,7 +10,8 @@
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
 import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
-import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels, S_IN, CUTS, sawCut, sawProcess } from './containers.js'
+import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels, S_IN, CUTS, sawCut, sawProcess, isFurnace, isStation, tickStation } from './containers.js'
+import { STATIONS, stationProgress } from './stations.js'
 import { displayName } from './itemextra.js'
 
 const el = (tag, cls, text) => {
@@ -120,12 +121,14 @@ export class Inventory {
 
   /** The furnace ran for a frame: its bars move, and the slots are drawn again if they changed. */
   tick(changed) {
-    if (!this.open || this.container?.kind !== 'furnace') return
+    if (!this.open || !this.container || !(isFurnace(this.container) || isStation(this.container))) return
     if (changed) { this.render(); return }
     this.drawLevels()
   }
 
   drawLevels() {
+    if (!this.progEl) return
+    if (isStation(this.container)) { this.progEl.style.width = `${Math.round(stationProgress(this.container) * 100)}%`; return }
     if (!this.fireEl) return
     const { fire, done } = furnaceLevels(this.container)
     this.fireEl.style.height = `${Math.round(fire * 100)}%`
@@ -209,6 +212,12 @@ export class Inventory {
     const toBag = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
     if (arr === this.grid || (box && arr === box)) this.pour(s, this.bag, toBag)
     else if (box && this.container.kind === 'chest') this.pour(s, box, [[0, box.length]])
+    else if (box && isStation(this.container)) {
+      // anything goes into the inputs; the rest moves between hotbar and bag
+      const ins = STATIONS[this.container.kind].ins
+      this.pour(s, box, [[0, ins]])
+      if (s.count && s === arr[i]) this.pour(s, this.bag, i < HOTBAR_SLOTS ? [[HOTBAR_SLOTS, BAG_SLOTS]] : [[0, HOTBAR_SLOTS]])
+    }
     else if (box && this.container.kind === 'sawbench') {
       // anything the saw can cut goes in its top slot; the rest moves between hotbar and bag
       if (CUTS[s.id]) this.pour(s, box, [[S_IN, S_IN + 1]])
@@ -276,6 +285,7 @@ export class Inventory {
 
   after() {
     if (this.container?.kind === 'sawbench') sawProcess(this.container)
+    else if (this.container && isStation(this.container)) tickStation(this.container, 0)
     this.host.changed()
     this.render()
   }
@@ -388,13 +398,25 @@ export class Inventory {
     const c = this.container, box = c.slots
     const top = el('div', 'vv-invtop')
     const head = el('div', 'vv-invhead')
-    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : c.kind === 'sawbench' ? 'Sawbench' : 'Furnace'))
+    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : c.kind === 'sawbench' ? 'Sawbench' : c.kind === 'blast' ? 'Blast furnace' : STATIONS[c.kind]?.name || 'Furnace'))
     top.append(head)
     this.fireEl = this.progEl = null
     if (c.kind === 'chest') {
       const grid = el('div', 'vv-igrid')
       for (let i = 0; i < box.length; i++) grid.append(this.slotEl(box, i))
       top.append(grid)
+      return top
+    }
+    if (isStation(c)) {
+      const st = STATIONS[c.kind]
+      const row = el('div', 'vv-craftrow')
+      for (let i = 0; i < st.ins; i++) row.append(this.slotEl(box, i))
+      const prog = el('div', 'vv-fprog')
+      this.progEl = el('i')
+      prog.append(this.progEl)
+      row.append(prog, this.slotEl(box, st.ins, ' vv-out'))
+      top.append(row, el('div', 'vv-invnote', st.hint))
+      this.drawLevels()
       return top
     }
     if (c.kind === 'sawbench') {
