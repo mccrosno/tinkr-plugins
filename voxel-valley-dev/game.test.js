@@ -301,3 +301,45 @@ describe('autosave', () => {
     expect([held({}), held({ grid: [{ id: AIR, count: 0 }] }), held({ cursor: stack }), held({ grid: [stack] })]).toEqual([false, false, true, true])
   })
 })
+
+describe('item frames', async () => {
+  const { BlockStates } = await load('blockstate.js')
+  const frame = (held, mode) => {
+    const g = aimingAt(W.FRAME, held)
+    g.states = new BlockStates()
+    g.changeState = (x, y, z, patch) => g.states.set(x, y, z, patch)
+    g.editsDirty = false
+    if (mode === 'creative') { g.survival.mode = 'creative'; g.hotbar[0] = held }
+    return g
+  }
+  test('holding something and right-clicking puts one of it in the frame', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.TORCH)
+    expect(g.survival.bag[0].count).toBe(2)
+  })
+  test('a second thing swaps with the first, which goes back to your bag', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    g.survival.bag[1] = { id: W.LANTERN, count: 1 }
+    g.slot = 1
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.LANTERN)
+    expect(g.survival.count(W.TORCH)).toBe(3)
+  })
+  test('empty hands take the thing out', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    g.survival.bag[0] = { id: W.AIR, count: 0 }
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.AIR)
+    expect(g.survival.count(W.TORCH)).toBe(1) // the two left in the bag were swapped for air in the test; the framed one came back
+  })
+  test('in Creative, holding what is already shown empties the frame', () => {
+    const g = frame(W.TORCH, 'creative')
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.TORCH)
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.AIR)
+  })
+})

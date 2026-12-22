@@ -1687,12 +1687,12 @@ export class Game {
       if (py + 1 >= H || !free(px, py + 1, pz)) { this.flash('There is no room for a door there'); return null }
       return [[px, py, pz, id, { f }], [px, py + 1, pz, DOOR_TOP, null]]
     }
-    if (shape === 'ladder') {
+    if (shape === 'ladder' || shape === 'frame') {
       // fixed to the wall you aimed at, or failing that to any whole block beside it
       let face = FACING_VEC.findIndex(([dx, dz]) => px + dx === hit.x && pz + dz === hit.z && py === hit.y)
       const wall = (i) => occludes(w.get(px + FACING_VEC[i][0], py, pz + FACING_VEC[i][1]))
       if (face < 0 || !wall(face)) face = [0, 1, 2, 3].find(wall) ?? -1
-      if (face < 0) { this.flash('Ladders need a wall to be fixed to'); return null }
+      if (face < 0) { this.flash(shape === 'frame' ? 'Frames hang on a wall' : 'Ladders need a wall to be fixed to'); return null }
       return [[px, py, pz, id, { f: face }]]
     }
     // slabs, stairs and trapdoors sit in the top half when aimed at from below, or at the upper half of a side
@@ -1731,6 +1731,35 @@ export class Game {
     const text = sign ? this.states.get(hit.x, hit.y, hit.z)?.t || 'A blank sign. Right-click to write on it' : ''
     if (this.signLabel.textContent !== text) this.signLabel.textContent = text
     this.signLabel.hidden = !sign
+  }
+
+  /** The id of the thing in the item frame at a cell (AIR when it is empty). */
+  frameItem(x, y, z) {
+    return this.states.get(x, y, z)?.s?.[0]?.id ?? AIR
+  }
+
+  /**
+   * Right-click an item frame. Holding something puts one of it in the frame (the thing that was there goes
+   * back to your bag, or drops); with empty hands in Survival, you take out what is in it. In Creative, the
+   * block you hold is shown, and holding what is already there empties the frame.
+   */
+  useFrame(hit) {
+    const { x, y, z } = hit
+    const was = this.frameItem(x, y, z)
+    const held = this.selectedId()
+    const surv = this.survival.on
+    let now = was
+    if (held !== AIR && held !== was) now = held
+    else if (surv ? held === AIR : held === was) now = AIR
+    if (now === was) return
+    if (surv) {
+      if (now !== AIR) this.survival.take(this.slot)
+      if (was !== AIR && !this.survival.add(was)) this.drops.spawn(was, 1, x + 0.5, y + 0.5, z + 0.5)
+      this.drawHotbar()
+    }
+    this.changeState(x, y, z, { s: now === AIR ? null : [{ id: now, count: 1, wear: 0 }] })
+    this.editsDirty = true
+    this.sfx.play('place', 'wood')
   }
 
   /** Opens the box for writing on the sign at a cell. */
@@ -1780,6 +1809,7 @@ export class Game {
     if (OPENS.includes(shapeOf(hit.id))) { this.toggleDoor(hit); return true }
     if (SEATS.includes(shapeOf(hit.id))) { this.sitOn(hit); return true }
     if (shapeOf(hit.id) === 'sign') { this.openSign(hit); return true }
+    if (shapeOf(hit.id) === 'frame') { this.useFrame(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -1906,6 +1936,8 @@ export class Game {
 
   dig(hit, harvest = true) {
     const w = this.world
+    // what hangs in an item frame comes out with it (the block's memory goes when the block does)
+    const framed = shapeOf(hit.id) === 'frame' ? this.frameItem(hit.x, hit.y, hit.z) : AIR
     // a door comes apart as a whole, broken from its bottom half
     if (hit.id === DOOR_TOP) hit = { ...hit, y: hit.y - 1, id: DOOR }
     if (hit.id === DOOR && w.get(hit.x, hit.y + 1, hit.z) === DOOR_TOP) this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
@@ -1923,6 +1955,7 @@ export class Game {
     if (hit.id === CACHE) this.openCache(hit)
     if (hit.id === NEST && harvest) this.breakNest(hit)
     if (kindOf(hit.id)) this.spillContainer(`${hit.x},${hit.y},${hit.z}`)
+    if (framed !== AIR && this.survival.on) this.drops.spawn(framed, 1, hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)
     const got = [hit.id]
     // plants resting on it fall too
     const above = w.get(hit.x, hit.y + 1, hit.z)

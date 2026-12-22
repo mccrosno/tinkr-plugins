@@ -8,7 +8,7 @@ import {
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
   CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS, COLORS
 } from './blocks.js'
-import { boxesFor, FACING_VEC, JOINS } from './shapes.js'
+import { boxesFor, FACING_VEC, JOINS, turnBox } from './shapes.js'
 export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
@@ -1196,8 +1196,14 @@ const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
  * the cell, so a slab's side shows half a plank and a door's edge a thin strip of its picture.
  */
 function meshShaped(out, n, world, wx, wy, wz, id, ri) {
-  const boxes = world.shapeAt(wx, wy, wz)
+  let boxes = world.shapeAt(wx, wy, wz)
   if (!boxes) return n
+  if (SHAPE_OF[id] === 'frame') {
+    // what is in a frame is a thin picture just in front of its back board: a seventh number on a box names its own tile
+    const held = world.states?.get(wx, wy, wz)?.s?.[0]
+    const tile = held && BLOCKS[held.id]?.tiles ? BLOCKS[held.id].tiles[held.id && BLOCKS[held.id].item ? 0 : 1] : -1
+    if (tile >= 0) boxes = [...boxes, [...turnBox([0.25, 0.25, 0.0625, 0.75, 0.75, 0.09375], world.states.facing(wx, wy, wz)), tile]]
+  }
   const ids = regIds, sky = regSky, blk = regBlk
   for (const b of boxes) {
     for (let f = 0; f < 6; f++) {
@@ -1209,7 +1215,7 @@ function meshShaped(out, n, world, wx, wy, wz, id, ri) {
       let s = sky[ri], l = blk[ri]
       if (ny >= H) s = 15
       else if (ny >= 0) { if (sky[fi] > s) s = sky[fi]; if (blk[fi] > l) l = blk[fi] }
-      const tile = BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+      const tile = b[6] ?? BLOCK_TILES[id * 3 + FACE_SLOT[f]]
       const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
       const corners = FACES[f].corners
       for (let m = 0; m < 6; m++) {
@@ -2231,6 +2237,14 @@ for (let family = 0; family < 5; family++) {
     )
   }
 }
+
+// 246 item frame: a wooden frame round a cream mat (the thing in it is drawn over the middle)
+PAINTERS.push((x, y, r) => {
+  const d = Math.min(x, y, 15 - x, 15 - y)
+  if (d <= 1) return mul([140, 98, 58], (d === 0 ? 0.85 : 1.05) + r() * 0.06)
+  if (d === 2) return mul([96, 66, 40], 1)
+  return mul([232, 222, 196], 0.94 + r() * 0.06)
+})
 
 /** How many tile pictures there are, for checking that no block points past the last one. */
 export const PAINTER_COUNT = PAINTERS.length

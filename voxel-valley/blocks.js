@@ -197,3 +197,6 @@ COLORS.forEach(([name], i) => {
   add(CLAY_TILE_IDS, { name: `${name} clay tile`, tiles: [tile(2), tile(2), tile(2)], sound: 'hard' })
   add(PLASTER_IDS, { name: `${name} plaster`, tiles: [tile(3), tile(3), tile(3)], sound: 'hard' })
 })
+/** The item frame is added after the colours so none of their numbers move. It holds one thing, shown in it. */
+BLOCKS.push({ name: 'Item frame', tiles: [COLOR_TILE0 + 80, COLOR_TILE0 + 80, COLOR_TILE0 + 80], shape: 'frame', clear: true, icon: 'flat', sound: 'wood' })
+export const FRAME = BLOCKS.length - 1
