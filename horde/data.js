@@ -77,10 +77,25 @@ export const WEAPONS = {
   meteor: {
     id: 'meteor', name: 'Starfall', cost: 600, icon: 'M14 10m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M10 14L3 21M7 12l-4 4',
     levels: ['Calls a falling star down on a random creature.', 'One more star.', 'A bigger blast.', '+30% damage.', 'One more star.', 'Falls 20% faster.', '+30% damage.', 'One more star.'],
-    evo: { passive: 'growth', name: 'Cataclysm', text: 'Two more stars, each a much bigger blast.' },
+    evo: { passive: 'growth', name: 'Cataclysm', text: 'One more star, each a much bigger blast.' },
+  },
+  water: {
+    id: 'water', name: 'Holy water', cost: 500, icon: 'M12 3C8 9 6 12 6 15a6 6 0 0 0 12 0c0-3-2-6-6-12z',
+    levels: ['Hurls a flask that leaves a blessed puddle. It burns and slows whatever stands in it.', 'A wider puddle.', 'One more flask.', 'The puddle lasts longer.', 'Throws 15% faster.', '+30% damage and one more flask.', 'A wider puddle.', '+30% damage.'],
+    evo: { passive: 'magnet', name: 'Blessed font', text: 'Huge puddles that also heal you while you stand in them.' },
+  },
+  crows: {
+    id: 'crows', name: 'Murder of crows', cost: 750, icon: 'M3 14c3-6 8-8 12-5l5-2-2 4c1 4-3 8-8 8-3 0-5-2-7-5z',
+    levels: ['Sends two crows after the nearest creatures. They dive through the dark and find their mark.', 'One more crow.', '+30% damage.', 'Crows peck through one more creature.', 'One more crow.', 'Calls them 15% faster.', '+30% damage.', 'Two more crows.'],
+    evo: { passive: 'swift', name: 'Unkindness', text: 'A flock that never loses a target, striking harder and through more.' },
+  },
+  beam: {
+    id: 'beam', name: 'Lantern beam', cost: 900, icon: 'M4 12l16-7v14zM2 10h2v4H2z',
+    levels: ['A beam of lantern light sweeps across the dark, burning what it touches.', 'A longer beam.', '+30% damage.', 'A second beam opposite the first.', 'Sweeps 15% faster.', '+30% damage.', 'A longer beam.', 'A third beam.'],
+    evo: { passive: 'growth', name: 'Searchlight', text: 'A wide, blinding beam that stuns what it catches.' },
   },
 }
-export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor']
+export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam']
 
 // ---- Passives -----------------------------------------------------------------------------------------------------------
 export const PASSIVES = {

@@ -234,6 +234,8 @@ export function activate(api) {
         boss: () => play('boss', 400, [{ frequency: 98, duration: 600, volume: 0.2, wave: 'triangle' }, { frequency: 147, duration: 500, at: 220, volume: 0.15, wave: 'triangle' }]),
         pulse: () => play('pulse', 300, [{ frequency: 170, duration: 220, volume: 0.07 }]),
         arc: () => play('arc', 140, [{ frequency: 880, duration: 60, volume: 0.04, wave: 'square' }]),
+        splash: () => play('splash', 160, [{ frequency: 620, duration: 70, volume: 0.05, wave: 'triangle' }, { frequency: 420, duration: 90, at: 40, volume: 0.04, wave: 'triangle' }]),
+        crow: () => play('crow', 200, [{ frequency: 300, duration: 70, volume: 0.05, wave: 'sawtooth' }, { frequency: 230, duration: 90, at: 60, volume: 0.04, wave: 'sawtooth' }]),
         meteor: () => play('meteor', 160, [{ frequency: 70, duration: 240, volume: 0.17, wave: 'triangle' }]),
         dash: () => play('dash', 150, [{ frequency: 330, duration: 90, volume: 0.07, wave: 'triangle' }, { frequency: 520, duration: 80, at: 40, volume: 0.05, wave: 'triangle' }]),
         chest: () => play('chest', 300, arpeggio([523, 659, 784], 70, 220, 0.14)),
@@ -700,6 +702,8 @@ export function activate(api) {
             case EV.PULSE: sound.pulse(); break
             case EV.ARC: sound.arc(); break
             case EV.METEOR: sound.meteor(); break
+            case EV.SPLASH: sound.splash(); break
+            case EV.CROW: sound.crow(); break
             case EV.DASH: sound.dash(); break
             case EV.CHEST: sound.chest(); break
             case EV.EVOLVE: sound.evolve(); break

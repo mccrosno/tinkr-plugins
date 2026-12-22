@@ -234,6 +234,7 @@ export class Renderer {
     this.drawLight(ctx, G, time)
     this.drawPickups(ctx, G, time)
     this.drawPulse(ctx, G)
+    this.drawPuddles(ctx, G, time)
     this.drawMeteors(ctx, G)
     this.drawEnemyGlows(ctx, G, time)
     this.drawEnemies(ctx, G, time)
@@ -367,6 +368,46 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over'
   }
 
+  drawPuddles(ctx, G, time) {
+    for (let i = 0; i < G.uN; i++) {
+      const f = Math.min(1, G.ut[i] / 0.8), r = G.ur[i], x = G.ux[i], y = G.uy[i]
+      const evo = G.wev.water
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.fillStyle = evo ? `rgba(255,236,150,${0.1 * f})` : `rgba(110,200,255,${0.11 * f})`
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0, 0, TAU); ctx.fill()
+      ctx.strokeStyle = evo ? `rgba(255,244,200,${0.55 * f})` : `rgba(190,235,255,${0.5 * f})`; ctx.lineWidth = 1.5
+      const w = (time * 0.7 + i * 0.3) % 1
+      ctx.beginPath(); ctx.ellipse(x, y, r * (0.5 + 0.5 * w), r * 0.8 * (0.5 + 0.5 * w), 0, 0, TAU); ctx.globalAlpha = 1 - w; ctx.stroke(); ctx.globalAlpha = 1
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.8, 0, 0, TAU); ctx.stroke()
+      ctx.globalCompositeOperation = 'source-over'
+    }
+  }
+
+  drawBeam(ctx, G) {
+    if (G.bmT <= 0) return
+    const f = Math.min(1, G.bmT / 0.2, (G.bmDur - G.bmT) / 0.12 + 0.3)
+    ctx.globalCompositeOperation = 'lighter'
+    for (let q = 0; q < G.bmN; q++) {
+      const a = G.bmA + (q / G.bmN) * TAU, L = G.bmLen, half = G.bmEvo ? 0.2 : 0.12
+      const g = ctx.createRadialGradient(G.px, G.py, 6, G.px, G.py, L)
+      g.addColorStop(0, `rgba(255,240,190,${0.65 * f})`); g.addColorStop(1, 'rgba(255,200,90,0)')
+      ctx.fillStyle = g
+      ctx.beginPath(); ctx.moveTo(G.px, G.py); ctx.arc(G.px, G.py, L, a - half, a + half); ctx.closePath(); ctx.fill()
+      ctx.strokeStyle = `rgba(255,250,225,${0.7 * f})`; ctx.lineWidth = 2
+      ctx.beginPath(); ctx.moveTo(G.px, G.py); ctx.lineTo(G.px + Math.cos(a) * L, G.py + Math.sin(a) * L); ctx.stroke()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+  }
+
+  drawCrow(ctx, x, y, ang, flap) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang)
+    const w = 6 + 4 * flap
+    ctx.fillStyle = '#0d0810'; ctx.strokeStyle = '#6b4a8a'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-4, -w); ctx.lineTo(-2, 0); ctx.lineTo(-4, w); ctx.closePath(); ctx.fill(); ctx.stroke()
+    ctx.fillStyle = '#ffd86b'; ctx.fillRect(7, -1, 3, 2)
+    ctx.restore()
+  }
+
   drawMeteors(ctx, G) {
     for (let i = 0; i < G.metN; i++) {
       const f = Math.max(0, G.mt[i] / 0.75), x = G.mx[i], y = G.my[i], r = G.mr[i]
@@ -439,12 +480,12 @@ export class Renderer {
     ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(160,230,255,0.55)'; ctx.lineWidth = 3
     ctx.beginPath()
     for (let b = 0; b < G.pn; b++) {
-      if (G.pk[b] === 1) continue
+      if (G.pk[b] !== 0) continue
       ctx.moveTo(G.px_[b] - G.pvx[b] * 0.045, G.py_[b] - G.pvy[b] * 0.045); ctx.lineTo(G.px_[b], G.py_[b])
     }
     ctx.stroke(); ctx.lineCap = 'butt'
     for (let b = 0; b < G.pn; b++) {
-      if (G.pk[b] === 1) continue
+      if (G.pk[b] !== 0) continue
       ctx.drawImage(this.bolt, G.px_[b] - 8, G.py_[b] - 8, 16, 16)
     }
     ctx.globalCompositeOperation = 'source-over'
@@ -456,6 +497,12 @@ export class Renderer {
       ctx.save(); ctx.translate(G.px_[b], G.py_[b]); ctx.rotate(G.prot[b])
       ctx.drawImage(evoG ? this.glaiveE : this.glaive, -u / 2, -u / 2, u, u); ctx.restore()
     }
+    // crows
+    for (let b = 0; b < G.pn; b++) {
+      if (G.pk[b] !== 2) continue
+      this.drawCrow(ctx, G.px_[b], G.py_[b], Math.atan2(G.pvy[b], G.pvx[b]), Math.abs(Math.sin(time * 18 + b)))
+    }
+    this.drawBeam(ctx, G)
     // the thurible: flaming censers swinging around you
     if (G.bladeN) {
       for (let k = 0; k < G.bladeN; k++) {

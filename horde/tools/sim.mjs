@@ -34,7 +34,7 @@ function scoreChoice(c) {
 }
 
 for (let r = 0; r < runs; r++) {
-  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor'] })
+  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam'] })
   g.claudeTarget = claude
   let safety = 0
   while (g.state !== 'over' && g.t < 420 && safety++ < 60 * 600) {

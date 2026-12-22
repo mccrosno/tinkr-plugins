@@ -13,12 +13,12 @@ export const ARENA = 2200
 export const WALL = 44 // the band of forest around the edge that nobody can enter
 const CELL = 64
 const GW = Math.ceil(ARENA / CELL)
-const MAXE = 620, MAXP = 300, MAXB = 180, MAXG = 420, MAXPART = 560, MAXNUM = 48, MAXLZ = 40, MAXMET = 16, MAXCH = 8
+const MAXE = 620, MAXP = 300, MAXB = 180, MAXG = 420, MAXPART = 560, MAXNUM = 48, MAXLZ = 40, MAXMET = 16, MAXPUD = 14, MAXCH = 8
 export const STEP = 1 / 60
 const PR = 9
 
 export const EV = {
-  SHOOT: 1, KILL: 2, GEM: 3, HURT: 4, LEVEL: 5, WAVE: 6, BOSS: 7, WIN: 8, LOSE: 9, PULSE: 10, ARC: 11, METEOR: 12,
+  SHOOT: 1, KILL: 2, GEM: 3, HURT: 4, LEVEL: 5, WAVE: 6, BOSS: 7, WIN: 8, LOSE: 9, PULSE: 10, ARC: 11, METEOR: 12, SPLASH: 20, CROW: 21,
   DASH: 13, CHEST: 14, EVOLVE: 15, ELITE: 16, HEART: 17, BLADE: 18, CRIT: 19,
 }
 
@@ -62,6 +62,9 @@ export class Game {
     this.rR = f(6); this.rM = f(6); this.rDm = f(6); this.rOn = new Uint8Array(6); this.rHit = new Int16Array(6); this.rEvo = new Uint8Array(6); this.rDelay = f(6)
     // ---- Meteors ----
     this.mx = f(MAXMET); this.my = f(MAXMET); this.mt = f(MAXMET); this.mdm = f(MAXMET); this.mr = f(MAXMET)
+    // ---- Holy water puddles and the lantern beam ----
+    this.ux = f(MAXPUD); this.uy = f(MAXPUD); this.ut = f(MAXPUD); this.ur = f(MAXPUD); this.ud = f(MAXPUD); this.uk = f(MAXPUD); this.uf = f(MAXPUD); this.uN = 0
+    this.bmT = 0; this.bmDur = 1; this.bmA = 0; this.bmDmg = 0; this.bmLen = 0; this.bmN = 0; this.bmTick = 0; this.bmEvo = 0; this.bmDir = 1; this.bmCd = 0
     // ---- Effects ----
     this.qx = f(MAXPART); this.qy = f(MAXPART); this.qvx = f(MAXPART); this.qvy = f(MAXPART); this.ql = f(MAXPART); this.qm = f(MAXPART)
     this.qs = f(MAXPART); this.qc = new Uint8Array(MAXPART)
@@ -94,7 +97,7 @@ export class Game {
     this.state = 'play'
     this.t = 0; this.frame = 0; this.kills = 0; this.bossKills = 0; this.evolutions = 0; this.won = false; this.score = 0; this.embers = 0; this.peak = 0
     this.n = 0; this.pn = 0; this.bn = 0; this.gn = 0; this.chn = 0; this.idc = 0; this.gridN = 0
-    this.partN = 0; this.numN = 0; this.lzN = 0; this.metN = 0
+    this.partN = 0; this.numN = 0; this.lzN = 0; this.metN = 0; this.uN = 0; this.bmT = 0; this.bmCd = 0
     this.rOn.fill(0)
     this.px = ARENA / 2; this.py = ARENA / 2; this.vx = 0; this.vy = 0; this.inv = 0; this.hurtT = 0
     this.fx = 1; this.fy = 0
@@ -487,6 +490,7 @@ export class Game {
     this.updateProj(dt)
     this.updateBullets(dt)
     this.updateMeteors(dt)
+    this.updatePuddles(dt)
     this.updatePickups(dt)
     this.updateChests(dt)
     this.updateFx(dt)
@@ -704,6 +708,9 @@ export class Game {
         case 'arc': if ((this.wcd.arc -= dt) <= 0) this.fireArc(lv, evo); break
         case 'glaive': if ((this.wcd.glaive -= dt) <= 0) this.fireGlaive(lv, evo); break
         case 'meteor': if ((this.wcd.meteor -= dt) <= 0) this.fireMeteor(lv, evo); break
+        case 'water': if ((this.wcd.water -= dt) <= 0) this.fireWater(lv, evo); break
+        case 'crows': if ((this.wcd.crows -= dt) <= 0) this.fireCrows(lv, evo); break
+        case 'beam': this.updateBeam(dt, lv, evo); break
         default: break
       }
     }
@@ -865,6 +872,139 @@ export class Game {
     }
   }
 
+  // ---- Holy water: flasks that leave burning, slowing puddles ----
+  fireWater(lv, evo) {
+    const count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 6 ? 1 : 0) + (evo ? 1 : 0)
+    const radius = 44 * (1 + (lv >= 2 ? 0.2 : 0) + (lv >= 7 ? 0.2 : 0)) * this.area * (evo ? 1.4 : 1)
+    const dmg = 6 * (1 + (lv >= 6 ? 0.3 : 0) + (lv >= 8 ? 0.3 : 0)) * this.dmgMul
+    const life = 4 + (lv >= 4 ? 1.5 : 0) + (evo ? 1 : 0)
+    for (let k = 0; k < count && this.uN < MAXPUD; k++) {
+      let x = this.px + (Math.random() - 0.5) * 160, y = this.py + (Math.random() - 0.5) * 160
+      for (let tries = 0; tries < 10; tries++) {
+        const j = (Math.random() * this.n) | 0
+        if (this.ehp[j] > 0 && Math.abs(this.ex[j] - this.px) < 260 && Math.abs(this.ey[j] - this.py) < 200) { x = this.ex[j]; y = this.ey[j]; break }
+      }
+      const i = this.uN++
+      this.ux[i] = clamp(x, 20, ARENA - 20); this.uy[i] = clamp(y, 20, ARENA - 20); this.ut[i] = life; this.uf[i] = life
+      this.ur[i] = radius; this.ud[i] = dmg; this.uk[i] = 0
+      this.burst(this.ux[i], this.uy[i], 10, PC.CYAN, 120, 0.4, 2.4)
+    }
+    this.wcd.water = 3.4 * (lv >= 5 ? 0.85 : 1) * this.cdMul
+    this.emit(EV.SPLASH)
+  }
+
+  updatePuddles(dt) {
+    const evo = this.wev.water
+    for (let i = this.uN - 1; i >= 0; i--) {
+      this.ut[i] -= dt
+      if (this.ut[i] <= 0) {
+        const l = --this.uN
+        if (i !== l) { this.ux[i] = this.ux[l]; this.uy[i] = this.uy[l]; this.ut[i] = this.ut[l]; this.ur[i] = this.ur[l]; this.ud[i] = this.ud[l]; this.uk[i] = this.uk[l]; this.uf[i] = this.uf[l] }
+        continue
+      }
+      this.uk[i] -= dt
+      if (this.uk[i] <= 0) {
+        this.uk[i] = 0.4
+        this.hitNear(this.ux[i], this.uy[i], this.ur[i], this.ud[i], 0)
+        const r = this.ur[i] + ER[0], { ex, ey, ehp, eslow } = this
+        for (let j = 0; j < this.n; j++) {
+          if (ehp[j] <= 0) continue
+          const dx = ex[j] - this.ux[i], dy = ey[j] - this.uy[i]
+          if (dx * dx + dy * dy < r * r) eslow[j] = 0.6
+        }
+      }
+      if (evo) {
+        const dx = this.px - this.ux[i], dy = this.py - this.uy[i]
+        if (dx * dx + dy * dy < this.ur[i] * this.ur[i]) this.php = Math.min(this.pmax, this.php + 2.5 * dt)
+      }
+    }
+  }
+
+  // ---- Crows: homing birds that dive through the horde ----
+  fireCrows(lv, evo) {
+    const j0 = this.nearestTo(this.px, this.py, 380, 0)
+    if (j0 < 0) { this.wcd.crows = 0.15; return }
+    const count = 2 + (lv >= 2 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 8 ? 2 : 0) + (evo ? 1 : 0)
+    const dmg = 9 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 7 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.15 : 1)
+    const pierce = 2 + (lv >= 4 ? 1 : 0) + (evo ? 1 : 0)
+    const base = Math.atan2(this.ey[j0] - this.py, this.ex[j0] - this.px)
+    for (let k = 0; k < count; k++) {
+      const ang = base + (k - (count - 1) / 2) * 0.7
+      const i = this.addBolt(this.px, this.py, Math.cos(ang) * 260, Math.sin(ang) * 260, dmg, pierce, 6 * (1 + 0.4 * (this.area - 1)))
+      if (i < 0) break
+      this.pk[i] = 2; this.plf[i] = 2.6; this.ptk[i] = 0
+    }
+    this.wcd.crows = 3.0 * (lv >= 6 ? 0.85 : 1) * this.cdMul
+    this.emit(EV.CROW)
+  }
+
+  /** Steer a crow toward the nearest creature (looked up a few times a second, not every frame). */
+  steerCrow(b, dt) {
+    if ((this.ptk[b] -= dt) <= 0) {
+      this.ptk[b] = 0.12
+      const j = this.nearestTo(this.px_[b], this.py_[b], this.wev.crows ? 600 : 320, 0)
+      this.prot[b] = j
+    }
+    const j = this.prot[b]
+    if (j >= 0 && this.ehp[j] > 0) {
+      const want = Math.atan2(this.ey[j] - this.py_[b], this.ex[j] - this.px_[b])
+      const cur = Math.atan2(this.pvy[b], this.pvx[b])
+      let d = want - cur
+      while (d > Math.PI) d -= TAU
+      while (d < -Math.PI) d += TAU
+      const turn = clamp(d, -6 * dt, 6 * dt) * (this.wev.crows ? 1.4 : 1)
+      const sp = 300 + (this.wev.crows ? 60 : 0)
+      this.pvx[b] = Math.cos(cur + turn) * sp; this.pvy[b] = Math.sin(cur + turn) * sp
+    }
+  }
+
+  // ---- Lantern beam: a cone of light that sweeps around you ----
+  updateBeam(dt, lv, evo) {
+    const n = 1 + (lv >= 4 ? 1 : 0) + (lv >= 8 ? 1 : 0)
+    if (this.bmT > 0) {
+      this.bmT -= dt
+      this.bmA += this.bmDir * (2.2 / this.bmDur) * dt
+      this.bmTick -= dt
+      if (this.bmTick <= 0) {
+        this.bmTick = 0.09
+        const step = this.bmLen / 5, w = evo ? 22 : 13
+        for (let q = 0; q < this.bmN; q++) {
+          const a = this.bmA + (q / this.bmN) * TAU
+          for (let k = 1; k <= 5; k++) {
+            const x = this.px + Math.cos(a) * step * k, y = this.py + Math.sin(a) * step * k
+            this.hitNear(x, y, w * (0.6 + 0.12 * k) * this.area, this.bmDmg, 40)
+            if (evo) this.stunNear(x, y, w * (0.6 + 0.12 * k) * this.area)
+          }
+        }
+      }
+      return
+    }
+    this.bmCd -= dt
+    if (this.bmCd > 0) return
+    const j = this.nearestTo(this.px, this.py, 330, 0)
+    if (j < 0) { this.bmCd = 0.15; return }
+    this.bmN = n; this.bmEvo = evo ? 1 : 0
+    this.bmLen = 150 * (1 + (lv >= 2 ? 0.2 : 0) + (lv >= 7 ? 0.2 : 0)) * this.area * (evo ? 1.25 : 1)
+    this.bmDmg = 5 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 6 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.2 : 1)
+    this.bmDur = (evo ? 1.3 : 1.0) * (lv >= 5 ? 0.85 : 1)
+    this.bmT = this.bmDur
+    this.bmDir = Math.random() < 0.5 ? 1 : -1
+    const base = Math.atan2(this.ey[j] - this.py, this.ex[j] - this.px)
+    this.bmA = base - this.bmDir * 1.1
+    this.bmTick = 0
+    this.bmCd = this.bmDur + 1.8 * this.cdMul
+    this.emit(EV.ARC)
+  }
+
+  stunNear(x, y, radius) {
+    const { ex, ey, ehp, et, esz, esi } = this
+    for (let j = 0; j < this.n; j++) {
+      if (ehp[j] <= 0 || et[j] >= 7) continue
+      const dx = ex[j] - x, dy = ey[j] - y, rr = radius + ER[et[j]] * esz[j]
+      if (dx * dx + dy * dy < rr * rr) { esi[j] = Math.max(esi[j], 0.3); this.eslow[j] = Math.max(this.eslow[j], 0.8) }
+    }
+  }
+
   /** Damage everything whose body touches a circle. */
   hitNear(x, y, radius, dmg, knock) {
     const { ex, ey, ehp, et, esz, cellStart, cellItems } = this
@@ -904,6 +1044,7 @@ export class Game {
     const { ex, ey, ehp, et, esz, eid, cellStart, cellItems, phit } = this
     for (let b = this.pn - 1; b >= 0; b--) {
       if (this.pk[b] === 1) { this.updateGlaive(b, dt); continue }
+      if (this.pk[b] === 2) this.steerCrow(b, dt)
       const x = (this.px_[b] += this.pvx[b] * dt), y = (this.py_[b] += this.pvy[b] * dt)
       if ((this.plf[b] -= dt) <= 0 || x < -30 || y < -30 || x > ARENA + 30 || y > ARENA + 30) { this.removeProj(b); continue }
       const br = this.prd[b]
