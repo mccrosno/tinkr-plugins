@@ -9,6 +9,7 @@ import {
   STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY, WALL_STONE, WALL_BRICK,
   WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE, CHAIR, SIGN, POLISHED, MARBLE, GRANITE, SLATE, LIMESTONE, SHUTTER, ROPE, SCAFFOLD,
   RUG_CREAM, RUG_RED, RUG_BLUE, RUG_GREEN, THRONE, EMBERBLOOM, SKYBELL,
+  SAWBENCH, DYE_IDS, WOOL_IDS, STAINED_IDS, CLAY_TILE_IDS, PLASTER_IDS, GOLDGRAIN, BLOSSOM,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
@@ -124,6 +125,29 @@ shaped('Furniture', TABLE, 1, ['PPP', 'S S', 'S S'], { P: WOOD, S: [STICK] })
 // --- nature ---
 shapeless('Nature', MOSS, 1, [SOIL, SOIL, SNOW])
 shapeless('Nature', MOSS, 2, [SOIL, SOIL, MIREMOSS])
+
+// --- colour: dyes from flowers and minerals, mixed, then wool, glass, clay tile and plaster dyed to match ---
+shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P: WOOD })
+{
+  const [WHITE, LIGHT_GREY, GREY, BLACK, BROWN, RED, ORANGE, YELLOW, LIME, GREEN, CYAN, LIGHT_BLUE, BLUE, PURPLE, MAGENTA, PINK] = DYE_IDS
+  // one thing of the right colour makes two dyes
+  for (const [dye, source] of [[WHITE, SNOW], [BLACK, COAL], [BROWN, MUD], [RED, EMBERBLOOM], [YELLOW, GOLDGRAIN], [GREEN, GRASS], [BLUE, SKYBELL], [PINK, BLOSSOM]])
+    shapeless('Colour', dye, 2, [source])
+  // and two dyes mixed make two more of the colour between
+  for (const [dye, a, b] of [[ORANGE, RED, YELLOW], [LIME, GREEN, WHITE], [CYAN, BLUE, GREEN], [LIGHT_BLUE, BLUE, WHITE], [PURPLE, RED, BLUE],
+    [MAGENTA, PURPLE, PINK], [GREY, BLACK, WHITE], [LIGHT_GREY, GREY, WHITE]])
+    shapeless('Colour', dye, 2, [a, b])
+  // the white things: wool is Fluff, glass is Glass, the others are made
+  shapeless('Colour', CLAY_TILE_IDS[0], 2, [CLAY, SNOW])
+  shapeless('Colour', PLASTER_IDS[0], 2, [CLAY, SAND])
+  for (let i = 1; i < 16; i++) {
+    // any wool or glass of another colour can be dyed again
+    shapeless('Colour', WOOL_IDS[i], 1, [WOOL_IDS, DYE_IDS[i]])
+    shapeless('Colour', STAINED_IDS[i], 1, [STAINED_IDS, DYE_IDS[i]])
+    shapeless('Colour', CLAY_TILE_IDS[i], 1, [CLAY_TILE_IDS, DYE_IDS[i]])
+    shapeless('Colour', PLASTER_IDS[i], 1, [PLASTER_IDS, DYE_IDS[i]])
+  }
+}
 
 /** The smallest grid a recipe fits in (2 or 3). */
 export function recipeSize(r) {

@@ -6,7 +6,7 @@ import {
   CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
   GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
-  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS
+  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS, COLORS
 } from './blocks.js'
 import { boxesFor, FACING_VEC, JOINS } from './shapes.js'
 export * from './blocks.js'
@@ -2189,7 +2189,48 @@ PAINTERS.push(
   },
   // 163 throne wood: dark carved wood with a gold line
   (x, y, r) => mul(y % 6 === 0 || x % 8 === 0 ? [226, 178, 70] : [96, 60, 40], 0.92 + r() * 0.1),
+  // 164 sawbench top: planks with a saw lying across them
+  (x, y, r) => {
+    if (y >= 6 && y <= 8 && x >= 2 && x <= 13) return y === 6 ? mul([206, 210, 220], 1) : mul([120, 124, 136], 0.95 + r() * 0.08)
+    if (y === 9 && x >= 2 && x <= 13 && x % 2 === 0) return mul([90, 94, 104], 1)
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return mul([120, 86, 52], 0.95)
+    return mul([206, 160, 104], 0.9 + r() * 0.12)
+  },
+  // 165 sawbench side: a plank frame on two trestles
+  (x, y, r) => {
+    if (y <= 3) return mul([226, 182, 120], 0.9 + r() * 0.1)
+    if (y === 4) return mul([96, 66, 40], 1)
+    if (x <= 2 || x >= 13 || (y > 4 && (x === 7 || x === 8) && y < 8)) return mul([150, 106, 62], 0.9 + r() * 0.1)
+    return mul([120, 86, 52], 0.85 + r() * 0.08)
+  },
 )
+
+// the sixteen colours in each family, in the order blocks.js lays them out: wool, stained glass, clay tile, plaster, dye
+for (let family = 0; family < 5; family++) {
+  for (const [, c] of COLORS) {
+    const dark = c.map((v) => v * 0.7), light = c.map((v) => Math.min(255, v * 1.18 + 14))
+    PAINTERS.push(
+      family === 0 ? (x, y, r, t) => { const [cell, edge] = t.voronoi(x, y); return mul(c, (edge < 0.7 ? 0.82 : 0.95) + cell * 0.06 + r() * 0.05) }
+        : family === 1 ? (x, y) => {
+          if (x === 0 || y === 0 || x === 15 || y === 15) return [...light.map(Math.round), 255]
+          if ((x + y) % 7 === 0 && x > 1 && y > 1 && x < 14 && y < 14) return [...c.map(Math.round), 255]
+          return NONE
+        }
+          : family === 2 ? (x, y, r) => (x % 8 === 0 || y % 8 === 0 ? mul(dark, 1) : mul(c, ((x >> 3) + (y >> 3)) % 2 ? 0.96 : 1.02 + r() * 0.04))
+            : family === 3 ? (x, y, r) => mul(c, 0.95 + r() * 0.07 + (y % 5 === 0 ? -0.04 : 0))
+              : (x, y, r) => {
+                // a small bottle with a cork, full of the colour
+                if (x >= 6 && x <= 9 && y >= 1 && y <= 3) return mul([176, 132, 84], 0.95 + r() * 0.08)
+                if (x >= 7 && x <= 8 && y >= 4 && y <= 5) return [210, 226, 232, 255]
+                if (x >= 4 && x <= 11 && y >= 6 && y <= 14) {
+                  const edge = x === 4 || x === 11 || y === 14 || y === 6
+                  return edge ? [210, 226, 232, 255] : mul(c, (x < 7 ? 1.12 : 0.92) + r() * 0.05)
+                }
+                return NONE
+              },
+    )
+  }
+}
 
 /** How many tile pictures there are, for checking that no block points past the last one. */
 export const PAINTER_COUNT = PAINTERS.length

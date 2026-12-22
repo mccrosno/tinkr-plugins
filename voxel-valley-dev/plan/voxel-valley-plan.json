@@ -113,7 +113,7 @@
 "items": [
   {"id": "materials-and-crafting-workstations-01", "done": false, "text": "Furnace and, later, a faster blast furnace"},
   {"id": "materials-and-crafting-workstations-02", "done": false, "text": "Anvil for repairs and charms"},
-  {"id": "materials-and-crafting-workstations-03", "done": false, "text": "Sawbench and stonecutter for slabs, stairs and carvings"},
+  {"id": "materials-and-crafting-workstations-03", "done": true, "text": "Sawbench and stonecutter for slabs, stairs and carvings"},
   {"id": "materials-and-crafting-workstations-04", "done": false, "text": "Loom for cloth, rugs and banners"},
   {"id": "materials-and-crafting-workstations-05", "done": false, "text": "Dye pot"},
   {"id": "materials-and-crafting-workstations-06", "done": false, "text": "Cooking pot, oven and drying rack"},
@@ -156,7 +156,7 @@
   {"id": "blocks-and-building-materials-and-colour-01", "done": false, "text": "Planks from every tree, including mushroom and mire wood"},
   {"id": "blocks-and-building-materials-and-colour-02", "done": false, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
   {"id": "blocks-and-building-materials-and-colour-03", "done": true, "text": "Marble, granite, slate and limestone"},
-  {"id": "blocks-and-building-materials-and-colour-04", "done": false, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
+  {"id": "blocks-and-building-materials-and-colour-04", "done": true, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
   {"id": "blocks-and-building-materials-and-colour-05", "done": false, "text": "Timber-framed wall blocks"},
   {"id": "blocks-and-building-materials-and-colour-06", "done": false, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}
 ]

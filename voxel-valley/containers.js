@@ -7,7 +7,10 @@
 // The game keeps them in a Map by "x,y,z", next to the block they belong to.
 import {
   BLOCKS, AIR, CHEST, FURNACE, COAL, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, STICK,
-  VENISON, ROAST, TROUT, EEL, GRILLED, SAND, GLASS, RUBBLE, STONE, CLAY, BRICK, MUD,
+  VENISON, ROAST, TROUT, EEL, GRILLED, SAND, GLASS, RUBBLE, STONE, CLAY, BRICK, MUD, SAWBENCH,
+  PALE_PLANKS as PALE_P, BASALT, STONE_TILES, MOSSY_BRICK, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, SLAB_PALE,
+  STAIRS_PALE, POST_PALE, SLAB_BRICK, STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY,
+  WALL_STONE, WALL_BRICK, WALL_TILES, WALL_BASALT, WALL_MOSSY, PLANKS as PLANKS_ID,
 } from './world.js'
 import { stackOf } from './survival.js'
 import { cleanExtra, saveSlot } from './itemextra.js'
@@ -30,14 +33,26 @@ export const FUELS = {
 }
 const MAX_BURN = Math.max(...Object.values(FUELS))
 
-const SIZES = { chest: CHEST_SLOTS, furnace: 3 }
-const BLOCK_OF = { chest: CHEST, furnace: FURNACE }
+// The sawbench: put a block in the top slot and it is cut, as fast as you can take it, into the pieces the
+// saw is set to (a button on its screen changes which). A slab is two cuts from one block, the others one for one.
+export const S_IN = 0, S_OUT = 1
+const FAMILIES = [
+  [PLANKS_ID, SLAB_PLANKS, STAIRS_PLANKS, POST], [PALE_P, SLAB_PALE, STAIRS_PALE, POST_PALE],
+  [STONE, SLAB_STONE, STAIRS_STONE, WALL_STONE], [BRICK, SLAB_BRICK, STAIRS_BRICK, WALL_BRICK],
+  [STONE_TILES, SLAB_TILES, STAIRS_TILES, WALL_TILES], [BASALT, SLAB_BASALT, STAIRS_BASALT, WALL_BASALT],
+  [MOSSY_BRICK, SLAB_MOSSY, STAIRS_MOSSY, WALL_MOSSY],
+]
+/** What each cuttable block can be cut into, as [id, how many]; the saw's setting picks one. */
+export const CUTS = Object.fromEntries(FAMILIES.map(([base, slab, stairs, third]) => [base, [[slab, 2], [stairs, 1], [third, 1]]]))
+
+const SIZES = { chest: CHEST_SLOTS, furnace: 3, sawbench: 2 }
+const BLOCK_OF = { chest: CHEST, furnace: FURNACE, sawbench: SAWBENCH }
 
 const empty = () => ({ id: AIR, count: 0, wear: 0 })
 const isEmpty = (s) => !s || !s.count || s.id === AIR
 
 /** 'chest' or 'furnace' for a block that holds things, else null. */
-export const kindOf = (id) => (id === CHEST ? 'chest' : id === FURNACE ? 'furnace' : null)
+export const kindOf = (id) => (id === CHEST ? 'chest' : id === FURNACE ? 'furnace' : id === SAWBENCH ? 'sawbench' : null)
 /** The block a kind of container is. */
 export const blockOf = (kind) => BLOCK_OF[kind]
 export const isFuel = (id) => FUELS[id] > 0
@@ -46,15 +61,40 @@ export const smeltOf = (id) => SMELTS[id] ?? null
 export function makeContainer(kind) {
   const c = { kind, slots: Array.from({ length: SIZES[kind] }, empty) }
   if (kind === 'furnace') Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
+  if (kind === 'sawbench') c.cut = 0
   return c
 }
 
 /** Whether a player may put this id into slot `i` (a furnace's output only gives, its fuel slot takes only fuel). */
 export function accepts(c, i, id) {
+  if (c.kind === 'sawbench') return i === S_IN && !!CUTS[id]
   if (c.kind !== 'furnace') return true
   if (i === F_OUT) return false
   if (i === F_FUEL) return isFuel(id)
   return true
+}
+
+/** What the saw is set to cut the block in its top slot into: [id, count], or null when it is empty or can't be cut. */
+export function sawCut(c) {
+  const s = c.slots[S_IN]
+  const options = isEmpty(s) ? null : CUTS[s.id]
+  return options ? options[c.cut % options.length] : null
+}
+
+/** Cuts everything in the top slot the saw can, as far as the output slot has room. True if anything changed. */
+export function sawProcess(c) {
+  let changed = false
+  for (let guard = 0; guard < 200; guard++) {
+    const cut = sawCut(c)
+    if (!cut) break
+    const [id, n] = cut, out = c.slots[S_OUT]
+    if (!isEmpty(out) && (out.id !== id || out.count + n > stackOf(id))) break
+    if (isEmpty(out)) c.slots[S_OUT] = { id, count: n, wear: 0 }
+    else out.count += n
+    if (!--c.slots[S_IN].count) c.slots[S_IN] = empty()
+    changed = true
+  }
+  return changed
 }
 
 /** Whether a furnace has something it can smelt and room for what that makes. */
@@ -135,6 +175,7 @@ export function saveContainers(map) {
     const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : saveSlot(s))) }
     // an empty chest needs no saving: it is made again when opened
     if (c.kind === 'furnace') Object.assign(o, { burn: round(c.burn), burnMax: round(c.burnMax), progress: round(c.progress) })
+    else if (c.kind === 'sawbench') o.cut = c.cut
     else if (o.slots.every((s) => s === null)) continue
     out[key] = o
   }
@@ -178,6 +219,7 @@ export function loadContainers(raw, strict = false) {
     }
     const c = makeContainer(v.kind)
     c.slots = slots.map((s) => s || empty())
+    if (v.kind === 'sawbench') c.cut = Number.isInteger(v.cut) && v.cut >= 0 && v.cut < 3 ? v.cut : 0
     if (v.kind === 'furnace') {
       c.burnMax = num(v.burnMax, 0, MAX_BURN)
       c.burn = num(v.burn, 0, c.burnMax)

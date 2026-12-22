@@ -253,3 +253,82 @@ describe('the tile pictures are in the order the blocks expect', () => {
     expect(W.BLOCKS[W.POLISHED].tiles[0]).toBe(151)
   })
 })
+
+describe('the sawbench', async () => {
+  const C = await load('containers.js')
+  test('a sawbench is a container that takes only blocks the saw can cut, and gives only from its output', () => {
+    const c = C.makeContainer('sawbench')
+    expect(C.kindOf(W.SAWBENCH)).toBe('sawbench')
+    expect(c.slots).toHaveLength(2)
+    expect(C.accepts(c, C.S_IN, W.STONE)).toBe(true)
+    expect(C.accepts(c, C.S_IN, W.SAND)).toBe(false)
+    expect(C.accepts(c, C.S_OUT, W.STONE)).toBe(false)
+  })
+  test('a block becomes two slabs, then one stair or one wall as the saw is turned', () => {
+    const c = C.makeContainer('sawbench')
+    c.slots[C.S_IN] = { id: W.STONE, count: 3, wear: 0 }
+    expect(C.sawProcess(c)).toBe(true)
+    expect(c.slots[C.S_OUT]).toEqual({ id: W.SLAB_STONE, count: 6, wear: 0 })
+    expect(c.slots[C.S_IN].count || 0).toBe(0)
+    c.slots[C.S_OUT] = { id: W.AIR, count: 0, wear: 0 }
+    c.cut = 1
+    c.slots[C.S_IN] = { id: W.STONE, count: 2, wear: 0 }
+    C.sawProcess(c)
+    expect(c.slots[C.S_OUT]).toEqual({ id: W.STAIRS_STONE, count: 2, wear: 0 })
+    c.slots[C.S_OUT] = { id: W.AIR, count: 0, wear: 0 }
+    c.cut = 2
+    c.slots[C.S_IN] = { id: W.BRICK, count: 1, wear: 0 }
+    C.sawProcess(c)
+    expect(c.slots[C.S_OUT].id).toBe(W.WALL_BRICK)
+  })
+  test('it stops when the output holds something else, or is full', () => {
+    const c = C.makeContainer('sawbench')
+    c.slots[C.S_OUT] = { id: W.STAIRS_STONE, count: 1, wear: 0 }
+    c.slots[C.S_IN] = { id: W.STONE, count: 2, wear: 0 }
+    expect(C.sawProcess(c)).toBe(false)
+    expect(c.slots[C.S_IN].count).toBe(2)
+    c.slots[C.S_OUT] = { id: W.SLAB_STONE, count: 63, wear: 0 }
+    C.sawProcess(c)
+    expect(c.slots[C.S_IN].count).toBe(2) // two more slabs would make 65
+  })
+  test('the saw setting and the contents are saved and come back', () => {
+    const map = new Map()
+    const c = C.makeContainer('sawbench')
+    c.cut = 2
+    c.slots[C.S_IN] = { id: W.PLANKS, count: 5, wear: 0 }
+    map.set('1,2,3', c)
+    const back = C.loadContainers(C.saveContainers(map), true)
+    expect(back.get('1,2,3').cut).toBe(2)
+    expect(back.get('1,2,3').slots[C.S_IN].count).toBe(5)
+  })
+})
+
+describe('colours and dyes', () => {
+  test('there are sixteen colours of each family and every one can be made', () => {
+    for (const list of [W.DYE_IDS, W.WOOL_IDS, W.STAINED_IDS, W.CLAY_TILE_IDS, W.PLASTER_IDS]) {
+      expect(list).toHaveLength(16)
+      for (const id of list) expect(R.recipesFor(id).length).toBeGreaterThan(0)
+    }
+  })
+  test('every dye can be traced back to something you can find', () => {
+    const base = new Set([W.SNOW, W.COAL, W.MUD, W.EMBERBLOOM, W.GOLDGRAIN, W.GRASS, W.SKYBELL, W.BLOSSOM])
+    const reach = new Set(base)
+    for (let pass = 0; pass < 5; pass++)
+      for (const dye of W.DYE_IDS)
+        for (const r of R.recipesFor(dye)) if (R.ingredientsOf(r).every((id) => reach.has(id))) reach.add(dye)
+    for (const dye of W.DYE_IDS) expect(reach.has(dye)).toBe(true)
+  })
+  test('dye mixes make what they say', () => {
+    const grid = [W.DYE_IDS[5], W.DYE_IDS[7], W.AIR, W.AIR] // red and yellow
+    expect(R.matchRecipe(grid, 2).out).toBe(W.DYE_IDS[6])
+  })
+  test('dyeing wool works on any colour of wool', () => {
+    const blueWool = W.WOOL_IDS[12]
+    expect(R.matchRecipe([blueWool, W.DYE_IDS[5], W.AIR, W.AIR], 2).out).toBe(W.WOOL_IDS[5])
+    expect(R.matchRecipe([W.FLUFF, W.DYE_IDS[5], W.AIR, W.AIR], 2).out).toBe(W.WOOL_IDS[5])
+  })
+  test('stained glass is clear like glass and wool is not', () => {
+    expect(W.BLOCKS[W.STAINED_IDS[5]].clear).toBe(true)
+    expect(W.BLOCKS[W.WOOL_IDS[5]].clear).toBeFalsy()
+  })
+})

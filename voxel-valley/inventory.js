@@ -10,7 +10,7 @@
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
 import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
-import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
+import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels, S_IN, CUTS, sawCut, sawProcess } from './containers.js'
 import { displayName } from './itemextra.js'
 
 const el = (tag, cls, text) => {
@@ -209,6 +209,11 @@ export class Inventory {
     const toBag = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
     if (arr === this.grid || (box && arr === box)) this.pour(s, this.bag, toBag)
     else if (box && this.container.kind === 'chest') this.pour(s, box, [[0, box.length]])
+    else if (box && this.container.kind === 'sawbench') {
+      // anything the saw can cut goes in its top slot; the rest moves between hotbar and bag
+      if (CUTS[s.id]) this.pour(s, box, [[S_IN, S_IN + 1]])
+      if (s.count && s === arr[i] && !CUTS[s.id]) this.pour(s, this.bag, i < HOTBAR_SLOTS ? [[HOTBAR_SLOTS, BAG_SLOTS]] : [[0, HOTBAR_SLOTS]])
+    }
     else {
       const before = s.count
       if (box && smeltOf(s.id) != null) this.pour(s, box, [[F_IN, F_IN + 1]])
@@ -270,6 +275,7 @@ export class Inventory {
   }
 
   after() {
+    if (this.container?.kind === 'sawbench') sawProcess(this.container)
     this.host.changed()
     this.render()
   }
@@ -382,13 +388,30 @@ export class Inventory {
     const c = this.container, box = c.slots
     const top = el('div', 'vv-invtop')
     const head = el('div', 'vv-invhead')
-    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : 'Furnace'))
+    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : c.kind === 'sawbench' ? 'Sawbench' : 'Furnace'))
     top.append(head)
     this.fireEl = this.progEl = null
     if (c.kind === 'chest') {
       const grid = el('div', 'vv-igrid')
       for (let i = 0; i < box.length; i++) grid.append(this.slotEl(box, i))
       top.append(grid)
+      return top
+    }
+    if (c.kind === 'sawbench') {
+      const row = el('div', 'vv-craftrow')
+      const inEl = this.slotEl(box, S_IN)
+      if (isEmpty(box[S_IN])) inEl.title = 'A block to cut: planks of either kind, stone, brick, stone tiles, basalt or mossy brick'
+      const cut = sawCut(c)
+      const options = isEmpty(box[S_IN]) ? null : CUTS[box[S_IN].id]
+      const btn = el('button', 'vv-btn vv-small', cut ? `Cutting: ${BLOCKS[cut[0]].name}${cut[1] > 1 ? ` ×${cut[1]}` : ''}` : 'Saw: put a block in')
+      btn.title = 'Click to change what the saw cuts'
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault(); e.stopPropagation()
+        c.cut = (c.cut + 1) % (options ? options.length : 3)
+        this.after()
+      })
+      row.append(inEl, btn, this.slotEl(box, 1, ' vv-out'))
+      top.append(row)
       return top
     }
     const row = el('div', 'vv-craftrow')

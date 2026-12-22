@@ -21,7 +21,7 @@ export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER
   WALL_TILES = 115, WALL_BASALT = 116, WALL_MOSSY = 117, TORCH = 118, LANTERN = 119, STOOL = 120, BENCH = 121, TABLE = 122, CHAIR = 123, SIGN = 124,
   POLISHED = 125, MARBLE = 126, GRANITE = 127, SLATE = 128, LIMESTONE = 129,
   SHUTTER = 130, ROPE = 131, SCAFFOLD = 132,
-  RUG_CREAM = 133, RUG_RED = 134, RUG_BLUE = 135, RUG_GREEN = 136, THRONE = 137
+  RUG_CREAM = 133, RUG_RED = 134, RUG_BLUE = 135, RUG_GREEN = 136, THRONE = 137, SAWBENCH = 138
 /** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
 export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
 export const BED = COT
@@ -174,4 +174,26 @@ export const BLOCKS = [
   { name: 'Blue rug', tiles: [160, 160, 160], shape: 'rug', clear: true, icon: 'flat', sound: 'soft' },
   { name: 'Green rug', tiles: [161, 161, 161], shape: 'rug', clear: true, icon: 'flat', sound: 'soft' },
   { name: 'Throne', tiles: [162, 163, 163], shape: 'throne', clear: true, icon: 'boxes', sound: 'wood' },
+  { name: 'Sawbench', tiles: [164, 165, 165], sound: 'wood' },
 ]
+
+// ---- colours: sixteen dyes, and wool, stained glass, clay tile and plaster in each ----
+// Each family's pictures follow the sawbench's (tiles 164 and 165) in the atlas: wool, glass, tile, plaster, dye, sixteen each.
+export const COLORS = [
+  ['White', [238, 236, 230]], ['Light grey', [170, 172, 178]], ['Grey', [102, 106, 114]], ['Black', [36, 36, 42]],
+  ['Brown', [124, 84, 52]], ['Red', [190, 52, 52]], ['Orange', [226, 130, 44]], ['Yellow', [236, 206, 64]],
+  ['Lime', [140, 206, 60]], ['Green', [58, 132, 66]], ['Cyan', [48, 160, 168]], ['Light blue', [108, 170, 232]],
+  ['Blue', [56, 84, 190]], ['Purple', [130, 66, 180]], ['Magenta', [196, 76, 176]], ['Pink', [238, 150, 176]],
+]
+export const COLOR_TILE0 = 166
+/** Block ids by colour (the same order as COLORS). White wool is Fluff and white stained glass is Glass. */
+export const DYE_IDS = [], WOOL_IDS = [FLUFF], STAINED_IDS = [GLASS], CLAY_TILE_IDS = [], PLASTER_IDS = []
+COLORS.forEach(([name], i) => {
+  const add = (list, entry) => { BLOCKS.push(entry); list[i] = BLOCKS.length - 1 }
+  const tile = (family) => COLOR_TILE0 + family * 16 + i
+  add(DYE_IDS, { name: `${name} dye`, tiles: [tile(4), tile(4), tile(4)], item: true, sound: 'soft' })
+  if (i > 0) add(WOOL_IDS, { name: `${name} wool`, tiles: [tile(0), tile(0), tile(0)], sound: 'snow' })
+  if (i > 0) add(STAINED_IDS, { name: `${name} stained glass`, tiles: [tile(1), tile(1), tile(1)], clear: true, sound: 'glass' })
+  add(CLAY_TILE_IDS, { name: `${name} clay tile`, tiles: [tile(2), tile(2), tile(2)], sound: 'hard' })
+  add(PLASTER_IDS, { name: `${name} plaster`, tiles: [tile(3), tile(3), tile(3)], sound: 'hard' })
+})
