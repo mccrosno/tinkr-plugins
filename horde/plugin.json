@@ -24,11 +24,30 @@
       "default": true
     },
     {
-      "key": "claudeHorde",
-      "label": "Horde follows Claude",
-      "description": "On: the horde grows while Claude works, you earn more experience while it does, and finished tools drop gems. Off: a steady middle size.",
-      "type": "boolean",
-      "default": true
+      "key": "claudeStrength",
+      "label": "Claude's pull on the horde",
+      "description": "How much Claude working swells the horde (and raises your damage and experience). Off: a steady middle size, no surges.",
+      "type": "select",
+      "default": "normal",
+      "options": [
+        { "value": "off", "label": "Off" },
+        { "value": "low", "label": "Low" },
+        { "value": "normal", "label": "Normal" },
+        { "value": "high", "label": "High" }
+      ]
+    },
+    {
+      "key": "claudeGrace",
+      "label": "Calm at the start of a run",
+      "description": "Claude has no effect on the horde for this long after a run begins, so a busy early game cannot snowball.",
+      "type": "select",
+      "default": "3",
+      "options": [
+        { "value": "0", "label": "None" },
+        { "value": "2", "label": "2 minutes" },
+        { "value": "3", "label": "3 minutes" },
+        { "value": "5", "label": "5 minutes" }
+      ]
     },
     {
       "key": "watch",

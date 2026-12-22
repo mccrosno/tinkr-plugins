@@ -32,7 +32,7 @@ Needs the `agent` permission. Uses `api.agent.busy()`, `api.agent.onDidReceive` 
 - While Claude works, the horde grows over about 100 seconds of work, and you earn up to 25% more experience. Idle Claude thins the horde out.
 - A tool call starts a small pack of ghosts (at most one pack every 5 seconds). A finished tool drops a few souls near you (at most one shower every 2 seconds).
 - When Claude finishes, the game pauses itself, plays a soft chime and shows a "Claude is done" banner. Resume is one click.
-- Turn it off with **Horde follows Claude**; the horde then stays at a steady middle size.
+- Set **Claude's pull on the horde** to Off, Low, Normal or High. Off keeps the horde at a steady middle size. **Calm at the start of a run** (default 3 minutes) keeps Claude from affecting the early game.
 
 ## Settings
 

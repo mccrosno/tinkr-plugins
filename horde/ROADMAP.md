@@ -50,7 +50,7 @@ Not done from section 1: a smarter dodging bot, per-weapon dash limits, boss pow
 9. Rebalance with a smarter bot (dodge look-ahead, dash use, chest seeking); the current bot plays far worse than a person.
 10. Balance-test at several heroes and at claude = 0, 0.5 and 1.
 11. Dash needs a cost or limit.
-12. Check "Horde follows Claude" does not make the game easier when Claude is idle.
+12. Check "Claude's pull on the horde" does not make the game easier when Claude is idle.
 
 ## 2. New weapons (more verbs, not just more bolts)
 Lantern beam (sweeping cone), Grave chain (flail arc), Bone orbit (skulls that explode and re-form), Crow murder (diving crows), Tombstone drop (blocks and crushes), Candle trail (fire line), Holy water (burning puddles), Spirit hounds, Mirror shard (ricochet), Scythe sweep (huge slow arc), Hex mark (mark enemies for extra damage), Rosary (heals on kill), Chime (screen stun), Moth swarm (homing distraction), Pumpkin bomb, Wind gust (push and slow), Vampire bat (orbits, steals health), Cursed doll (decoy that explodes), Gravedigger's spade (close shockwave), Soul lance (charged piercing beam).

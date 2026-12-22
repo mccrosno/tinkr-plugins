@@ -161,10 +161,15 @@ export function activate(api) {
       // Automatic quality: 0 is full, 1 drops the bloom, 2 draws at no more than one pixel per CSS pixel, 3 at three quarters of that.
       // It only ever goes down, and only when frames run slow.
       let quality = 0
-      const cfg = { sound: true, chime: true, tieIn: true, watchAny: false, nums: true, shake: true, glow: true, autoPause: true, diff: 'hard' }
+      const cfg = { sound: true, chime: true, tieIn: true, strength: 1, grace: 180, watchAny: false, nums: true, shake: true, glow: true, autoPause: true, diff: 'hard' }
+      const claudeOn = () => cfg.tieIn && g.t >= cfg.grace
       const readCfg = () => {
         const s = (k, d) => api.settings.get(k, d)
-        cfg.sound = s('sound', true) !== false; cfg.chime = s('chime', true) !== false; cfg.tieIn = s('claudeHorde', true) !== false
+        cfg.sound = s('sound', true) !== false; cfg.chime = s('chime', true) !== false
+        // Claude strength: how much its work swells the horde. Old saves had an on/off switch called claudeHorde.
+        const str = s('claudeStrength', null) || (s('claudeHorde', true) === false ? 'off' : 'normal')
+        cfg.tieIn = str !== 'off'; cfg.strength = { low: 0.5, normal: 1, high: 1.4 }[str] || 1
+        cfg.grace = Math.max(0, Number(s('claudeGrace', '3')) || 0) * 60
         cfg.watchAny = s('watch', 'current') === 'any'; cfg.nums = s('damageNumbers', true) !== false
         cfg.diff = s('difficulty', 'hard'); cfg.shake = s('shake', true) !== false; cfg.glow = s('glow', true) !== false; cfg.autoPause = s('autoPause', true) !== false
         R.opts.glow = cfg.glow && quality < 1; R.opts.shake = cfg.shake; g.showNums = cfg.nums
@@ -292,10 +297,10 @@ export function activate(api) {
           markBusy()
           claude.tool = String(t.name).replace(/^mcp__[^_]+(?:_[^_]+)*__/, '').slice(0, 24) // "mcp__server__tool" becomes "tool"
           // A tool call sends a few extra drifters. Gently: at most one pack every five seconds.
-          if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.surgeAt > 5000) { claude.surgeAt = nowMs(); g.claudeSpawn(toolKind(t.name), 4) }
+          if (claudeOn() && g.state === 'play' && !isHeld() && nowMs() - claude.surgeAt > 5000) { claude.surgeAt = nowMs(); g.claudeSpawn(toolKind(t.name), 4) }
         } else if (t.status === 'error') {
           // A failed tool sends something worse: an elite, at most one every twenty seconds.
-          if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.eliteAt > 20000) { claude.eliteAt = nowMs(); g.claudeElite() }
+          if (claudeOn() && g.state === 'play' && !isHeld() && nowMs() - claude.eliteAt > 20000) { claude.eliteAt = nowMs(); g.claudeElite() }
         } else if (t.status === 'done') {
           // A finished tool is a small gift: a few gems land near you. At most one shower every two seconds.
           if (cfg.tieIn && g.state === 'play' && !isHeld() && nowMs() - claude.gemAt > 2000) { claude.gemAt = nowMs(); g.sprinkle(3) }
@@ -331,7 +336,7 @@ export function activate(api) {
 
       function onClaudeDone(outcome) {
         // A long task that ended well drops a chest by your feet (it waits for you through the pause).
-        if (cfg.tieIn && outcome === 'success' && claude.since && nowMs() - claude.since > 60000 && g.state === 'play') g.claudeChest()
+        if (claudeOn() && outcome === 'success' && claude.since && nowMs() - claude.since > 60000 && g.state === 'play') g.claudeChest()
         doneNote = { outcome: OUTCOME_TEXT[outcome] ? outcome : 'success' }
         notePending = true
         chime(doneNote.outcome)
@@ -731,8 +736,10 @@ export function activate(api) {
         const work = claude.busy ? (nowMs() - claude.since) / 1000 : 0
         g.cl.busy = claude.busy; g.cl.work = work; g.cl.tool = claude.busy ? claude.tool : ''
         // Busy for 100 seconds is the full horde; idle lets it thin out. With the tie-in off, a steady middle.
-        g.claudeLive = !!cfg.tieIn
-        g.claudeTarget = cfg.tieIn ? (claude.busy ? clamp(work / 100, 0, 1) : 0) : 0.3
+        // During the grace period at the start of a run Claude has no effect, same as with the setting off.
+        const live = claudeOn()
+        g.claudeLive = live
+        g.claudeTarget = live ? (claude.busy ? clamp(work / 100, 0, 1) * cfg.strength : 0) : 0.3
       }
 
       const drain = () => {
