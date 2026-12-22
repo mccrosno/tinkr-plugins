@@ -742,6 +742,17 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(bx + 0.5, by + 0.5, bw - 1, 8, 4); ctx.stroke()
     }
 
+    // boss intro card: dark bands slide in, the name rises between them
+    if (G.introT > 0) {
+      const k = G.introT / 2.6, a = Math.min(1, k * 5, (1 - k) * 6 + 0.1), e = 1 - (1 - Math.min(1, (1 - k) * 4)) ** 3
+      const bh = H * 0.1 * e
+      ctx.globalAlpha = Math.max(0, Math.min(1, a)) * 0.8
+      ctx.fillStyle = '#05030a'; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh)
+      ctx.globalAlpha = Math.max(0, Math.min(1, a))
+      this.text(ctx, G.introName.toUpperCase(), W / 2, H * 0.5 + (1 - e) * 14, `800 ${W < 420 ? 22 : 30}px ${sans}`, '#ffb347', 'center')
+      ctx.globalAlpha = 1
+    }
+
     // banner
     if (G.bannerT > 0 && G.banner) {
       const a = Math.min(1, G.bannerT / 0.5, (3.4 - G.bannerT) / 0.3 + 0.3)

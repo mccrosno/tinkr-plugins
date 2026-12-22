@@ -127,7 +127,7 @@ export class Game {
     this.endlessOn = false; this.paid = 0; this.nextEndBoss = 0; this.endBosses = 0
     this.bossAlive = false; this.bossHp = 0; this.bossMax = 1; this.bossName = ''
     this.surgeCool = 0
-    this.banner = ''; this.bannerT = 0
+    this.banner = ''; this.bannerT = 0; this.introT = 0; this.introName = ''
     this.trauma = 0; this.freeze = 0; this.numTok = 0; this.levelFlash = 0
     this.evN = 0
     const heatN = this.heat
@@ -297,6 +297,7 @@ export class Game {
     }
     if (placed < 0) this.spawn(type, clamp(this.px + 220, 60, ARENA - 60), clamp(this.py + 220, 60, ARENA - 60))
     this.banner = `${ENAME[type]} has come for you`; this.bannerT = 3.4
+    this.introT = 2.6; this.introName = ENAME[type]
     this.emit(EV.BOSS)
   }
 
@@ -342,6 +343,7 @@ export class Game {
     // Long thinking slowly buffs you: up to +20% damage while Claude has been at it a while (only when following Claude).
     this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * c : 0))
     if (this.bannerT > 0) this.bannerT -= dt
+    if (this.introT > 0) this.introT -= dt
     // The wall: enemies outgrow a build that stands still. Late health curves upward, and every evolution the player
     // owns makes the dead tougher and more numerous, so a strong build is a threat to them but never a stroll.
     const dread = 1 + 0.18 * this.evolutions
