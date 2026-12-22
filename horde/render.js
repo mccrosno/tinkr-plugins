@@ -254,6 +254,10 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1
     ctx.drawImage(this.vig, 0, 0, W, H)
+    if (G.evKind === 1 && G.state !== 'title') { // blood moon: the whole night goes red for a while
+      const k = Math.min(1, G.evT / 2, (G.evMax - G.evT) / 2 + 0.2)
+      ctx.fillStyle = `rgba(150,10,25,${0.16 * k})`; ctx.fillRect(0, 0, W, H)
+    }
     this.drawScreenFx(ctx, G)
     if (G.state !== 'title') { this.drawArrows(ctx, G, camX, camY); this.drawHud(ctx, G) }
   }

@@ -17,6 +17,13 @@ const MAXE = 620, MAXP = 300, MAXB = 180, MAXG = 420, MAXPART = 560, MAXNUM = 48
 export const STEP = 1 / 60
 const PR = 9
 
+// Timed events: the night turns strange for a while. kind 1 = Blood Moon, 2 = Rat Plague.
+export const EVENTS = [
+  { at: 105, dur: 25, kind: 1, name: 'Blood moon rises' },
+  { at: 170, dur: 16, kind: 2, name: 'The rats are coming' },
+  { at: 255, dur: 30, kind: 1, name: 'Blood moon rises' },
+]
+
 export const EV = {
   SHOOT: 1, KILL: 2, GEM: 3, HURT: 4, LEVEL: 5, WAVE: 6, BOSS: 7, WIN: 8, LOSE: 9, PULSE: 10, ARC: 11, METEOR: 12, SPLASH: 20, CROW: 21,
   DASH: 13, CHEST: 14, EVOLVE: 15, ELITE: 16, HEART: 17, BLADE: 18, CRIT: 19,
@@ -32,7 +39,7 @@ export const BOSS2_AT = 360
 /** How hard a run is, on top of Heat: enemy health, how many come, how hard they hit, and the embers a run pays. */
 export const DIFFICULTY = {
   normal: { hp: 1, spawn: 1, dmg: 1, reward: 1 },
-  hard: { hp: 1.35, spawn: 1.3, dmg: 1.2, reward: 1.3 },
+  hard: { hp: 1.25, spawn: 1.2, dmg: 1.12, reward: 1.3 },
   brutal: { hp: 1.8, spawn: 1.7, dmg: 1.45, reward: 1.7 },
 }
 
@@ -115,6 +122,7 @@ export class Game {
     this.c = 0; this.spawnAcc = 0; this.wave = 0; this.eliteIdx = 0
     this.boss1On = false; this.boss1Done = false; this.boss2On = false; this.bossTime = 0; this.enrage = 0
     this.phase2 = [0, 0]
+    this.evIdx = 0; this.evKind = 0; this.evT = 0; this.evMax = 1
     this.endlessOn = false; this.paid = 0; this.nextEndBoss = 0; this.endBosses = 0
     this.bossAlive = false; this.bossHp = 0; this.bossMax = 1; this.bossName = ''
     this.surgeCool = 0
@@ -209,6 +217,7 @@ export class Game {
 
   pickType() {
     const t = this.t
+    if (this.evKind === 2 && Math.random() < 0.45) return 4
     const wd = Math.min(0.45, Math.max(0, (t - 20) / 120))
     const wg = Math.min(0.3, Math.max(0, (t - 30) / 160))
     const wb = Math.min(0.25, Math.max(0, (t - 35) / 220))
@@ -333,6 +342,14 @@ export class Game {
       this.emit(EV.WAVE)
     }
 
+    // Timed events
+    if (this.evT > 0) { this.evT -= dt; if (this.evT <= 0) { this.evKind = 0; this.evT = 0 } }
+    if (this.evIdx < EVENTS.length && this.t >= EVENTS[this.evIdx].at) {
+      const e = EVENTS[this.evIdx++]
+      this.evKind = e.kind; this.evT = this.evMax = e.dur
+      this.banner = e.name; this.bannerT = 2.6; this.emit(EV.WAVE)
+      if (e.kind === 2) this.spawnGroup(Math.round(10 + 0.05 * this.t), 'swarm', -1)
+    }
     // The steady trickle. Claude working for a long time pushes it from about 65% to 150% of normal.
     let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c) * (1 + 0.12 * this.evolutions)
     if (this.boss1On || this.boss2On) {
@@ -340,6 +357,7 @@ export class Game {
       this.enrage = this.boss2On ? clamp((this.bossTime - 45) / 40, 0, 1) : 0
       rateN *= 0.4 + 0.6 * this.enrage
     }
+    if (this.evKind === 1) rateN *= 1.5
     const cap = Math.floor(250 + 130 * c)
     if (this.n < cap) {
       this.spawnAcc += rateN * dt
@@ -579,7 +597,7 @@ export class Game {
   updateEnemies(dt) {
     const { ex, ey, ekx, eky, ehp, et, ef, ea, eb, ec, ed, eg, edx, edy, esz, eel, esi, eslow } = this
     const px = this.px, py = this.py
-    const spMul = Math.min(1.35, 1 + this.t / 600)
+    const spMul = Math.min(1.35, 1 + this.t / 600) * (this.evKind === 1 ? 1.12 : 1)
     const kdec = Math.exp(-9 * dt)
     for (let i = 0; i < this.n; i++) {
       if (ehp[i] <= 0) continue
@@ -1177,7 +1195,7 @@ export class Game {
 
   updatePickups(dt) {
     const mr2 = this.magnetR * this.magnetR
-    const gain = this.xpMul * (1 + 0.25 * this.c)
+    const gain = this.xpMul * (1 + 0.25 * this.c) * (this.evKind === 1 ? 1.5 : 1)
     let got = false
     for (let i = this.gn - 1; i >= 0; i--) {
       const dx = this.px - this.gx[i], dy = this.py - this.gy[i]
