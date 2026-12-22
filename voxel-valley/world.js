@@ -1404,9 +1404,9 @@ const NONE = [0, 0, 0, 0]
  */
 const TOOL_GRIDS = {
   shovel: [
-    '............ii..', '...........igfi.', '..........ihgffi', '.........iggffei', '........iggffeei', '........igffeei.',
-    '........iffeei..', '.......ibaeei...', '......icbiii....', '.....idbi.......', '....icbi........', '...icbi.........',
-    '..idbi..........', '.icbi...........', 'ibai............', '.ii.............',
+    '............ii..', '..........iihhi.', '.........ihhggfi', '........ihhggfei', '........ihggffei', '........iggffeei',
+    '........icffeei.', '.......icbieii..', '......icbi.i....', '.....icbi.......', '....icbi........', '...icbi.........',
+    '..icbi..........', '.icbi...........', 'icbi............', '.ii.............',
   ],
   pick: [
     '.......ii.......', '......ifgi......', '......iefgii....', '......ieifghi...', '.......i.iefgi..', '.........icefgi.',
@@ -1414,8 +1414,8 @@ const TOOL_GRIDS = {
     '..idbi..........', '.icbi...........', 'ibai............', '.ii.............',
   ],
   axe: [
-    '.........iiii...', '........ihhgfi..', '.......ihggffei.', '......ihggfffei.', '.....ihgfffeei..', '....ihgffecbi...',
-    '....ihffecbi....', '.....iiicbi.....', '......icbi......', '.....icbi.......', '....icbi........', '...icbi.........',
+    '.....ihhgggfi...', '....ihhgggffiii.', '...ihhgggffficbi', '...ihgggfffeebi.', '...igggfffeeei..', '....iiiffeeeei..',
+    '.......iiceii...', '.......icbi.....', '......icbi......', '.....icbi.......', '....icbi........', '...icbi.........',
     '..icbi..........', '.icbi...........', 'icbi............', '.ii.............',
   ],
   sword: [
