@@ -1,119 +1,18 @@
-// Voxel Valley: blocks, procedural textures, terrain generation, lighting and chunk meshing.
+// Voxel Valley: terrain generation, lighting, chunk meshing and the procedural textures. The kinds of block are in blocks.js.
+
+import {
+  AIR, MOSS, SOIL, STONE, SAND, WATER, TIMBER, CANOPY, PLANKS, BRICK, GLASS, SNOW, LAMP, RUBBLE, CLAY, CRYSTAL,
+  GRASS, EMBERBLOOM, SKYBELL, NEEDLES, SPINEPLANT, PALE, COT, CAP, STALK, BLOSSOM, GLOWMOSS, BASALT, ASH, EMBER,
+  CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
+  GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
+  GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
+  CHEST, FURNACE, COAL_ORE, COAL, TOOL_IDS, BED, BLOCKS
+} from './blocks.js'
+export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
 export const H = 64 // world height
 export const SEA = 24
-
-export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER = 6, CANOPY = 7,
-  PLANKS = 8, BRICK = 9, GLASS = 10, SNOW = 11, LAMP = 12, RUBBLE = 13, CLAY = 14, CRYSTAL = 15,
-  GRASS = 16, EMBERBLOOM = 17, SKYBELL = 18, NEEDLES = 19, SPINEPLANT = 20, PALE = 21,
-  COT = 22, CAP = 23, STALK = 24, BLOSSOM = 25, GLOWMOSS = 26,
-  BASALT = 27, ASH = 28, EMBER = 29, CHARWOOD = 30, MUD = 31, MIREMOSS = 32, REEDS = 33, LILY = 34, ICE = 35,
-  STONE_TILES = 36, MOSSY_BRICK = 37, THATCH = 38, PALE_PLANKS = 39, SUNORE = 40, SUNSTONE = 41, GLOWSHROOM = 42,
-  GOURD = 43, GLOWGOURD = 44, CRATE = 45, SHELF = 46, TINTED = 47, CACHE = 48, SAPLING = 49,
-  GOLDGRAIN = 50, SWEETBERRY = 51, EMBERHEART = 52, FARMLAND = 53,
-  GLOOMSILK = 54, TROUT = 55, GLOWFIN = 56, EEL = 57, NEST = 58,
-  VENISON = 59, ROAST = 60, GRILLED = 61, FLUFF = 62, CAMPFIRE = 63,
-  BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83,
-  CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87
-/** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
-export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
-export const BED = COT
-
-// tiles: [top, side, bottom] indexes into the texture atlas
-// sound: which noise digging and walking on it makes
-export const BLOCKS = [
-  { name: 'Air' },
-  { name: 'Moss', tiles: [0, 1, 2], sound: 'soft' },
-  { name: 'Soil', tiles: [2, 2, 2], sound: 'soft' },
-  { name: 'Stone', tiles: [3, 3, 3], sound: 'hard' },
-  { name: 'Sand', tiles: [4, 4, 4], sound: 'sand' },
-  { name: 'Water', tiles: [5, 5, 5], clear: true, sound: 'water' },
-  { name: 'Timber', tiles: [7, 6, 7], sound: 'wood' },
-  { name: 'Canopy', tiles: [8, 8, 8], clear: true, sound: 'leaf' },
-  { name: 'Planks', tiles: [9, 9, 9], sound: 'wood' },
-  { name: 'Brick', tiles: [10, 10, 10], sound: 'hard' },
-  { name: 'Glass', tiles: [11, 11, 11], clear: true, sound: 'glass' },
-  { name: 'Snow', tiles: [12, 12, 12], sound: 'snow' },
-  { name: 'Lamp', tiles: [13, 13, 13], glow: 15, sound: 'glass' },
-  { name: 'Rubble', tiles: [14, 14, 14], sound: 'hard' },
-  { name: 'Clay', tiles: [15, 15, 15], sound: 'soft' },
-  { name: 'Crystal', tiles: [16, 16, 16], glow: 9, sound: 'glass' },
-  { name: 'Tall grass', tiles: [17, 17, 17], plant: true, sound: 'leaf' },
-  { name: 'Emberbloom', tiles: [18, 18, 18], plant: true, sound: 'leaf' },
-  { name: 'Skybell', tiles: [19, 19, 19], plant: true, sound: 'leaf' },
-  { name: 'Pine needles', tiles: [20, 20, 20], clear: true, sound: 'leaf' },
-  { name: 'Spineplant', tiles: [22, 21, 22], sound: 'leaf' },
-  { name: 'Pale timber', tiles: [24, 23, 24], sound: 'wood' },
-  { name: 'Bed', tiles: [130, 129, 9], ht: 0.5625, clear: true, sound: 'wood' },
-  { name: 'Glowcap', tiles: [34, 34, 36], glow: 11, sound: 'soft' },
-  { name: 'Mushroom stalk', tiles: [36, 35, 36], sound: 'soft' },
-  { name: 'Blossom', tiles: [37, 37, 37], clear: true, sound: 'leaf' },
-  { name: 'Glowmoss', tiles: [41, 42, 2], sound: 'soft' },
-  { name: 'Basalt', tiles: [45, 45, 45], sound: 'hard' },
-  { name: 'Ash', tiles: [46, 46, 46], sound: 'sand' },
-  { name: 'Ember stone', tiles: [47, 47, 47], glow: 12, sound: 'hard' },
-  { name: 'Charwood', tiles: [49, 48, 49], sound: 'wood' },
-  { name: 'Mud', tiles: [50, 50, 50], sound: 'soft' },
-  { name: 'Mire moss', tiles: [51, 52, 50], sound: 'soft' },
-  { name: 'Reeds', tiles: [53, 53, 53], plant: true, sound: 'leaf' },
-  { name: 'Lily pad', tiles: [54, 54, 54], plant: true, flat: true, sound: 'leaf' },
-  { name: 'Ice', tiles: [55, 55, 55], sound: 'glass' },
-  { name: 'Stone tiles', tiles: [56, 56, 56], sound: 'hard' },
-  { name: 'Mossy brick', tiles: [57, 57, 57], sound: 'hard' },
-  { name: 'Thatch', tiles: [58, 58, 58], sound: 'leaf' },
-  { name: 'Pale planks', tiles: [59, 59, 59], sound: 'wood' },
-  { name: 'Sunstone ore', tiles: [60, 60, 60], sound: 'hard' },
-  { name: 'Sunstone', tiles: [61, 61, 61], glow: 14, sound: 'glass' },
-  { name: 'Glowshroom', tiles: [62, 62, 62], plant: true, glow: 7, sound: 'leaf' },
-  { name: 'Gourd', tiles: [64, 63, 64], sound: 'soft', food: 5 },
-  { name: 'Glowgourd', tiles: [64, 65, 64], glow: 13, sound: 'soft' },
-  { name: 'Crate', tiles: [66, 66, 66], sound: 'wood' },
-  { name: 'Scroll shelf', tiles: [59, 67, 59], sound: 'wood' },
-  { name: 'Tinted glass', tiles: [68, 68, 68], clear: true, sound: 'glass' },
-  { name: 'Treasure cache', tiles: [69, 70, 70], sound: 'wood' },
-  { name: 'Sapling', tiles: [71, 71, 71], plant: true, sound: 'leaf' },
-  { name: 'Goldgrain', tiles: [87, 87, 87], plant: true, sound: 'leaf', food: 1 },
-  { name: 'Sweetberry bush', tiles: [88, 88, 88], plant: true, sound: 'leaf', food: 3 },
-  { name: 'Ember heart', tiles: [91, 91, 91], glow: 15, sound: 'glass' },
-  { name: 'Farmland', tiles: [92, 2, 2], sound: 'soft' },
-  // items: carried and used, never placed (they draw flat, like plants)
-  { name: 'Gloom silk', tiles: [100, 100, 100], item: true, sound: 'leaf' },
-  { name: 'Valley trout', tiles: [101, 101, 101], item: true, sound: 'soft', food: 4 },
-  { name: 'Glowfin', tiles: [102, 102, 102], item: true, sound: 'soft', food: 8 },
-  { name: 'Mire eel', tiles: [103, 103, 103], item: true, sound: 'soft', food: 6 },
-  { name: 'Gloom nest', tiles: [104, 104, 104], glow: 6, sound: 'leaf' },
-  { name: 'Raw venison', tiles: [110, 110, 110], item: true, sound: 'soft', food: 3 },
-  { name: 'Roast venison', tiles: [111, 111, 111], item: true, sound: 'soft', food: 9 },
-  { name: 'Grilled fish', tiles: [112, 112, 112], item: true, sound: 'soft', food: 8 },
-  { name: 'Fluff', tiles: [109, 109, 109], sound: 'snow' },
-  { name: 'Campfire', tiles: [113, 114, 114], glow: 14, clear: true, sound: 'wood' },
-  { name: 'Bed', tiles: [128, 129, 9], ht: 0.5625, clear: true, sound: 'wood', drop: COT }, // the head end
-  { name: 'Crafting table', tiles: [126, 127, 9], sound: 'wood' },
-  { name: 'Stick', tiles: [115, 115, 115], item: true, sound: 'wood' },
-  { name: 'Wooden pick', tiles: [116, 116, 116], item: true, sound: 'wood', tool: { kind: 'pick', tier: 1, uses: 60 } },
-  { name: 'Wooden axe', tiles: [117, 117, 117], item: true, sound: 'wood', tool: { kind: 'axe', tier: 1, uses: 60 } },
-  { name: 'Wooden shovel', tiles: [121, 121, 121], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 1, uses: 60 } },
-  { name: 'Wooden blade', tiles: [125, 125, 125], item: true, sound: 'wood', tool: { kind: 'blade', tier: 1, uses: 60 } },
-  { name: 'Stone pick', tiles: [39, 39, 39], item: true, sound: 'wood', tool: { kind: 'pick', tier: 2, uses: 132 } },
-  { name: 'Stone axe', tiles: [118, 118, 118], item: true, sound: 'wood', tool: { kind: 'axe', tier: 2, uses: 132 } },
-  { name: 'Stone shovel', tiles: [122, 122, 122], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 2, uses: 132 } },
-  { name: 'Stone blade', tiles: [97, 97, 97], item: true, sound: 'wood', tool: { kind: 'blade', tier: 2, uses: 132 } },
-  { name: 'Crystal pick', tiles: [40, 40, 40], item: true, sound: 'wood', tool: { kind: 'pick', tier: 3, uses: 260 } },
-  { name: 'Crystal axe', tiles: [119, 119, 119], item: true, sound: 'wood', tool: { kind: 'axe', tier: 3, uses: 260 } },
-  { name: 'Crystal shovel', tiles: [123, 123, 123], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 3, uses: 260 } },
-  { name: 'Crystal blade', tiles: [98, 98, 98], item: true, sound: 'wood', tool: { kind: 'blade', tier: 3, uses: 260 } },
-  { name: 'Sunstone pick', tiles: [72, 72, 72], item: true, sound: 'wood', tool: { kind: 'pick', tier: 4, uses: 900 } },
-  { name: 'Sunstone axe', tiles: [120, 120, 120], item: true, sound: 'wood', tool: { kind: 'axe', tier: 4, uses: 900 } },
-  { name: 'Sunstone shovel', tiles: [124, 124, 124], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 4, uses: 900 } },
-  { name: 'Sunstone blade', tiles: [99, 99, 99], item: true, sound: 'wood', tool: { kind: 'blade', tier: 4, uses: 900 } },
-  { name: 'Fishing rod', tiles: [106, 106, 106], item: true, sound: 'wood', tool: { kind: 'rod', tier: 1, uses: 64 } },
-  // containers: right-click to open (their contents live in the game's container store, not the block)
-  { name: 'Chest', tiles: [131, 132, 131], sound: 'wood' },
-  { name: 'Furnace', tiles: [133, 134, 133], sound: 'hard' },
-  { name: 'Coal ore', tiles: [135, 135, 135], sound: 'hard' },
-  { name: 'Coal', tiles: [136, 136, 136], item: true, sound: 'hard' },
-]
 
 const isPlant = new Uint8Array(BLOCKS.length)
 const OCC = new Uint8Array(BLOCKS.length)

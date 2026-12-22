@@ -38,3 +38,27 @@ describe('block storage', () => {
     for (const B of BLOCKS) for (const t of B.tiles || []) expect(t).toBeLessThan(ATLAS_COLS * ATLAS_ROWS)
   })
 })
+
+describe('block data lives in blocks.js', () => {
+  test('world.js re-exports every id and table, so other files keep importing from it', async () => {
+    const B = await import(pathToFileURL(`${DIR}/blocks.js`).href)
+    for (const k of Object.keys(B)) expect(W[k]).toBe(B[k])
+    expect(W.BLOCKS).toBe(B.BLOCKS)
+  })
+
+  test('every entry has a name, and the named ids point at the entries they say', () => {
+    BLOCKS.forEach((b, id) => expect(typeof b.name).toBe('string'))
+    expect(BLOCKS[W.STONE].name).toBe('Stone')
+    expect(BLOCKS[W.CHEST].name).toBe('Chest')
+    expect(BLOCKS[W.COAL].name).toBe('Coal')
+    expect(BLOCKS[W.BED_HEAD].drop).toBe(W.COT)
+  })
+
+  test('tools are listed under their tier, and each one has the kind and tier it is filed under', () => {
+    const kinds = ['pick', 'axe', 'shovel', 'blade']
+    for (let t = 1; t <= 4; t++) kinds.forEach((k, i) => {
+      const tool = BLOCKS[W.TOOL_IDS[t][i]].tool
+      expect([tool.kind, tool.tier]).toEqual([k, t])
+    })
+  })
+})
