@@ -525,6 +525,7 @@ export class World {
     if (!c) return null
     const i = idx(x - cx * CS, y, z - cz * CS)
     if (c.data[i] === id) return null
+    if (this.recorder) this.recorder(x, y, z, c.data[i], this.states?.get(x, y, z))
     c.data[i] = id
     // what a block remembered goes with it, and a new block can start with something to remember
     if (this.states) {

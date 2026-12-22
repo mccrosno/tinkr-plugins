@@ -31,6 +31,7 @@ import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, l
 import { loadStates, saveStates, facingFromYaw, FACING_NAMES } from './blockstate.js'
 import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS, WALL_MOUNTED, HOLDERS, WRITABLE } from './shapes.js'
 import { displayName } from './itemextra.js'
+import { History, colourOf, recoloured, chiselNext, copyArea, encodeBlueprint, decodeBlueprint, MAX_AREA } from './builder.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 const BANNER_PATTERNS = ['Plain', 'Striped', 'Crossed', 'Bordered']
@@ -312,6 +313,9 @@ export class Game {
       masterwork: (id, mw) => { this.flash(mw.extra ? `A masterwork! A ${BLOCKS[id].name.toLowerCase()} with a charm already set` : `A lucky batch: one extra ${BLOCKS[id].name.toLowerCase()}`); this.sfx.play('treasure') },
     })
     this.known = new Set()
+    this.hist = new History()
+    this.clip = null
+    this.wandA = null
     this.pin = null
     this.pinEl = document.createElement('div')
     this.pinEl.className = 'vv-pinned'
@@ -397,6 +401,15 @@ export class Game {
           <div class="vv-signedit" hidden>
             <input class="vv-signtext" type="text" maxlength="120" placeholder="What does it say?">
             <div class="vv-signbtns"><button class="tk-button primary vv-signok">Write</button><button class="tk-button vv-signno">Cancel</button></div>
+          </div>
+          <div class="vv-bpedit" hidden>
+            <input class="vv-bpname" type="text" maxlength="40" placeholder="Name this blueprint">
+            <textarea class="vv-bptext" rows="5" placeholder="Paste a blueprint here, or copy an area with the builder wand and press Make from copy"></textarea>
+            <div class="vv-signbtns">
+              <button class="tk-button vv-bpmake">Make from copy</button><button class="tk-button primary vv-bpuse">Use this text</button>
+              <button class="tk-button vv-bpsave">Save to list</button><button class="tk-button vv-bpclose">Close</button>
+            </div>
+            <div class="vv-bplist"></div>
           </div>
         </div>
       </div>
@@ -542,6 +555,10 @@ export class Game {
     // what single blocks remember (which way they face, open or shut, text): "x,y,z" -> { f, v, t, p, s }
     this.states = loadStates(fresh ? null : this.opts.load(`save.states.${this.seedText}`))
     this.world.states = this.states
+    this.hist = new History()
+    this.clip = null
+    this.wandA = null
+    this.world.recorder = (x, y, z, o, os) => this.hist.record(x, y, z, o, os)
     this.lastSavedStates = JSON.stringify(saveStates(this.states))
     this.offsets = null
     this.particles = []
@@ -729,6 +746,7 @@ export class Game {
         if (e.code === 'Escape' && this.menu.screen !== 'main') { e.preventDefault(); this.menu.show('main') }
         return
       }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !this.paletteOpen) { e.preventDefault(); e.stopPropagation(); this.undo(); return }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.code === 'F3') { e.preventDefault(); e.stopPropagation(); this.togglePerf(); return }
       if (this.paletteOpen) {
@@ -868,6 +886,23 @@ export class Game {
       if (e.code === 'Enter') { e.preventDefault(); this.closeSign(true) }
       else if (e.code === 'Escape') { e.preventDefault(); this.closeSign(false) }
     })
+    const bp = (q) => this.paletteEl.querySelector(q)
+    for (const q of ['.vv-bpname', '.vv-bptext']) bp(q).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') { e.preventDefault(); this.closeBlueprint() } })
+    bp('.vv-bpmake').addEventListener('click', () => {
+      if (!this.clip) { this.flash('Copy an area first: right-click two corners with the builder wand'); return }
+      bp('.vv-bptext').value = encodeBlueprint(this.clip, bp('.vv-bpname').value)
+    })
+    bp('.vv-bpuse').addEventListener('click', () => this.useBlueprintText(bp('.vv-bptext').value))
+    bp('.vv-bpsave').addEventListener('click', () => {
+      const text = bp('.vv-bptext').value.trim(), r = decodeBlueprint(text)
+      if (r.error) { this.flash(r.error); return }
+      const name = bp('.vv-bpname').value.trim() || r.name || 'Blueprint'
+      const list = (this.opts.load('blueprints') || []).filter((b) => b.name !== name).slice(0, 29)
+      list.unshift({ name, code: text })
+      this.opts.save('blueprints', list)
+      this.drawBlueprintList()
+    })
+    bp('.vv-bpclose').addEventListener('click', () => this.closeBlueprint())
     this.paletteEl.querySelector('.vv-signok').addEventListener('click', () => this.closeSign(true))
     this.paletteEl.querySelector('.vv-signno').addEventListener('click', () => this.closeSign(false))
     // typing narrows the list to blocks with that in their name
@@ -933,6 +968,7 @@ export class Game {
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
       : 'Choose a block for this slot'
     this.paletteEl.querySelector('.vv-signedit').hidden = true
+    this.paletteEl.querySelector('.vv-bpedit').hidden = true
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
     this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
@@ -1653,6 +1689,14 @@ export class Game {
   }
 
   act(kind) {
+    // in Creative every click is one step that Ctrl+Z takes back whole
+    if (this.survival.on) { this.actCore(kind); return }
+    const h = (this.hist ||= new History())
+    h.begin()
+    try { this.actCore(kind) } finally { h.end() }
+  }
+
+  actCore(kind) {
     // with a line out, either button reels it in
     if (this.fishing.active && kind !== 'pick') { this.fishAction(); return }
     // aiming a lily pad, the water surface counts as something to place it on
@@ -1723,6 +1767,7 @@ export class Game {
         return
       }
     }
+    if (this.builderTool(kind, hit)) return
     if (kind === 'place') {
       if (this.eating) return
       // usable blocks come first, so what you're holding never blocks them
@@ -1987,6 +2032,158 @@ export class Game {
     this.closePalette(true)
   }
 
+  // ---------- builder tools ----------
+
+  /** Takes back your latest Creative change (Ctrl+Z). */
+  undo() {
+    if (this.survival.on) { this.flash('Undo is for Creative'); return }
+    const chunks = new Set()
+    const n = this.hist.undo((x, y, z, id, st) => {
+      const ch = this.world.set(x, y, z, id, st)
+      if (ch) { chunks.add(ch.now); this.editsDirty = true }
+    })
+    for (const c of chunks) this.remesh(c)
+    this.flash(n ? `Undone: ${n} block${n === 1 ? '' : 's'}` : 'Nothing to undo')
+  }
+
+  /** Writes a copied area with its lowest corner at x, y, z. Returns how many blocks were written. */
+  pasteArea(area, x0, y0, z0) {
+    const chunks = new Set()
+    let n = 0
+    for (const c of area.cells) {
+      const ch = this.world.set(x0 + c.x, y0 + c.y, z0 + c.z, c.id, c.st)
+      if (ch) { chunks.add(ch.now); n++ }
+    }
+    for (const c of chunks) this.remesh(c)
+    if (n) this.editsDirty = true
+    return n
+  }
+
+  /**
+   * The paint brush, chisel, builder wand and blueprint book. True when the click was theirs.
+   * Brush: right-click wool, glass, clay tile, plaster or a crystal lamp for the next colour, or hold a dye
+   * (with a brush in your bag) to give it that colour. Chisel: the next style of the same block (Shift for the
+   * last). Wand (Creative): right-click two corners to copy, right-click to paste, left-click to start over.
+   */
+  builderTool(kind, hit) {
+    const id = this.selectedId()
+    const W = this.world
+    if (id === HB.WAND) {
+      if (this.survival.on) { if (kind === 'place') this.flash('The builder wand is for Creative'); return kind === 'place' }
+      if (kind === 'dig') {
+        if (!this.clip && !this.wandA) return false
+        this.clip = null; this.wandA = null
+        this.flash('Selection cleared')
+        return true
+      }
+      if (kind !== 'place' || !hit) return kind === 'place'
+      if (this.clip) {
+        const n = this.pasteArea(this.clip, hit.px, hit.py, hit.pz)
+        this.flash(n ? `Pasted ${n} blocks. Ctrl+Z takes it back` : 'Nothing could be pasted there')
+        if (n) this.sfx.play('place', 'hard')
+      } else if (!this.wandA) {
+        this.wandA = [hit.x, hit.y, hit.z]
+        this.flash('First corner set. Right-click the opposite corner')
+      } else {
+        const r = copyArea((x, y, z) => W.get(x, y, z), (x, y, z) => this.states.get(x, y, z), this.wandA, [hit.x, hit.y, hit.z])
+        this.wandA = null
+        if (r.error) this.flash(r.error)
+        else { this.clip = r; this.flash(`Copied ${r.cells.length} blocks (${r.w}×${r.h}×${r.d}). Right-click to paste, left-click to start over`) }
+      }
+      this.swing = 1
+      return true
+    }
+    if (kind !== 'place') return false
+    if (id === HB.BLUEPRINT) { this.openBlueprint(); return true }
+    if (!hit) return false
+    const dye = DYE_IDS.indexOf(id)
+    if (id === HB.BRUSH || (dye >= 0 && colourOf(hit.id))) {
+      const c = colourOf(hit.id)
+      if (!c) { const shape = shapeOf(hit.id); if (shape === 'curtain' || shape === 'banner') return false; this.flash('The brush paints wool, glass, clay tile, plaster and crystal lamps'); return true }
+      if (dye >= 0 && this.survival.on && !this.survival.count(HB.BRUSH)) { this.flash('You need a paint brush in your bag to paint with dye'); return true }
+      const to = dye >= 0 ? dye : (c.i + 1) % 16
+      const now = c.list[to]
+      if (now === hit.id) return true
+      if (this.applyChange(W.set(hit.x, hit.y, hit.z, now))) {
+        if (dye >= 0 && this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+        this.sfx.play('place', 'soft')
+        this.swing = 1
+        this.flash(BLOCKS[now].name)
+      }
+      return true
+    }
+    if (id === HB.CHISEL) {
+      const next = chiselNext(hit.id, this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))
+      if (next === null) { this.flash('That block has no other styles'); return true }
+      const s = this.states.get(hit.x, hit.y, hit.z)
+      const keep = s ? { f: s.f, v: s.v } : null
+      if (this.applyChange(W.set(hit.x, hit.y, hit.z, next, keep))) {
+        this.sfx.play('dig', BLOCKS[next].sound)
+        this.swing = 1
+        this.flash(BLOCKS[next].name)
+      }
+      return true
+    }
+    return false
+  }
+
+  openBlueprint() {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = 'Blueprints'
+    el.querySelector('.vv-grid').hidden = true
+    el.querySelector('.vv-psearch').hidden = true
+    el.querySelector('.vv-talk').hidden = true
+    el.querySelector('.vv-signedit').hidden = true
+    el.querySelector('.vv-bpedit').hidden = false
+    this.drawBlueprintList()
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  closeBlueprint() {
+    this.paletteEl.querySelector('.vv-bpedit').hidden = true
+    this.closePalette(true)
+  }
+
+  /** Makes blueprint text the copy waiting to be pasted with the builder wand. */
+  useBlueprintText(text) {
+    const r = decodeBlueprint(text)
+    if (r.error) { this.flash(r.error); return false }
+    this.clip = r.area
+    this.wandA = null
+    this.flash(`Blueprint ready: ${r.area.cells.length} blocks. Hold the builder wand and right-click to place it`)
+    this.closeBlueprint()
+    return true
+  }
+
+  drawBlueprintList() {
+    const box = this.paletteEl.querySelector('.vv-bplist')
+    box.textContent = ''
+    const list = this.opts.load('blueprints') || []
+    list.forEach((b, i) => {
+      const row = document.createElement('div')
+      row.className = 'vv-bprow'
+      const name = document.createElement('span')
+      name.textContent = b.name
+      const use = document.createElement('button')
+      use.className = 'tk-button'; use.textContent = 'Use'
+      use.addEventListener('click', () => this.useBlueprintText(b.code))
+      const show = document.createElement('button')
+      show.className = 'tk-button'; show.textContent = 'Show text'
+      show.addEventListener('click', () => { this.paletteEl.querySelector('.vv-bptext').value = b.code; this.paletteEl.querySelector('.vv-bpname').value = b.name })
+      const del = document.createElement('button')
+      del.className = 'tk-button'; del.textContent = 'Delete'
+      del.addEventListener('click', () => { this.opts.save('blueprints', list.filter((_, j) => j !== i)); this.drawBlueprintList() })
+      row.append(name, use, show, del)
+      box.append(row)
+    })
+  }
+
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
   useBlock(hit) {
     if (hit.id === COT || hit.id === BED_HEAD) { this.useCot(hit); return true }
@@ -2017,7 +2214,8 @@ export class Game {
 
   /** The slot lists of the chests within `r` blocks of you (so a crafting table can use what is in them). */
   chestsNear(r) {
-    const p = this.player.pos, out = []
+    const p = this.player?.pos, out = []
+    if (!p) return out
     for (const [key, c] of this.containers) {
       if (c.kind !== 'chest') continue
       const [x, y, z] = key.split(',').map(Number)

@@ -238,6 +238,11 @@ shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P:
   shaped('Workstations', H.JEWELLER, 1, ['C  ', 'PPP', 'P P'], { C: [CRYSTAL], P: WOOD })
   shaped('Workstations', H.TINKER, 1, ['S  ', 'PPP', 'P P'], { S: [STICK], P: WOOD })
   shaped('Workstations', H.BARREL, 1, ['P P', 'P P', 'PPP'], { P: WOOD })
+  // builder tools
+  shaped('Workstations', H.BRUSH, 1, ['F', 'S', 'S'], { F: [FLUFF], S: [STICK] })
+  shaped('Workstations', H.CHISEL, 1, ['C', 'S'], { C: [CRYSTAL], S: [STICK] })
+  shaped('Workstations', H.WAND, 1, ['  C', ' S ', 'S  '], { C: [CRYSTAL], S: [STICK] })
+  shaped('Workstations', H.BLUEPRINT, 1, ['FS', 'FS'], { F: [FLUFF], S: [STICK] })
 }
 
 /**

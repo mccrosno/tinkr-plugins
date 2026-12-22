@@ -72,7 +72,13 @@ export const CSS = `
 .vv-msg:empty { display: none; }
 .vv-tiny .vv-help, .vv-tiny .vv-info { display: none; }
 .vv-grid[hidden], .vv-craft[hidden] { display: none; }
-.vv-talk[hidden], .vv-signedit[hidden] { display: none; }
+.vv-talk[hidden], .vv-signedit[hidden], .vv-bpedit[hidden] { display: none; }
+.vv-bpedit { display: flex; flex-direction: column; gap: 10px; }
+.vv-bptext { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: 12px monospace; resize: vertical; }
+.vv-bpname { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: inherit; }
+.vv-bplist { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow: auto; }
+.vv-bprow { display: flex; gap: 6px; align-items: center; }
+.vv-bprow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vv-signedit { display: flex; flex-direction: column; gap: 10px; }
 .vv-signtext { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: inherit; }
 .vv-signbtns { display: flex; gap: 8px; justify-content: center; }
