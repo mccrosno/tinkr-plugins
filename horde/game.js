@@ -115,7 +115,7 @@ export class Game {
     this.tx = 0; this.ty = 0; this.hasTarget = false; this.kx = 0; this.ky = 0
     this.spCd = 0; this.veilT = 0; this.dashT = 0; this.dashCd = 0; this.dashDx = 1; this.dashDy = 0
     this.wl = {}; this.wev = {}; this.wcd = {}; this.pl = {}; this.wOrder = []; this.pOrder = []
-    this.rl = {}; this.rOrder = []; this.still = 0; this.stillMul = 1; this.nineCd = 0; this.wardCd = 0; this.chain = 0; this.sparking = false; this.chestKind = 0
+    this.rl = {}; this.rOrder = []; this.killTally = 0; this.hasteT = 0; this.still = 0; this.stillMul = 1; this.nineCd = 0; this.wardCd = 0; this.chain = 0; this.sparking = false; this.chestKind = 0
     this.addWeapon(this.hero.weapon)
     this.level = 1; this.xp = 0; this.need = this.needFor(1)
     this.choices = []; this.rerolls = 2 + this.mods.rerolls; this.revive = this.mods.revive
@@ -151,7 +151,8 @@ export class Game {
     this.dmgBase = (1 + 0.12 * (p.might || 0)) * (1 + m.dmg) * (1 + 0.6 * (this.rl.bargain || 0))
     this.relSpeed = 1 + 0.15 * (this.rl.bargain || 0) // the Devil's bargain: everything moves faster
     this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * this.c : 0))
-    this.cdMul = Math.max(0.3, 1 - 0.08 * (p.haste || 0))
+    this.cdBase = Math.max(0.3, 1 - 0.08 * (p.haste || 0))
+    this.cdMul = this.cdBase
     this.area = 1 + 0.1 * (p.reach || 0)
     this.pspeed = 128 * (1 + 0.07 * (p.swift || 0)) * (1 + m.speed) * (h.speed || 1)
     this.magnetR = 60 * (1 + 0.25 * (p.magnet || 0)) * (1 + m.magnet)
@@ -161,7 +162,7 @@ export class Game {
     this.armor = 1 - 0.07 * (p.armor || 0)
     this.leech = 0.12 * (p.leech || 0)
     this.critMul = 2 + 0.25 * (p.edge || 0)
-    this.xpMul = (1 + 0.08 * (p.growth || 0)) * (1 + m.xp) * (h.xp || 1)
+    this.xpMul = (1 + 0.08 * (p.growth || 0)) * (1 + m.xp) * (h.xp || 1) * (1 + 0.4 * (this.rl.tithe || 0))
   }
 
   // ---- View and input -----------------------------------------------------------------------------------------------
@@ -226,7 +227,8 @@ export class Game {
     this.dashDx = dx; this.dashDy = dy; this.dashT = 0.2; this.dashCd = 2.4
     this.inv = Math.max(this.inv, 0.32)
     this.emit(EV.DASH)
-    if (this.rl.bell) this.tollRing()
+    if (this.rl.bell) this.tollRing(this.rl.bell)
+    if (this.rl.hourglass) this.hasteT = 3
     return true
   }
 
@@ -382,12 +384,13 @@ export class Game {
     const c = this.c
     // Long thinking slowly buffs you: up to +20% damage while Claude has been at it a while (only when following Claude).
     this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * c : 0))
+    this.cdMul = this.hasteT > 0 ? this.cdBase / (1 + 0.25 * this.rl.hourglass) : this.cdBase
     if (this.bannerT > 0) this.bannerT -= dt
     if (this.introT > 0) this.introT -= dt
     // The wall: enemies outgrow a build that stands still. Late health curves upward, and every relic the player
     // owns makes the dead tougher and more numerous, so a strong build is a threat to them but never a stroll.
     const dread = 1 + 0.035 * this.relicCount()
-    this.hpMul = (1 + this.t / 120 + (this.t / 330) ** 2) * this.hpHeat * dread
+    this.hpMul = (1 + this.t / 120 + (this.t / 330) ** 2) * this.hpHeat * dread * (1 + 0.3 * (this.rl.tithe || 0))
     this.dmgScale = (1 + this.t / 280 + (this.t / 420) ** 2) * this.diff.dmg * (1 + 0.012 * this.relicCount())
 
     if (!this.boss1On && !this.boss1Done && this.t >= BOSS1_AT) this.spawnBoss(7)
@@ -471,6 +474,7 @@ export class Game {
     this.num(this.px, this.py - 12, Math.round(a), 2)
     this.burst(this.px, this.py, 8, PC.RED, 120, 0.5, 2.4)
     this.emit(EV.HURT)
+    if (this.rl.spite) this.hitNear(this.px, this.py, 50, 24 * this.dmgMul * (1 + 0.5 * (this.rl.spite - 1)), 260)
     if (this.php > 0 && this.rl.veil && this.wardCd <= 0) this.wardRing()
     if (this.php <= 0) {
       if (this.rl.nine && this.nineCd <= 0) { // Nine lives: the blow that would have killed you is spent instead
@@ -515,8 +519,11 @@ export class Game {
     if (this.ehp[j] <= 0) return 0
     dmg *= this.stillMul
     if (this.emk[j] > 0) dmg *= 1.25 // marked creatures take more from everything
+    const rl = this.rl
+    if (rl.kindle && this.ebn[j] > 0) dmg *= 1 + 0.2 * rl.kindle
+    if (rl.mirror && this.efz[j] > 0) dmg *= 1 + 0.35 * rl.mirror
     let crit = 0
-    if (Math.random() < this.crit) { dmg *= this.critMul; crit = 1 }
+    if (Math.random() < this.crit + (rl.rime && (this.eslow[j] > 0 || this.efz[j] > 0) ? 0.12 * rl.rime : 0)) { dmg *= this.critMul; crit = 1 }
     if (this.et[j] === 12 && this.eb[j] === 0) { // the knight's shield soaks most of it until enough has landed
       this.ec[j] += dmg
       dmg *= 0.4
@@ -537,14 +544,17 @@ export class Game {
   /** What a hit does besides damage: the status its weapon puts on, then whatever the relics make of it. */
   afterHit(j, dmg, tag) {
     const rl = this.rl
-    if (tag === TAG.FIRE) { const d = dmg * 0.15; this.ebd[j] = this.ebn[j] > 0 ? Math.max(this.ebd[j], d) : d; this.ebn[j] = 3 }
-    else if (tag === TAG.FROST) this.eslow[j] = Math.max(this.eslow[j], 1.2)
-    else if (tag === TAG.SHOCK) this.esk[j] = 2.5
-    else if (tag === TAG.MARK) this.emk[j] = 3
-    if (rl.wax && Math.random() < 0.1 * rl.wax) this.emk[j] = Math.max(this.emk[j], 4)
-    if (this.esk[j] > 0 && !this.sparking && ((this.frame + j) % 5) === 0) { // a shocked creature throws sparks into its neighbours
+    // Weapons only carry an element. A relic turns it into a status: always for its own element, rarely for any other hit.
+    if (rl.tinder && Math.random() < (tag === TAG.FIRE ? 1 : 0.08 * rl.tinder)) {
+      const d = dmg * 0.15 * (1 + 0.25 * (rl.tinder - 1))
+      this.ebd[j] = this.ebn[j] > 0 ? Math.max(this.ebd[j], d) : d; this.ebn[j] = 3
+    }
+    if (rl.frost && Math.random() < (tag === TAG.FROST ? 1 : 0.08 * rl.frost)) this.eslow[j] = Math.max(this.eslow[j], 1.2 + 0.5 * (rl.frost - 1))
+    if (rl.storm && Math.random() < (tag === TAG.SHOCK ? 1 : 0.08 * rl.storm)) this.esk[j] = 2.5
+    if (rl.wax && Math.random() < (tag === TAG.MARK ? 1 : 0.1 * rl.wax)) this.emk[j] = Math.max(this.emk[j], 4)
+    if (this.esk[j] > 0 && !this.sparking && ((this.frame + j) % (rl.rod ? 3 : 5)) === 0) { // a shocked creature throws sparks into its neighbours
       this.sparking = true
-      this.hitNear(this.ex[j], this.ey[j], 46, dmg * 0.3, 0)
+      this.hitNear(this.ex[j], this.ey[j], rl.rod ? 46 + 14 * rl.rod : 46, dmg * 0.3 * (1 + (rl.rod || 0)), 0)
       this.sparking = false
       this.burst(this.ex[j], this.ey[j], 2, PC.CYAN, 90, 0.2, 2)
     }
@@ -569,6 +579,11 @@ export class Game {
     if (this.ehp[j] <= 0) return
     this.ehp[j] -= dmg; this.ef[j] = 0.05
     if (Math.random() < 0.3) this.burst(this.ex[j], this.ey[j] - 4, 1, PC.GOLD, 36, 0.35, 2)
+    if (this.rl.jar && Math.random() < 0.1 * this.rl.jar) { // Cinder jar: the fire spreads to a neighbour
+      this.chainBuf[0] = j
+      const k = this.nearestTo(this.ex[j], this.ey[j], 42, 1)
+      if (k >= 0 && this.ebn[k] <= 0) { this.ebn[k] = 3; this.ebd[k] = this.ebd[j] }
+    }
     if (this.ehp[j] <= 0) this.killEnemy(j)
   }
 
@@ -583,6 +598,16 @@ export class Game {
     }
     if (rl.teeth && (this.efz[j] > 0 || this.eslow[j] > 0) && Math.random() < 0.12 * rl.teeth) this.addPickup(x, y, 1, 0)
     if (rl.ghost && Math.random() < 0.15 * rl.ghost) this.spawnWisp(x, y)
+    this.killTally++
+    if (rl.passing && this.killTally % Math.max(6, 14 - 2 * rl.passing) === 0) this.tollRing(rl.passing)
+    if (rl.candle && this.emk[j] > 0) { // Black candle: the mark jumps to creatures near the one that fell
+      let left = 2 * rl.candle
+      for (let k = 0; k < this.n && left > 0; k++) {
+        if (k === j || this.ehp[k] <= 0 || this.emk[k] > 0) continue
+        const dx = this.ex[k] - x, dy = this.ey[k] - y
+        if (dx * dx + dy * dy < 100 * 100) { this.emk[k] = 4; left--; this.burst(this.ex[k], this.ey[k], 2, PC.GOLD, 60, 0.3, 2) }
+      }
+    }
   }
 
   /** A wisp from a Hungry ghost: it flies like a crow and marks what it hits. */
@@ -594,8 +619,7 @@ export class Game {
   }
 
   /** Rusted bell: a ring set off by dashing. */
-  tollRing() {
-    const n = this.rl.bell
+  tollRing(n) {
     for (let r = 0; r < 5; r++) {
       if (this.rOn[r]) continue
       this.rOn[r] = 1; this.rR[r] = 0; this.rM[r] = 80 + 16 * n; this.rDm[r] = 14 * this.dmgMul * (1 + 0.4 * (n - 1)); this.rHit[r] = 0; this.rEvo[r] = 0; this.rDelay[r] = 0
@@ -622,14 +646,14 @@ export class Game {
   /** Three relics for a reliquary. An elite's is mostly common; a boss's is better. No repeats within one offer. */
   rollRelics(kind) {
     const w = RARITY_WEIGHTS[kind === 1 ? 'boss' : 'elite']
-    const out = []
-    for (let tries = 0; out.length < 3 && tries < 40; tries++) {
+    const out = [], want = Math.min(6, 3 + (this.rl.spade || 0))
+    for (let tries = 0; out.length < want && tries < 60; tries++) {
       let r = Math.random() * (w[0] + w[1] + w[2] + w[3]), rar = 0
       while (rar < 3 && (r -= w[rar]) >= 0) rar++
       const pool = RELIC_IDS.filter((id) => RELICS[id].rarity === rar && !out.includes(id))
       if (pool.length) out.push(pool[(Math.random() * pool.length) | 0])
     }
-    for (const id of RELIC_IDS) { if (out.length >= 3) break; if (!out.includes(id)) out.push(id) }
+    for (const id of RELIC_IDS) { if (out.length >= want) break; if (!out.includes(id)) out.push(id) }
     return out.map((id) => ({ k: 'r', id, lv: this.rl[id] || 0, isNew: !this.rl[id] }))
   }
 
@@ -709,6 +733,7 @@ export class Game {
     if (this.spCd > 0) this.spCd -= dt
     if (this.veilT > 0) this.veilT -= dt
     if (this.nineCd > 0) this.nineCd -= dt
+    if (this.hasteT > 0) this.hasteT -= dt
     if (this.wardCd > 0) this.wardCd -= dt
     if (this.surgeCool > 0) this.surgeCool -= dt
     if (this.levelFlash > 0) this.levelFlash -= dt
@@ -800,6 +825,7 @@ export class Game {
       const ux = dx / d, uy = dy / d
       let sp = ESP[tp] * spMul * (eel[i] ? 0.9 : 1)
       if (eslow[i] > 0) { eslow[i] -= dt; sp *= 0.35 }
+      if (this.rl.hex && this.emk[i] > 0) sp *= Math.max(0.4, 1 - 0.3 * this.rl.hex)
       if (ef[i] > 0) ef[i] -= dt
       if (esi[i] > 0) esi[i] -= dt
       switch (tp) {

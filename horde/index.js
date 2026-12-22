@@ -578,7 +578,7 @@ export function activate(api) {
           rr.disabled = g.rerolls <= 0
           row.append(rr, button('hd-quiet', 'Skip, heal a little', () => { if (g.skip()) { acc = 0; sync(); focusGame() } }))
           box.append(row)
-          box.append(h('p', 'hd-small hd-hint', 'Keys: 1 2 3 to choose, R to reroll.'))
+          box.append(h('p', 'hd-small hd-hint', 'Keys: 1 to 6 to choose, R to reroll.'))
           readyAt = nowMs() + 350
         } else if (g.state === 'relic') {
           box.append(h('h2', 'hd-title hd-gold', 'Reliquary'))
@@ -591,7 +591,7 @@ export function activate(api) {
           rr.disabled = g.rerolls <= 0
           row.append(rr)
           box.append(row)
-          box.append(h('p', 'hd-small hd-hint', 'Keys: 1 2 3 to choose, R to reroll.'))
+          box.append(h('p', 'hd-small hd-hint', 'Keys: 1 to 6 to choose, R to reroll.'))
           readyAt = nowMs() + 450
         } else if (g.state === 'over') {
           box.append(h('h2', g.won ? 'hd-title hd-gold' : 'hd-h2', g.won ? 'Dawn breaks' : retired ? 'Run ended' : 'The night took you'))
@@ -678,7 +678,7 @@ export function activate(api) {
         if (e.ctrlKey || e.metaKey || e.altKey) return
         const k = e.key.toLowerCase()
         const onButton = e.target instanceof Element && e.target.closest('button, [role="button"], [tabindex="0"]:not(.hd)')
-        if ((g.state === 'levelup' || g.state === 'relic') && (k === '1' || k === '2' || k === '3')) { choose(Number(k) - 1); e.preventDefault(); return }
+        if ((g.state === 'levelup' || g.state === 'relic') && (k.length === 1 && k >= '1' && k <= '6')) { choose(Number(k) - 1); e.preventDefault(); return }
         if ((g.state === 'levelup' || g.state === 'relic') && k === 'r') { if (g.reroll()) { shown = ''; sync() } e.preventDefault(); return }
         if (g.state === 'play' && k in steerKeys) { keys.add(steerKeys[k]); applyKeys(); e.preventDefault(); return }
         if (onButton && (k === ' ' || k === 'enter')) return // let the focused button take it
