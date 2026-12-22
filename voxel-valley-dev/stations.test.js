@@ -150,3 +150,50 @@ describe('charms you carry', () => {
     expect(bag(W.STONE).charmed('breath')).toBe(false)
   })
 })
+
+describe('finding recipes, pinning and luck', async () => {
+  const R = await load('recipes.js')
+  const X = await load('itemextra.js')
+  test('a secret recipe does not work until it is known', () => {
+    const r = R.RECIPES.find((x) => x.out === HB.ALCHEMY)
+    const grid = R.layout(r, 3).reduce((g, [cell, opts]) => { g[cell] = opts[0]; return g }, Array(9).fill(W.AIR))
+    expect(R.matchRecipe(grid, 3)).toBe(r) // no list of learned recipes: everything works
+    expect(R.matchRecipe(grid, 3, new Set())).toBeNull()
+    expect(R.matchRecipe(grid, 3, new Set([HB.ALCHEMY]))).toBe(r)
+  })
+  test('the book hides secret recipes until they are learned', () => {
+    const names = (id) => W.BLOCKS[id].name
+    const none = R.searchRecipes({ query: 'alchemy' }, names, new Set())
+    expect(none.length).toBe(0)
+    expect(R.searchRecipes({ query: 'alchemy' }, names, new Set([HB.ALCHEMY])).length).toBe(1)
+    expect(R.searchRecipes({ query: 'alchemy' }, names).length).toBe(1)
+  })
+  test('every secret recipe really exists, and villagers teach only secret ones', async () => {
+    for (const id of R.SECRET) expect(R.recipesFor(id).length).toBeGreaterThan(0)
+    const { PROFESSIONS } = await load('folk.js')
+    for (const p of Object.values(PROFESSIONS)) for (const t of p.teaches || []) expect(R.SECRET).toContain(t.id)
+  })
+  test('about one craft in ten is a masterwork: a tool with a charm, or an extra item', () => {
+    expect(X.masterwork(true, 'Stone pick', 0.5)).toBeNull()
+    const t = X.masterwork(true, 'Stone pick', 0.05)
+    expect(t.extra.name).toBe('Fine stone pick')
+    expect(t.extra.charms.length).toBe(1)
+    expect(X.masterwork(false, 'Bread', 0.05)).toEqual({ bonus: 1 })
+  })
+  test('the recipe scroll is in the treasure table', async () => {
+    const { rollLoot } = await load('survival.js')
+    let seen = false
+    for (let i = 0; i < 4000 && !seen; i++) seen = rollLoot().some(([id]) => id === HB.RECIPE_SCROLL)
+    expect(seen).toBe(true)
+  })
+})
+
+describe('salvage', () => {
+  test('a grindstone takes old tools apart into their heads', () => {
+    const pick = W.TOOL_IDS[2][0]
+    const c = station('grindstone', [pick, 1, { wear: 5 }])
+    C.tickStation(c, 0)
+    expect(out(c).id).toBe(W.RUBBLE)
+    expect(out(c).count).toBeGreaterThanOrEqual(1)
+  })
+})

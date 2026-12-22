@@ -213,6 +213,7 @@ export function homePainters(mul, NONE, lampColours) {
   P.ringCrystal = rows((x, y, r) => { const d = Math.hypot(x - 7.5, y - 9); return d <= 5 && d >= 3.2 ? noise([220, 188, 90], r, 0.14) : NONE }, rect(6, 2, 9, 5, [150, 220, 250], 0.12))
   P.amuletSun = rows(rect(7, 1, 8, 5, [90, 70, 50], 0.1), (x, y, r) => (Math.hypot(x - 7.5, y - 9.5) <= 4 ? (Math.hypot(x - 7.5, y - 9.5) < 2.4 ? noise([255, 214, 90], r, 0.1) : noise([200, 160, 60], r, 0.12)) : NONE))
   P.amuletEmber = rows(rect(7, 1, 8, 5, [90, 70, 50], 0.1), (x, y, r) => (Math.hypot(x - 7.5, y - 9.5) <= 4 ? (Math.hypot(x - 7.5, y - 9.5) < 2.4 ? noise([255, 120, 50], r, 0.1) : noise([180, 60, 40], r, 0.12)) : NONE))
+  P.scroll = rows(rect(3, 4, 12, 11, [232, 214, 170], 0.12), rect(2, 3, 3, 12, [150, 100, 60]), rect(12, 3, 13, 12, [150, 100, 60]), rect(5, 6, 10, 6, [110, 80, 50]), rect(5, 8, 9, 8, [110, 80, 50]), rect(5, 10, 10, 10, [110, 80, 50]))
   P.compass = rows((x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5); return d <= 6.5 ? (d >= 5.4 ? noise([200, 170, 90], r, 0.1) : (Math.abs(x - 7.5) < 1 && y < 8 ? [214, 60, 60, 255] : Math.abs(x - 7.5) < 1 ? [230, 230, 236, 255] : noise([236, 228, 206], r, 0.06))) : NONE })
   return HOME_TILE_NAMES.map((n) => {
     if (!P[n]) throw new Error('no painter for tile ' + n)

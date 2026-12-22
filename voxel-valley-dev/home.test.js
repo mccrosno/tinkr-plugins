@@ -152,7 +152,7 @@ describe('every new block is in order', () => {
     }
   })
   test('each one can be crafted', () => {
-    for (let id = first; id < BLOCKS.length; id++) expect(R.recipesFor(id).length + madeAt(id).length).toBeGreaterThan(0)
+    for (let id = first; id < BLOCKS.length; id++) if (id !== W.HB.RECIPE_SCROLL) expect(R.recipesFor(id).length + madeAt(id).length).toBeGreaterThan(0)
   })
   test('the tiles the new blocks use stop where the painters stop', () => {
     const tiles = new Set()

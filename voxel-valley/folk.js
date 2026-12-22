@@ -2,7 +2,7 @@
 import {
   solid, hash, FACES, tileUV, GOLDGRAIN, SUNSTONE, GOURD, SAPLING, SWEETBERRY, STONE, CRYSTAL, CLAY, MOSSY_BRICK,
   SUNORE, LAMP, GLOWSHROOM, GLOWGOURD, REEDS, LILY, PALE, GRASS, STONE_TILES, BRICK, BASALT, TINTED, TIMBER, CHARWOOD,
-  TROUT, GLOOMSILK, BLOCKS,
+  TROUT, GLOOMSILK, BLOCKS, HB,
 } from './world.js'
 
 const NAMES = ['Bram', 'Elsi', 'Tovin', 'Maren', 'Oda', 'Fen', 'Ilsa', 'Rook', 'Wynn', 'Pell', 'Hazel', 'Corin', 'Nessa', 'Dag', 'Lio', 'Sabe', 'Tamsin', 'Garr', 'Willa', 'Quill']
@@ -12,6 +12,7 @@ export const PROFESSIONS = {
   farmer: {
     title: 'Farmer', robe: 82, hat: true,
     trades: [{ give: [[GOLDGRAIN, 8]], get: [SUNSTONE, 1] }, { give: [[GOURD, 3]], get: [SAPLING, 3] }, { give: [[SWEETBERRY, 4]], get: [GOLDGRAIN, 6] }],
+    teaches: [{ id: HB.WATERWHEEL, give: [[GOLDGRAIN, 6]] }],
     wants: [GOLDGRAIN, GOURD, SWEETBERRY, SAPLING],
     lines: ['Fine weather for the grain, isn\'t it?', 'The Lopehorns keep nibbling my gourds.', 'Bring me something from the fields and I\'ll make it worth your while.',
       'Feed a Puffkin two sweetberries and it\'ll follow you anywhere. Good nose for treasure, too.', 'Lopehorns are mad for goldgrain. Dunehoppers too.'],
@@ -19,6 +20,7 @@ export const PROFESSIONS = {
   mason: {
     title: 'Mason', robe: 83,
     trades: [{ give: [[STONE, 10]], get: [CRYSTAL, 1] }, { give: [[CLAY, 6]], get: [MOSSY_BRICK, 4] }, { give: [[SUNORE, 4]], get: [SUNSTONE, 2] }],
+    teaches: [{ id: HB.STATUE, give: [[STONE, 8]] }, { id: HB.FOUNTAIN, give: [[CRYSTAL, 1]] }],
     wants: [STONE_TILES, BRICK, BASALT, STONE],
     lines: ['Good stone is the bones of a good home.', 'They say a forge burns in the Ashlands, and something guards it.', 'Mind the cairns up north: the old folk sealed their treasures in them.',
       'There are old delvings under the hills, with a stone arch over the stair down. Something nests in them now.', 'A blade of plain rubble will do for a start. A crystal one is far better.'],
@@ -26,6 +28,7 @@ export const PROFESSIONS = {
   lampwright: {
     title: 'Lampwright', robe: 84,
     trades: [{ give: [[CRYSTAL, 2]], get: [LAMP, 3] }, { give: [[GLOWSHROOM, 3]], get: [GLOWGOURD, 1] }, { give: [[SUNSTONE, 1]], get: [LAMP, 4] }, { give: [[GLOOMSILK, 4]], get: [SUNSTONE, 1] }],
+    teaches: [{ id: HB.CHANDELIER, give: [[CRYSTAL, 2]] }, { id: HB.MUSICBOX, give: [[GLOOMSILK, 3]] }],
     wants: [GLOWSHROOM, CRYSTAL, GOURD, TINTED, GLOOMSILK],
     lines: ['Wisps can\'t abide lamplight, you know. Keep your home lit.', 'Glowshrooms grow deep in the caves. Mind your step down there.', 'Every village needs a lamp at the well.',
       'Gloomcrawlers shun the light. Bring lamps when you go below.', 'When a crawler rears up and hisses, strike it first and it loses its nerve.'],
@@ -33,6 +36,7 @@ export const PROFESSIONS = {
   forager: {
     title: 'Forager', robe: 82,
     trades: [{ give: [[TROUT, 3]], get: [CRYSTAL, 1] }, { give: [[REEDS, 6]], get: [LILY, 4] }, { give: [[PALE, 4]], get: [CRYSTAL, 1] }, { give: [[GRASS, 6]], get: [SWEETBERRY, 3] }],
+    teaches: [{ id: HB.ALCHEMY, give: [[SWEETBERRY, 6]] }],
     wants: [REEDS, PALE, TIMBER, SWEETBERRY, CHARWOOD, TROUT],
     lines: ['The Mirelands hum with frogs after dark.', 'Sweetberries are best fresh off the bush.', 'I saw skylarks circling over the meadow this morning.',
       'Got a rod? Sticks and reeds make one. Press R to cast.', 'Glowfins only bite after dark. Wait for the real plunge, not the nibbles.', 'Mirefrogs will eat lily pads right out of your hand.'],

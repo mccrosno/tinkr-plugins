@@ -17,6 +17,7 @@ import { Fishing } from './fishing.js'
 import { Drops } from './drops.js'
 import { Ambient } from './ambient.js'
 import { Folk, PROFESSIONS } from './folk.js'
+import { RECIPES, SECRET, layout as recipeLayout } from './recipes.js'
 import { Warden } from './warden.js'
 import { Wisps } from './wisps.js'
 import { Journal } from './journal.js'
@@ -305,7 +306,17 @@ export class Game {
       changed: () => this.drawHotbar(),
       slot: () => this.slot,
       nearbyChests: () => this.chestsNear(6),
+      known: () => this.known,
+      pinned: () => this.pin,
+      setPin: (id) => { this.pin = id; this.drawPin(); this.editsDirty = true },
+      masterwork: (id, mw) => { this.flash(mw.extra ? `A masterwork! A ${BLOCKS[id].name.toLowerCase()} with a charm already set` : `A lucky batch: one extra ${BLOCKS[id].name.toLowerCase()}`); this.sfx.play('treasure') },
     })
+    this.known = new Set()
+    this.pin = null
+    this.pinEl = document.createElement('div')
+    this.pinEl.className = 'vv-pinned'
+    this.pinEl.hidden = true
+    this.root.append(this.pinEl)
     this.map = new MapView(this.root)
     this.journal = new Journal(this.root, this.sfx)
     this.journal.onChange(() => this.drawJournal())
@@ -552,6 +563,9 @@ export class Game {
     this.survival.restore(p?.survival || { mode: entry.mode })
     if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
+    this.known = new Set(Array.isArray(p?.known) ? p.known.filter((n) => Number.isInteger(n) && SECRET.includes(n)) : [])
+    this.pin = Number.isInteger(p?.pin) && BLOCKS[p.pin] ? p.pin : null
+    this.drawPin()
     // planted saplings: "x,y,z" -> game time planted
     this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && Number.isFinite(e[1])) : [])
     this.folk.restore(p?.folk)
@@ -646,7 +660,7 @@ export class Game {
     }
     const p = this.player
     const pos = p.pos.map((v) => Math.round(v * 100) / 100)
-    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
+    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), known: [...(this.known || [])], pin: this.pin, saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
     const json = JSON.stringify(state)
     if (json !== this.lastSavedPlayer) {
       this.lastSavedPlayer = json
@@ -978,6 +992,30 @@ export class Game {
       trades.append(b)
     }
     parts.push(trades)
+    // recipes they teach
+    if (prof.teaches?.length) {
+      parts.push(mk('div', 'vv-cgroup', 'Recipes they teach'))
+      const lessons = mk('div', 'vv-craft')
+      for (const t of prof.teaches) {
+        const known = this.known.has(t.id)
+        const ok = !known && t.give.every(([id, n]) => this.survival.count(id) >= n)
+        const b = mk('button', 'vv-recipe' + (ok ? '' : ' vv-cant'))
+        const ins = mk('span', 'vv-ins')
+        t.give.forEach(([id, n], i) => { if (i) ins.append('+'); ins.append(icon(id, n, this.survival.count(id))) })
+        b.append(ins, mk('span', 'vv-arrow', '→'), icon(t.id, 1), mk('span', 'vv-rname', known ? `${BLOCKS[t.id].name} (known)` : BLOCKS[t.id].name))
+        b.addEventListener('mousedown', (e) => e.preventDefault())
+        b.addEventListener('click', () => {
+          if (this.known.has(t.id) || !t.give.every(([id, n]) => this.survival.count(id) >= n)) { this.flash(this.known.has(t.id) ? 'You already know that one' : 'Not enough to pay for the lesson'); return }
+          for (const [id, n] of t.give) this.survival.remove(id, n)
+          this.learn(t.id)
+          this.talkLine = 'There. Now you know how.'
+          this.drawHotbar()
+          this.drawTalk(v)
+        })
+        lessons.append(b)
+      }
+      parts.push(lessons)
+    }
     // the request
     const q = this.folk.quest(v)
     const have = this.survival.count(q.want)
@@ -1002,6 +1040,56 @@ export class Game {
     row.append(give)
     parts.push(row)
     el.replaceChildren(...parts)
+  }
+
+  /** Learns a recipe that had to be found. */
+  learn(id) {
+    this.known.add(id)
+    this.sfx.play('treasure')
+    this.flash(`You learned how to make a ${BLOCKS[id].name.toLowerCase()}`)
+    this.editsDirty = true
+    this.drawPin()
+  }
+
+  /** Right-click a recipe scroll: it teaches a recipe you do not know yet, and is used up. */
+  readScroll() {
+    const unknown = SECRET.filter((id) => !this.known.has(id))
+    if (!unknown.length) { this.flash('You already know every recipe a scroll could teach'); return }
+    this.survival.take(this.slot)
+    this.drawHotbar()
+    this.learn(unknown[Math.floor(Math.random() * unknown.length)])
+  }
+
+  /** The pinned recipe's list on the screen: what it needs, and how much of that you have (bag and chests close by). */
+  drawPin() {
+    const el = this.pinEl
+    if (!el) return
+    const r = this.pin != null ? RECIPES.find((x) => x.out === this.pin && (!SECRET.includes(x.out) || this.known.has(x.out))) : null
+    if (!r || !this.survival.on) { el.hidden = true; return }
+    const needs = new Map()
+    for (const [, opts] of recipeLayout(r, 3)) {
+      const k = opts.join(',')
+      needs.set(k, { opts, n: (needs.get(k)?.n || 0) + 1 })
+    }
+    const stacks = [...this.survival.bag, ...this.chestsNear(6).flat()]
+    const rows = []
+    const head = document.createElement('b')
+    head.textContent = `${BLOCKS[r.out].name}${r.n > 1 ? ` ×${r.n}` : ''}`
+    rows.push(head)
+    for (const { opts, n } of needs.values()) {
+      const have = stacks.reduce((t, s) => t + (s && s.count && opts.includes(s.id) ? s.count : 0), 0)
+      const row = document.createElement('div')
+      row.className = 'vv-pinrow' + (have >= n ? ' vv-got' : '')
+      const c = document.createElement('canvas')
+      c.width = c.height = 32
+      drawIcon(c, this.atlas, opts[0])
+      const t = document.createElement('span')
+      t.textContent = `${BLOCKS[opts[0]].name}${opts.length > 1 ? ' (or similar)' : ''}  ${Math.min(have, n)}/${n}`
+      row.append(c, t)
+      rows.push(row)
+    }
+    el.replaceChildren(...rows)
+    el.hidden = false
   }
 
   closePalette(resume) {
@@ -1466,6 +1554,7 @@ export class Game {
   }
 
   drawHotbar() {
+    if (this.pinEl) this.drawPin()
     if (!this.slotEls) {
       this.slotEls = this.hotbar.map((_, i) => {
         const s = document.createElement('div')
@@ -1639,6 +1728,7 @@ export class Game {
       // usable blocks come first, so what you're holding never blocks them
       if (hit && this.useBlock(hit)) return
       if (this.heldTool()?.kind === 'rod') { this.fishAction(); return }
+      if (this.selectedId() === HB.RECIPE_SCROLL && this.survival.on) { this.readScroll(); return }
       if (this.startEat()) return
     }
     if (!hit) return

@@ -46,7 +46,7 @@ export const STATIONS = {
     recipes: [r(0, [[GLASS, 1]], [HB.BOTTLE, 3]), r(5, [[HB.BOTTLE, 1], [SWEETBERRY, 2], [GLOWSHROOM, 1]], [HB.POTION_HEAL, 1]), r(5, [[HB.BOTTLE, 1], [GOLDGRAIN, 2], [SWEETBERRY, 1]], [HB.POTION_TONIC, 1])],
   },
   grindstone: {
-    block: HB.GRINDSTONE, name: 'Grindstone', ins: 1, hint: 'Grinds rubble to sand, and stone and brick to rubble',
+    block: HB.GRINDSTONE, name: 'Grindstone', ins: 1, salvage: true, hint: 'Grinds rubble to sand, and stone and brick to rubble. Put an old tool in to take it apart for its head',
     recipes: [r(0, [[RUBBLE, 1]], [SAND, 2]), r(0, [[STONE, 1]], [RUBBLE, 2]), r(0, [[BRICK, 1]], [RUBBLE, 2])],
   },
   millstone: { block: HB.MILLSTONE, name: 'Millstone', ins: 1, hint: 'Grinds goldgrain into flour', recipes: [r(3, [[GOLDGRAIN, 1]], [HB.FLOUR, 2])] },
@@ -103,6 +103,19 @@ function dye(c, st) {
   return n > 0 ? { take: [[0, n], [1, n]], out: { id: family[colour], count: n }, time: 0 } : null
 }
 
+/** What a tool is worth taken apart: the head's material by tier, and how many of it by kind of tool. */
+const SALVAGE_HEAD = [null, PLANKS, RUBBLE, CRYSTAL, SUNSTONE]
+const SALVAGE_COUNT = { pick: 2, axe: 2, shovel: 1, blade: 1 }
+
+function salvage(c) {
+  const tool = c.slots[0]
+  const t = !isEmpty(tool) && tool.count === 1 ? toolOf(tool.id) : null
+  if (!t) return null
+  if (t.kind === 'rod') return { take: [[0, 1]], out: { id: STICK, count: 2 }, time: 0 }
+  const head = SALVAGE_HEAD[t.tier], n = SALVAGE_COUNT[t.kind]
+  return head && n ? { take: [[0, 1]], out: { id: head, count: n }, time: 0 } : null
+}
+
 /** What a station would make right now, as { take: [[slot, n]...], out, time }, or null. */
 export function stationMatch(c) {
   const st = STATIONS[c.kind]
@@ -110,6 +123,7 @@ export function stationMatch(c) {
   let m = null
   if (st.custom === 'anvil') m = anvil(c, st)
   else if (st.custom === 'dye') m = dye(c, st)
+  else if (st.salvage && salvage(c)) m = salvage(c)
   else {
     for (const rec of st.recipes) {
       const used = new Set(), take = []

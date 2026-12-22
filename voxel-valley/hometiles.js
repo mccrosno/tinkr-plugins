@@ -16,7 +16,7 @@ export const HOME_TILE_NAMES = [
   'tinkerSide', 'tinkerTop', 'barrelSide', 'barrelTop', 'blastSide', 'blastTop',
   // things made at them
   'flour', 'bread', 'stew', 'cider', 'pickles', 'cheese', 'driedFish', 'jerky', 'bottle', 'potionRed', 'potionGold',
-  'ringCrystal', 'amuletSun', 'amuletEmber', 'compass',
+  'ringCrystal', 'amuletSun', 'amuletEmber', 'compass', 'scroll',
 ]
 
 /** Tile number by name. */

@@ -78,6 +78,15 @@ export const CSS = `
 .vv-signbtns { display: flex; gap: 8px; justify-content: center; }
 .vv-signlabel { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); max-width: min(80%, 420px); padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #ffe9b8; font-style: italic; text-align: center; pointer-events: none; overflow-wrap: anywhere; }
 .vv-signlabel[hidden] { display: none; }
+.vv-pinned { position: absolute; left: 10px; top: 42%; max-width: min(46%, 260px); padding: 6px 9px; border-radius: 8px; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 11px; pointer-events: none; }
+.vv-pinned[hidden] { display: none; }
+.vv-pinned b { display: block; margin-bottom: 3px; color: #ffe08a; }
+.vv-pinrow { display: flex; align-items: center; gap: 5px; opacity: 0.95; }
+.vv-pinrow canvas { width: 18px; height: 18px; image-rendering: pixelated; }
+.vv-pinrow:not(.vv-got) { color: #ffb3a8; }
+.vv-pinrow.vv-got { color: #9be6b0; }
+.vv-pin { margin-left: auto; font: inherit; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; cursor: pointer; color: #fff; background: rgb(255 255 255 / 0.08); border: 1px solid rgb(255 255 255 / 0.2); }
+.vv-pin:hover, .vv-pin.vv-on { background: rgb(255 224 138 / 0.25); border-color: #ffe08a; }
 .vv-talk { display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .vv-say { margin: 0 0 4px; font-style: italic; font-size: 13px; color: #f3ead8; }
 .vv-note { margin: 0; opacity: 0.8; }

@@ -20,6 +20,18 @@ export function cleanExtra(x) {
   return out.name || out.charms ? out : null
 }
 
+/**
+ * A lucky craft: about one in ten comes out better. `roll` is a number from 0 to 1. A tool comes out
+ * named and with a charm set in it (`{ extra }`); anything else comes out one more of (`{ bonus: 1 }`).
+ * Returns null for an ordinary result.
+ */
+export function masterwork(isTool, name, roll) {
+  if (!(roll < 0.1)) return null
+  if (!isTool) return { bonus: 1 }
+  const charm = ['swift', 'keen', 'sturdy'][Math.floor(roll * 30) % 3]
+  return { extra: cleanExtra({ name: `Fine ${name.toLowerCase()}`, charms: [charm] }) }
+}
+
 /** Whether a stack may carry extras: only a lone item that wears out. */
 export const canHaveExtra = (stack, stackSize) => !!stack && stack.count === 1 && stackSize === 1
 

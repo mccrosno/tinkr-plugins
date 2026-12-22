@@ -240,6 +240,15 @@ shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P:
   shaped('Workstations', H.BARREL, 1, ['P P', 'P P', 'PPP'], { P: WOOD })
 }
 
+/**
+ * Recipes that have to be found before you can use them (see the recipe scroll and the villagers). Any
+ * recipe not listed is known from the start. They are keyed by what they make.
+ */
+export const SECRET = [HB.ALCHEMY, HB.JEWELLER, HB.TINKER, HB.BLAST_FURNACE, HB.MUSICBOX, HB.CHANDELIER, HB.FOUNTAIN, HB.STATUE, THRONE,
+  HB.PORTCULLIS, HB.WATERWHEEL, HB.CLOCK]
+/** Whether you can use a recipe, given the set of ids you have learned (leave it out to mean "everything"). */
+export const isKnown = (r, known) => !known || !SECRET.includes(r.out) || known.has(r.out)
+
 /** The smallest grid a recipe fits in (2 or 3). */
 export function recipeSize(r) {
   if (r.shape) return Math.max(r.shape.length, ...r.shape.map((row) => row.length)) <= 2 ? 2 : 3
@@ -247,7 +256,7 @@ export function recipeSize(r) {
 }
 
 /** The recipe matching a grid (`ids`, row by row, `size` wide), or null. */
-export function matchRecipe(ids, size) {
+export function matchRecipe(ids, size, known) {
   const cells = []
   for (let i = 0; i < ids.length; i++) if (ids[i] !== AIR) cells.push(i)
   if (!cells.length) return null
@@ -256,6 +265,7 @@ export function matchRecipe(ids, size) {
   const w = x1 - x0 + 1, h = y1 - y0 + 1
   const at = (x, y) => ids[(y0 + y) * size + x0 + x]
   for (const r of RECIPES) {
+    if (!isKnown(r, known)) continue
     if (r.shape) {
       const rh = r.shape.length, rw = Math.max(...r.shape.map((row) => row.length))
       if (rw !== w || rh !== h) continue
@@ -320,9 +330,10 @@ export const usesOf = (id) => RECIPES.filter((r) => ingredientsOf(r).includes(id
  * name, ignoring case; `mode` 'makes' looks at what a recipe produces, 'uses' at what it needs;
  * `group` limits to one group ('' for all).
  */
-export function searchRecipes({ query = '', mode = 'makes', group = '' }, names) {
+export function searchRecipes({ query = '', mode = 'makes', group = '' }, names, known) {
   const q = query.trim().toLowerCase()
   return RECIPES.filter((r) => {
+    if (!isKnown(r, known)) return false
     if (group && r.group !== group) return false
     if (!q) return true
     const ids = mode === 'uses' ? ingredientsOf(r) : [r.out]

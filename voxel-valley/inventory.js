@@ -9,10 +9,10 @@
 // and work the same way, with Shift+click moving things between it and your bag.
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
-import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
+import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes, isKnown } from './recipes.js'
 import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels, S_IN, CUTS, sawCut, sawProcess, isFurnace, isStation, tickStation } from './containers.js'
 import { STATIONS, stationProgress } from './stations.js'
-import { displayName } from './itemextra.js'
+import { displayName, masterwork } from './itemextra.js'
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag)
@@ -252,7 +252,9 @@ export class Inventory {
     if (e.shiftKey) {
       let made = 0
       while (made < 64 && this.result() === r && this.host.survival.hasRoom(r.out)) {
-        let left = r.n
+        const mw = this.lucky(r.out)
+        let left = r.n + (mw?.bonus || 0)
+        if (mw?.extra && this.host.survival.add(r.out, 0, mw.extra)) left--
         while (left > 0 && this.host.survival.add(r.out)) left--
         if (left > 0) this.host.dropAtFeet(r.out, left, 0)
         this.consume()
@@ -262,13 +264,23 @@ export class Inventory {
     } else {
       const c = this.cursor
       if (c && (c.id !== r.out || c.count + r.n > stackOf(r.out))) return
-      if (c) c.count += r.n
-      else this.cursor = { id: r.out, count: r.n, wear: 0 }
+      const mw = this.lucky(r.out)
+      const n = Math.min(stackOf(r.out), r.n + (mw?.bonus || 0) + (c ? c.count : 0))
+      if (c) c.count = n
+      else this.cursor = { id: r.out, count: n, wear: 0, ...(mw?.extra ? { extra: mw.extra } : {}) }
       this.consume()
       this.host.crafted(r.out)
     }
     this.host.sound('place', BLOCKS[r.out].sound)
     this.after()
+  }
+
+  /** The chance of a masterwork for what is being crafted: null for an ordinary result (and says so when it is lucky). */
+  lucky(id) {
+    if (!this.host.survival?.on) return null
+    const mw = masterwork(!!toolOf(id), BLOCKS[id].name, this.host.random ? this.host.random() : Math.random())
+    if (mw) this.host.masterwork?.(id, mw)
+    return mw
   }
 
   consume() {
@@ -280,7 +292,7 @@ export class Inventory {
   }
 
   result() {
-    return matchRecipe(this.grid.map((s) => (isEmpty(s) ? AIR : s.id)), this.size)
+    return matchRecipe(this.grid.map((s) => (isEmpty(s) ? AIR : s.id)), this.size, this.host.known?.())
   }
 
   after() {
@@ -514,7 +526,7 @@ export class Inventory {
   fillBook(list, find) {
     list.replaceChildren()
     let group = ''
-    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name))
+    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name, this.host.known?.()))
     const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).filter((x) => shown.has(x.r)).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
     if (!sorted.length) list.append(el('div', 'vv-invnote', 'No recipe matches that.'))
     for (const { r, ok } of sorted) {
@@ -536,7 +548,11 @@ export class Inventory {
       }
       const name = el('span', 'vv-bname', `${BLOCKS[r.out].name}${r.n > 1 ? ` ×${r.n}` : ''}`)
       if (big) name.append(el('small', null, ' · needs a crafting table'))
-      row.append(ic, name, shape)
+      const pinned = this.host.pinned?.() === r.out
+      const pin = el('button', 'vv-pin' + (pinned ? ' vv-on' : ''), pinned ? 'Unpin' : 'Pin')
+      pin.title = 'Pin this recipe: what it needs, and what you are missing, stays on screen while you play'
+      pin.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.host.setPin?.(pinned ? null : r.out); this.renderBook() })
+      row.append(ic, name, shape, pin)
       row.title = ok ? 'Click to lay it out in the grid' : big ? 'Use a crafting table for this one' : 'You don\'t have what it takes yet'
       row.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); if (ok) this.fill(r) })
       list.append(row)
