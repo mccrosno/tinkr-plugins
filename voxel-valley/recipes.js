@@ -129,3 +129,37 @@ export function layout(r, size) {
   }
   return out
 }
+
+/** Every id a recipe asks for, once each. */
+export function ingredientsOf(r) {
+  const ids = new Set()
+  if (r.shape) for (const opts of Object.values(r.key)) for (const id of opts) ids.add(id)
+  else for (const opts of r.list) for (const id of opts) ids.add(id)
+  return [...ids]
+}
+
+/** The recipe groups, in the order they first appear. */
+export function recipeGroups() {
+  return [...new Set(RECIPES.map((r) => r.group))]
+}
+
+/** Recipes that make `id`. */
+export const recipesFor = (id) => RECIPES.filter((r) => r.out === id)
+
+/** Recipes that use `id` as an ingredient: "what is this good for?". */
+export const usesOf = (id) => RECIPES.filter((r) => ingredientsOf(r).includes(id))
+
+/**
+ * The recipes to show in the book. `names(id)` gives a block's name. `query` is matched anywhere in a
+ * name, ignoring case; `mode` 'makes' looks at what a recipe produces, 'uses' at what it needs;
+ * `group` limits to one group ('' for all).
+ */
+export function searchRecipes({ query = '', mode = 'makes', group = '' }, names) {
+  const q = query.trim().toLowerCase()
+  return RECIPES.filter((r) => {
+    if (group && r.group !== group) return false
+    if (!q) return true
+    const ids = mode === 'uses' ? ingredientsOf(r) : [r.out]
+    return ids.some((id) => names(id).toLowerCase().includes(q))
+  })
+}

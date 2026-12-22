@@ -9,7 +9,7 @@
 // and work the same way, with Shift+click moving things between it and your bag.
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
-import { RECIPES, matchRecipe, recipeSize, layout } from './recipes.js'
+import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
 import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
 import { displayName } from './itemextra.js'
 
@@ -412,8 +412,39 @@ export class Inventory {
 
   renderBook() {
     const list = el('div', 'vv-blist')
+    const find = this.find || (this.find = { query: '', mode: 'makes', group: '' })
+    // search, "makes" or "uses", and a button for each group of recipes
+    const bar = el('div', 'vv-bsearch')
+    const input = el('input')
+    input.type = 'text'
+    input.placeholder = find.mode === 'uses' ? 'What uses…' : 'Search recipes…'
+    input.value = find.query
+    input.addEventListener('mousedown', (e) => e.stopPropagation())
+    input.addEventListener('keydown', (e) => e.stopPropagation())
+    input.addEventListener('input', () => { find.query = input.value; this.fillBook(list, find) })
+    const chips = el('div', 'vv-bchips')
+    const chip = (text, on, click, title) => {
+      const b = el('button', 'vv-btn vv-small' + (on ? ' vv-on' : ''), text)
+      if (title) b.title = title
+      b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); click(); this.renderBook() })
+      chips.append(b)
+    }
+    chip('Makes', find.mode === 'makes', () => { find.mode = 'makes' }, 'Search by what a recipe makes')
+    chip('Uses', find.mode === 'uses', () => { find.mode = 'uses' }, 'Search by what a recipe needs')
+    chip('All', !find.group, () => { find.group = '' })
+    for (const g of recipeGroups()) chip(g, find.group === g, () => { find.group = g })
+    bar.append(input, chips)
+    this.fillBook(list, find)
+    this.bookEl.replaceChildren(el('div', 'vv-invhead', 'Recipe book'), bar, list)
+  }
+
+  /** Fills the recipe list for the current search, what you can make first within each group. */
+  fillBook(list, find) {
+    list.replaceChildren()
     let group = ''
-    const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
+    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name))
+    const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).filter((x) => shown.has(x.r)).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
+    if (!sorted.length) list.append(el('div', 'vv-invnote', 'No recipe matches that.'))
     for (const { r, ok } of sorted) {
       if (r.group !== group) { group = r.group; list.append(el('div', 'vv-cgroup', group)) }
       const big = recipeSize(r) > this.size
@@ -438,6 +469,5 @@ export class Inventory {
       row.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); if (ok) this.fill(r) })
       list.append(row)
     }
-    this.bookEl.replaceChildren(el('div', 'vv-invhead', 'Recipe book'), list)
   }
 }

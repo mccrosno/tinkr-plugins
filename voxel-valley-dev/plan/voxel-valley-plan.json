@@ -89,13 +89,13 @@
 "items": [
   {"id": "groundwork-01", "done": true, "text": "Store blocks in two bytes, without renumbering existing ones, so saved worlds survive"},
   {"id": "groundwork-02", "done": true, "text": "Enlarge the texture sheet"},
-  {"id": "groundwork-03", "done": false, "text": "Move block, item and recipe data into their own files, one entry per thing"},
-  {"id": "groundwork-04", "done": false, "text": "Add slab, stair, post, pane, door and ladder shapes"},
-  {"id": "groundwork-05", "done": false, "text": "Let blocks face a direction"},
-  {"id": "groundwork-06", "done": false, "text": "Let blocks remember contents, progress and text, and save it"},
-  {"id": "groundwork-07", "done": false, "text": "Give items a place to keep durability, charms and names"},
-  {"id": "groundwork-08", "done": false, "text": "Give monsters and animals one shared system, so a new one is mostly data"},
-  {"id": "groundwork-09", "done": false, "text": "Give the recipe book categories, search and \"what uses this\""}
+  {"id": "groundwork-03", "done": true, "text": "Move block, item and recipe data into their own files, one entry per thing"},
+  {"id": "groundwork-04", "done": true, "text": "Add slab, stair, post, pane, door and ladder shapes"},
+  {"id": "groundwork-05", "done": true, "text": "Let blocks face a direction"},
+  {"id": "groundwork-06", "done": true, "text": "Let blocks remember contents, progress and text, and save it"},
+  {"id": "groundwork-07", "done": true, "text": "Give items a place to keep durability, charms and names"},
+  {"id": "groundwork-08", "done": true, "text": "Give monsters and animals one shared system, so a new one is mostly data"},
+  {"id": "groundwork-09", "done": true, "text": "Give the recipe book categories, search and \"what uses this\""}
 ]
 },
 {
