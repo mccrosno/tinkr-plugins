@@ -35,7 +35,7 @@
 export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold', 'rug', 'throne', 'frame',
   'beam', 'pillar', 'arch', 'window', 'path', 'stepping', 'counter', 'wallshelf', 'curtain', 'banner', 'painting', 'mirror', 'pot', 'planter', 'basket',
   'topiary', 'clock', 'globe', 'vane', 'musicbox', 'statue', 'aquarium', 'vivarium', 'mount', 'stand', 'plate', 'candle', 'chandelier', 'brazier', 'hearth',
-  'garland', 'fountain', 'well', 'wheel', 'bridge', 'dock']
+  'garland', 'fountain', 'well', 'wheel', 'bridge', 'dock', 'mailbox', 'board', 'petbed', 'bowl']
 
 /** The shapes that open and shut when used (bit 0 of their small number is "open"). */
 export const OPENS = ['door', 'gate', 'trapdoor', 'shutter']
@@ -56,6 +56,7 @@ export const HOLDERS = {
   aquarium: [0.25, 0.3125, 0.46875, 0.75, 0.8125, 0.53125],
   vivarium: [0.25, 0.1875, 0.46875, 0.75, 0.6875, 0.53125],
   stand: [0.25, 0.5, 0.46875, 0.75, 1, 0.53125],
+  bowl: [0.3125, 0.125, 0.46875, 0.6875, 0.1875, 0.53125],
 }
 /** Shapes that carry words (written on like a sign). */
 export const WRITABLE = ['sign', 'plate']
@@ -243,6 +244,14 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
       return [turn([0.125, 0.1875, 0, 0.875, 0.8125, 0.0625])]
     case 'stand':
       return [[0.25, 0, 0.25, 0.75, 0.0625, 0.75, 'plank'], [0.4375, 0.0625, 0.4375, 0.5625, 0.4375, 0.5625, 'plank'], [0.1875, 0.4375, 0.4375, 0.8125, 0.5, 0.5625, 'plank']]
+    case 'mailbox':
+      return [[0.4375, 0, 0.4375, 0.5625, 0.6, 0.5625, 'plank'], [0.2, 0.6, 0.25, 0.8, 0.9, 0.75, 'metal'], [0.75, 0.7, 0.3, 0.8, 0.95, 0.4, 'bloom']]
+    case 'board':
+      return [[0.0625, 0, 0.4375, 0.1875, 0.9, 0.5625, 'plank'], [0.8125, 0, 0.4375, 0.9375, 0.9, 0.5625, 'plank'], [0.0625, 0.45, 0.4375, 0.9375, 0.95, 0.5625, 'plank'], [0.125, 0.5, 0.40625, 0.875, 0.9, 0.4375, 'bloom']]
+    case 'petbed':
+      return [[0.0625, 0, 0.0625, 0.9375, 0.1875, 0.9375, 'plank'], [0.125, 0.1875, 0.125, 0.875, 0.28, 0.875, 'cloth']]
+    case 'bowl':
+      return [[0.25, 0, 0.25, 0.75, 0.0625, 0.75, 'metal'], [0.1875, 0.0625, 0.1875, 0.8125, 0.25, 0.8125, 'pot']]
     case 'plate':
       return [turn([0.15625, 0.375, 0, 0.84375, 0.625, 0.03125])]
     case 'candle':

@@ -55,8 +55,10 @@ export const STATIONS = {
     recipes: [r(3, [[CRYSTAL, 1], [GLOOMSILK, 1]], [HB.RING_CRYSTAL, 1]), r(3, [[SUNSTONE, 1], [GLOOMSILK, 1]], [HB.AMULET_SUN, 1]), r(3, [[EMBERHEART, 1], [GLOOMSILK, 1]], [HB.AMULET_EMBER, 1])],
   },
   tinker: {
-    block: HB.TINKER, name: "Tinker's bench", ins: 3, hint: 'Gadgets: a compass shows which way you face while it is in your bag',
-    recipes: [r(4, [[CRYSTAL, 1], [STICK, 1], [GLOOMSILK, 1]], [HB.COMPASS, 1]), r(0, [[COAL, 1], [STICK, 2]], [TORCH, 8])],
+    block: HB.TINKER, name: "Tinker's bench", ins: 3, hint: 'Gadgets and machines: a compass, a music box, a clock, a waterwheel, a weather vane',
+    recipes: [r(4, [[CRYSTAL, 1], [STICK, 1], [GLOOMSILK, 1]], [HB.COMPASS, 1]), r(0, [[COAL, 1], [STICK, 2]], [TORCH, 8]),
+      r(8, [[PLANK_KINDS, 2], [CRYSTAL, 1], [STICK, 2]], [HB.MUSICBOX, 1]), r(8, [[PLANK_KINDS, 3], [CRYSTAL, 1]], [HB.CLOCK, 1]),
+      r(10, [[PLANK_KINDS, 3], [STICK, 3]], [HB.WATERWHEEL, 1]), r(4, [[PLANK_KINDS, 1], [STICK, 3]], [HB.VANE, 1])],
   },
   barrel: {
     block: HB.BARREL, name: 'Barrel', ins: 2, hint: 'Leave berries, gourds and reeds to turn into cider, cheese and pickles (it takes a while)',

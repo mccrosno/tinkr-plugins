@@ -120,7 +120,7 @@
   {"id": "materials-and-crafting-workstations-07", "done": true, "text": "Alchemy table"},
   {"id": "materials-and-crafting-workstations-08", "done": true, "text": "Grindstone and millstone"},
   {"id": "materials-and-crafting-workstations-09", "done": true, "text": "Jeweller's bench for rings and amulets"},
-  {"id": "materials-and-crafting-workstations-10", "done": false, "text": "Tinker's bench for gadgets and machines"},
+  {"id": "materials-and-crafting-workstations-10", "done": true, "text": "Tinker's bench for gadgets and machines"},
   {"id": "materials-and-crafting-workstations-11", "done": true, "text": "Barrel for brewing cider, pickles and cheese"}
 ]
 },
@@ -570,14 +570,14 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "homestead-01", "done": false, "text": "Rooms are recognised (bedroom, kitchen, workshop) and each gives a bonus"},
-  {"id": "homestead-02", "done": false, "text": "A comfort score from furniture and light; sleeping somewhere cosy gives a buff"},
-  {"id": "homestead-03", "done": false, "text": "Companions have beds, bowls and favourite spots"},
-  {"id": "homestead-04", "done": false, "text": "Visitors turn up, comment on your house and leave gifts"},
-  {"id": "homestead-05", "done": false, "text": "A mailbox with letters, orders and rewards"},
-  {"id": "homestead-06", "done": false, "text": "Display stands for weapons, armour and relics"},
-  {"id": "homestead-07", "done": false, "text": "A garden judge who scores your planting"},
-  {"id": "homestead-08", "done": false, "text": "Name your homestead and see it on the map"}
+  {"id": "homestead-01", "done": true, "text": "Rooms are recognised (bedroom, kitchen, workshop) and each gives a bonus"},
+  {"id": "homestead-02", "done": true, "text": "A comfort score from furniture and light; sleeping somewhere cosy gives a buff"},
+  {"id": "homestead-03", "done": true, "text": "Companions have beds, bowls and favourite spots"},
+  {"id": "homestead-04", "done": true, "text": "Visitors turn up, comment on your house and leave gifts"},
+  {"id": "homestead-05", "done": true, "text": "A mailbox with letters, orders and rewards"},
+  {"id": "homestead-06", "done": true, "text": "Display stands for weapons, armour and relics"},
+  {"id": "homestead-07", "done": true, "text": "A garden judge who scores your planting"},
+  {"id": "homestead-08", "done": true, "text": "Name your homestead and see it on the map"}
 ]
 },
 {

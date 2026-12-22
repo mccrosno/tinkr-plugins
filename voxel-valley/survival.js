@@ -214,7 +214,7 @@ export class Survival {
   /** Effort makes you hungry: sprinting, jumping, digging, fighting. */
   exert(amount) {
     if (!this.on) return
-    this.tiredness += amount * (this.charmed('hunger') ? 0.6 : 1)
+    this.tiredness += amount * (this.charmed('hunger') ? 0.6 : 1) * (this.rested > 0 ? 0.8 : 1)
     while (this.tiredness >= 1) { this.tiredness -= 1; this.food = Math.max(0, this.food - 1) }
   }
 

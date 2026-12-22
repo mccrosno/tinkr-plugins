@@ -220,6 +220,7 @@ export function homePainters(mul, NONE, lampColours) {
   P.chisel = rows(rect(7, 9, 8, 14, [150, 100, 60]), rect(6, 2, 9, 8, [200, 210, 220], 0.1), rect(6, 2, 6, 8, [236, 242, 248]), rect(5, 8, 10, 9, [120, 120, 130]))
   P.wand = rows((x, y, r) => (Math.abs(x - (13 - y)) <= 0.8 && y >= 4 ? noise([140, 96, 56], r, 0.1) : NONE), disc(11.5, 3.5, 2.6, [150, 230, 255]), disc(11.5, 3.5, 1.2, [255, 255, 255]))
   P.blueprint = rows(rect(2, 3, 13, 12, [60, 110, 190], 0.1), rect(3, 5, 12, 5, [190, 220, 255]), rect(3, 8, 12, 8, [190, 220, 255]), rect(6, 4, 6, 11, [190, 220, 255]), rect(9, 4, 9, 11, [190, 220, 255]))
+  P.homestone = (x, y, r) => (edge(x, y) < 2 ? noise([150, 140, 120], r, 0.1) : (x > 4 && x < 11 && y > 3 && y < 12 && (x + y) % 5 !== 0 ? noise([232, 200, 110], r, 0.1) : noise([108, 100, 92], r, 0.12)))
   return HOME_TILE_NAMES.map((n) => {
     if (!P[n]) throw new Error('no painter for tile ' + n)
     return P[n]

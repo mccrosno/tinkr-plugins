@@ -1,7 +1,7 @@
 // Voxel Valley: rendering, player, input and HUD for one panel.
 import {
   CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
-  CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
+  CACHE, SAPLING, LILY, GOLDGRAIN, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
   GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE, DOOR, DOOR_TOP, shapeOf, occludes,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
@@ -31,6 +31,7 @@ import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, l
 import { loadStates, saveStates, facingFromYaw, FACING_NAMES } from './blockstate.js'
 import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS, WALL_MOUNTED, HOLDERS, WRITABLE } from './shapes.js'
 import { displayName } from './itemextra.js'
+import { analyseRoom, scoreGarden, makeLetter, visitorComment, cleanMail, cleanHome, MAIL_MAX, SENDERS } from './homestead.js'
 import { History, colourOf, recoloured, chiselNext, copyArea, encodeBlueprint, decodeBlueprint, MAX_AREA } from './builder.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
@@ -402,6 +403,7 @@ export class Game {
             <input class="vv-signtext" type="text" maxlength="120" placeholder="What does it say?">
             <div class="vv-signbtns"><button class="tk-button primary vv-signok">Write</button><button class="tk-button vv-signno">Cancel</button></div>
           </div>
+          <div class="vv-mail" hidden></div>
           <div class="vv-bpedit" hidden>
             <input class="vv-bpname" type="text" maxlength="40" placeholder="Name this blueprint">
             <textarea class="vv-bptext" rows="5" placeholder="Paste a blueprint here, or copy an area with the builder wand and press Make from copy"></textarea>
@@ -558,6 +560,7 @@ export class Game {
     this.hist = new History()
     this.clip = null
     this.wandA = null
+    this.home = null; this.mail = []; this.bestComfort = 0; this.lastMailDay = null; this.gardenBest = -1; this.room = null; this.mailSeq = 0
     this.world.recorder = (x, y, z, o, os) => this.hist.record(x, y, z, o, os)
     this.lastSavedStates = JSON.stringify(saveStates(this.states))
     this.offsets = null
@@ -580,6 +583,13 @@ export class Game {
     this.survival.restore(p?.survival || { mode: entry.mode })
     if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
+    this.home = cleanHome(p?.home)
+    this.mail = cleanMail(p?.mail)
+    this.mailSeq = this.mail.reduce((n, m) => Math.max(n, m.id), 0)
+    this.bestComfort = Number.isFinite(p?.bestComfort) ? Math.max(0, Math.min(100, p.bestComfort)) : 0
+    this.lastMailDay = Number.isInteger(p?.lastMailDay) ? p.lastMailDay : null
+    this.gardenBest = Number.isInteger(p?.gardenBest) ? p.gardenBest : -1
+    this.survival.rested = Number.isFinite(p?.rested) && p.rested > 0 ? Math.min(900, p.rested) : 0
     this.known = new Set(Array.isArray(p?.known) ? p.known.filter((n) => Number.isInteger(n) && SECRET.includes(n)) : [])
     this.pin = Number.isInteger(p?.pin) && BLOCKS[p.pin] ? p.pin : null
     this.drawPin()
@@ -677,7 +687,7 @@ export class Game {
     }
     const p = this.player
     const pos = p.pos.map((v) => Math.round(v * 100) / 100)
-    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), known: [...(this.known || [])], pin: this.pin, saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
+    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), known: [...(this.known || [])], pin: this.pin, home: this.home, mail: this.mail, bestComfort: this.bestComfort, lastMailDay: this.lastMailDay, gardenBest: this.gardenBest, rested: Math.round(this.survival.rested || 0), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
     const json = JSON.stringify(state)
     if (json !== this.lastSavedPlayer) {
       this.lastSavedPlayer = json
@@ -969,6 +979,7 @@ export class Game {
       : 'Choose a block for this slot'
     this.paletteEl.querySelector('.vv-signedit').hidden = true
     this.paletteEl.querySelector('.vv-bpedit').hidden = true
+    this.paletteEl.querySelector('.vv-mail').hidden = true
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
     this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
@@ -997,7 +1008,8 @@ export class Game {
       w.append(c, mk('b', null, have === undefined ? `×${n}` : `${n}`))
       return w
     }
-    if (greet) this.talkLine = prof.lines[Math.floor(Math.random() * prof.lines.length)]
+    if (greet) this.talkLine = v.visitor ? v.visitor.comment : prof.lines[Math.floor(Math.random() * prof.lines.length)]
+    if (greet && v.visitor?.gift) { this.give([v.visitor.gift]); v.visitor.gift = null }
     const parts = [mk('p', 'vv-say', `“${this.talkLine}”`)]
     if (!surv) {
       parts.push(mk('p', 'vv-note', 'Trading and requests work in Survival, where you have a bag to trade from.'))
@@ -1130,6 +1142,7 @@ export class Game {
 
   closePalette(resume) {
     this.inv.hide()
+    for (const q of ['.vv-bpedit', '.vv-mail']) { const e = this.paletteEl?.querySelector?.(q); if (e) e.hidden = true }
     this.paletteOpen = false
     this.paletteEl.hidden = true
     this.root.focus({ preventScroll: true })
@@ -1258,6 +1271,12 @@ export class Game {
       this.nightOutside = false
       this.journal.add('sleep')
       if (this.survival.on) this.survival.revive()
+      const rm = analyseRoom((a, b, c) => this.world.get(a, b, c), hit.x, hit.y + 1, hit.z, (a, c) => !!this.world.getChunk(Math.floor(a / CS), Math.floor(c / CS)))
+      if (rm && rm.comfort >= 25) {
+        this.survival.rested = 240 + rm.comfort * 3
+        this.bestComfort = Math.max(this.bestComfort || 0, rm.comfort)
+        setTimeout(() => this.flash(`Good morning. ${rm.title} bedroom: you feel rested`), 0)
+      }
       this.sleepEl.classList.remove('vv-on')
       this.sleeping = false
       this.flash('Good morning')
@@ -1322,6 +1341,7 @@ export class Game {
     this.survival.feed(food * 2)
     this.survival.heal(Math.ceil(food / 3) + (BLOCKS[e.id].heal || 0))
     this.journal.add('eat')
+    if (this.room?.kind === 'kitchen' && food > 1) { this.survival.feed(2); this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}: home cooking`) } else
     this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}`)
     this.eating = null
     this.drawHotbar()
@@ -1883,6 +1903,7 @@ export class Game {
   holderAccepts(kind, id) {
     if (kind === 'aquarium') return id === TROUT || id === GLOWFIN || id === EEL
     if (kind === 'vivarium') return !!BLOCKS[id]?.plant || id === MOSS || id === MIREMOSS || id === GLOWMOSS
+    if (kind === 'bowl') return !!BLOCKS[id]?.food
     return true
   }
 
@@ -1903,7 +1924,7 @@ export class Game {
     const surv = this.survival.on
     const kind = shapeOf(hit.id)
     if (held !== AIR && held !== was && !this.holderAccepts(kind, held)) {
-      this.flash(kind === 'aquarium' ? 'An aquarium holds a fish' : kind === 'vivarium' ? 'A vivarium holds something that grows' : 'That does not fit')
+      this.flash(kind === 'aquarium' ? 'An aquarium holds a fish' : kind === 'vivarium' ? 'A vivarium holds something that grows' : kind === 'bowl' ? 'A bowl holds food' : 'That does not fit')
       return
     }
     let now = was
@@ -2000,13 +2021,13 @@ export class Game {
   /** Opens the box for writing on the sign at a cell. */
   openSign(hit) {
     const el = this.paletteEl
-    el.querySelector('.vv-ptitle').textContent = 'Sign'
+    el.querySelector('.vv-ptitle').textContent = hit.id === HB.HOMESTONE ? 'Name your homestead' : 'Sign'
     el.querySelector('.vv-grid').hidden = true
     el.querySelector('.vv-psearch').hidden = true
     el.querySelector('.vv-talk').hidden = true
     const box = el.querySelector('.vv-signedit'), input = el.querySelector('.vv-signtext')
     box.hidden = false
-    input.value = this.states.get(hit.x, hit.y, hit.z)?.t || ''
+    input.value = hit.id === HB.HOMESTONE ? (this.home && this.home.x === hit.x && this.home.y === hit.y && this.home.z === hit.z ? this.home.name : '') : this.states.get(hit.x, hit.y, hit.z)?.t || ''
     this.signAt = { x: hit.x, y: hit.y, z: hit.z }
     this.paletteOpen = true
     this.keys.clear()
@@ -2023,13 +2044,149 @@ export class Game {
     const s = this.signAt
     this.signAt = null
     this.paletteEl.querySelector('.vv-signedit').hidden = true
-    if (write && s && shapeOf(this.world.get(s.x, s.y, s.z)) === 'sign') {
+    const at = s && this.world.get(s.x, s.y, s.z)
+    if (write && s && (WRITABLE.includes(shapeOf(at)) || at === HB.HOMESTONE)) {
       const text = this.paletteEl.querySelector('.vv-signtext').value.trim()
-      this.changeState(s.x, s.y, s.z, { t: text })
+      if (at === HB.HOMESTONE) {
+        this.home = { name: text.slice(0, 40) || 'Homestead', x: s.x, y: s.y, z: s.z }
+        this.flash(`Homestead named: ${this.home.name}`)
+      } else this.changeState(s.x, s.y, s.z, { t: text })
       this.editsDirty = true
       this.sfx.play('place', 'wood')
     }
     this.closePalette(true)
+  }
+
+  // ---------- the homestead ----------
+
+  /** Once a second: which room you are in, the day's mail and visitors, and where your companion likes to be. */
+  tickHome(dt) {
+    if (!this.player || !this.world) return
+    this.homeWait = (this.homeWait ?? 0) - dt
+    if (this.homeWait > 0) return
+    this.homeWait = 1
+    if (this.survival.rested > 0) this.survival.rested = Math.max(0, this.survival.rested - 1)
+    const p = this.player.pos
+    const room = analyseRoom((x, y, z) => this.world.get(x, y, z), Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]), (x, z) => !!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS)))
+    if (room && room.label !== this.room?.label) this.flash(`${room.label} · comfort ${room.comfort}${room.bonus ? `. ${room.bonus}` : ''}`)
+    this.room = room
+    if (room) { this.bestComfort = Math.max(this.bestComfort || 0, room.comfort); this.lastRoom = room }
+    // the homestead stone going missing ends the homestead
+    if (this.home && this.world.getChunk(Math.floor(this.home.x / CS), Math.floor(this.home.z / CS)) && this.world.get(this.home.x, this.home.y, this.home.z) !== HB.HOMESTONE) this.home = null
+    const day = Math.floor(this.time / DAY_LENGTH)
+    if (this.lastMailDay == null) this.lastMailDay = day
+    if (day > this.lastMailDay) { this.lastMailDay = day; this.newDay() }
+    this.tickPetSpots()
+  }
+
+  /** A new day: maybe a letter in the mailbox, maybe a visitor at the homestead. */
+  newDay() {
+    if ((this.bestComfort || 0) < 15) return
+    this.addMail(makeLetter(Math.random, { comfort: this.bestComfort, name: this.home?.name }))
+    if (this.home && this.bestComfort >= 30 && Math.random() < 0.6) {
+      const h = this.home
+      const garden = scoreGarden((x, y, z) => this.world.get(x, y, z), h.x, h.y, h.z)
+      const profs = Object.keys(PROFESSIONS)
+      this.folk.visit({
+        x: h.x, y: h.y, z: h.z, name: SENDERS[Math.floor(Math.random() * SENDERS.length)], prof: profs[Math.floor(Math.random() * profs.length)],
+        comment: visitorComment(this.lastRoom, garden), gift: this.bestComfort >= 45 ? [CRYSTAL, 1] : [GOLDGRAIN, 3],
+      })
+      this.flash('A visitor has come to the homestead')
+    }
+  }
+
+  addMail(letter) {
+    this.mail.push({ id: (this.mailSeq = (this.mailSeq || 0) + 1), ...letter })
+    while (this.mail.length > MAIL_MAX) this.mail.shift()
+  }
+
+  /** The nearest bed (at night) or fed bowl (by day) within reach of your companion becomes where it likes to be. */
+  tickPetSpots() {
+    const pet = this.creatures?.pet
+    if (!pet) return
+    const px = Math.floor(pet.pos[0]), py = Math.floor(pet.pos[1]), pz = Math.floor(pet.pos[2])
+    let best = null, bd = 1e9
+    const want = this.night ? HB.PET_BED : HB.PET_BOWL
+    for (let x = px - 10; x <= px + 10; x++)
+      for (let z = pz - 10; z <= pz + 10; z++)
+        for (let y = py - 3; y <= py + 3; y++) {
+          if (this.world.get(x, y, z) !== want) continue
+          if (want === HB.PET_BOWL && !this.frameItem(x, y, z)) continue
+          const d = Math.hypot(x - pet.pos[0], z - pet.pos[2])
+          if (d < bd) { bd = d; best = [x, y, z, want === HB.PET_BED ? 'bed' : 'bowl'] }
+        }
+    pet.spot = best
+    // a companion beside a bowl of food eats it
+    if (best && best[3] === 'bowl' && bd < 1.6) {
+      this.changeState(best[0], best[1], best[2], { s: null })
+      pet.happy = 3
+      this.flash(`${pet.tame.name} ate from the bowl`)
+      this.sfx.play('purr', pet.sp.voice)
+    }
+  }
+
+  /** The garden judge's board: scores the planting around it, and sends a prize the first time you reach each rating. */
+  judgeGarden(hit) {
+    const g = scoreGarden((x, y, z) => this.world.get(x, y, z), hit.x, hit.y, hit.z)
+    this.flash(`${g.rating}: ${g.score}/100 (${g.plants} plants of ${g.kinds} kinds)`)
+    const tier = g.score >= 70 ? 4 : g.score >= 50 ? 3 : g.score >= 30 ? 2 : -1
+    if (tier > this.gardenBest) {
+      this.gardenBest = tier
+      this.addMail({ from: 'The garden judge', text: `Your garden is rated "${g.rating}". Here is a small prize.`, gift: tier === 4 ? [SUNSTONE, 1] : tier === 3 ? [CRYSTAL, 2] : [GOLDGRAIN, 6] })
+      setTimeout(() => this.flash('The garden judge has sent you a prize: check the mailbox'), 1800)
+    }
+  }
+
+  /** Opens the mailbox: the letters, with orders to fill and gifts to take. */
+  openMail() {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = 'Mailbox'
+    for (const q of ['.vv-grid', '.vv-psearch', '.vv-talk', '.vv-signedit', '.vv-bpedit']) el.querySelector(q).hidden = true
+    el.querySelector('.vv-mail').hidden = false
+    this.drawMail()
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  drawMail() {
+    const box = this.paletteEl.querySelector('.vv-mail')
+    box.replaceChildren()
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+    if (!this.mail.length) box.append(mk('p', 'vv-note', 'No letters. Folk write once your home is lived in and comfortable, and the garden judge writes when your garden earns it.'))
+    for (const m of [...this.mail].reverse()) {
+      const row = mk('div', 'vv-letter')
+      row.append(mk('b', null, m.from), mk('p', null, m.text))
+      const btns = mk('div', 'vv-signbtns')
+      const done = () => { this.mail = this.mail.filter((x) => x.id !== m.id); this.drawMail(); this.drawHotbar() }
+      if (m.gift) {
+        const b = mk('button', 'tk-button primary', `Take ${m.gift[1]} ${BLOCKS[m.gift[0]].name}`)
+        b.addEventListener('click', () => { this.give([m.gift]); done() })
+        btns.append(b)
+      }
+      if (m.order) {
+        const [wid, wn] = m.order.want, [rid, rn] = m.order.reward
+        const have = this.survival.on ? this.survival.count(wid) : wn
+        const b = mk('button', 'tk-button primary' + (have >= wn ? '' : ' vv-cant'), `Send ${wn} ${BLOCKS[wid].name} for ${rn} ${BLOCKS[rid].name}${this.survival.on ? ` (you have ${have})` : ''}`)
+        b.addEventListener('click', () => {
+          if (this.survival.on) { if (this.survival.count(wid) < wn) { this.flash('Not enough to send'); return } this.survival.remove(wid, wn) }
+          this.give([m.order.reward])
+          this.journal.add('trade')
+          done()
+        })
+        btns.append(b)
+      }
+      const x = mk('button', 'tk-button', m.gift || m.order ? 'Throw away' : 'Done')
+      x.addEventListener('click', done)
+      btns.append(x)
+      row.append(btns)
+      box.append(row)
+    }
+    box.append((() => { const b = mk('button', 'tk-button', 'Close'); b.addEventListener('click', () => this.closePalette(true)); return b })())
   }
 
   // ---------- builder tools ----------
@@ -2200,6 +2357,9 @@ export class Game {
     if (HOLDERS[kind]) { this.useFrame(hit); return true }
     if (kind === 'curtain' || kind === 'banner') { this.useCloth(hit, kind); return true }
     if (kind === 'painting' && hit.id === HB.PAINTING) { this.cycleVariant(hit, 3); return true }
+    if (hit.id === HB.HOMESTONE) { this.openSign(hit); return true }
+    if (kind === 'mailbox') { this.openMail(); return true }
+    if (kind === 'board') { this.judgeGarden(hit); return true }
     if (kind === 'statue') { this.useStatue(hit); return true }
     if (kind === 'musicbox') { this.playTune(hit); return true }
     if (kindOf(hit.id)) {
@@ -2273,7 +2433,7 @@ export class Game {
       if (!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
       if (this.world.get(x, y, z) !== blockOf(c.kind)) { this.spillContainer(key); continue }
       if (isStation(c)) {
-        const done = tickStation(c, dt)
+        const done = tickStation(c, this.room?.kind === 'workshop' ? dt * 1.5 : dt)
         if (this.inv.container === c) this.inv.tick(done)
         continue
       }
@@ -2439,7 +2599,7 @@ export class Game {
       return
     }
     const tool = this.heldTool()
-    const bt = breakTime(hit.id, tool) * (this.heldCharms().includes('swift') ? 0.65 : 1)
+    const bt = breakTime(hit.id, tool) * (this.heldCharms().includes('swift') ? 0.65 : 1) * (this.survival.rested > 0 ? 0.85 : 1)
     m.progress += bt > 0 ? dt / bt : 1
     m.tick -= dt
     if (m.tick <= 0) {
@@ -3366,7 +3526,7 @@ export class Game {
     this.windText = storm < 0.25 ? 'Fair' : this.weather.kind === 'snow' ? 'Snow' : this.weather.kind === 'rain' ? 'Rain' : 'Overcast'
     const biome = BIOME_NAMES[this.world.biomeAt(Math.floor(pp[0]), Math.floor(pp[2]))]
     const sky = storm < 0.25 ? '' : this.weather.kind === 'snow' ? ' · snowing' : this.weather.kind === 'rain' ? ' · raining' : ' · overcast'
-    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${this.survival.on && this.survival.charmed('compass') ? ` · facing ${FACING_NAMES[facingFromYaw(p.yaw)]}` : ''}${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
+    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${this.survival.on && this.survival.charmed('compass') ? ` · facing ${FACING_NAMES[facingFromYaw(p.yaw)]}` : ''}${this.room ? ` · ${this.room.label}` : ''}${this.survival.rested > 0 ? ' · rested' : ''}${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
   }
 
   renderHand(proj, loc, eyeBlock) {
@@ -3533,7 +3693,7 @@ export class Game {
     try {
       const R = this.manageChunks()
       this.unstick()
-      if (this.playing) { this.tickContainers(dt); this.tickSmoke(dt) }
+      if (this.playing) { this.tickContainers(dt); this.tickSmoke(dt); this.tickHome(dt) }
       if (this.playing && !this.paletteOpen) {
         this.time += dt
         const simStart = performance.now()
@@ -3595,7 +3755,7 @@ export class Game {
       } else { this.sfx.setRain(0); this.sfx.tickBoss(dt, false) }
       this.swing = Math.max(0, this.swing - dt * 5)
       this.updateParticles(dt)
-      this.perf.time('map', () => this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers))
+      this.perf.time('map', () => this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers, this.home))
       this.perf.time('draw', () => this.render(R))
       this.perf.end(began)
       this.drawPerf(R)

@@ -242,6 +242,13 @@ shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P:
   shaped('Workstations', H.BRUSH, 1, ['F', 'S', 'S'], { F: [FLUFF], S: [STICK] })
   shaped('Workstations', H.CHISEL, 1, ['C', 'S'], { C: [CRYSTAL], S: [STICK] })
   shaped('Workstations', H.WAND, 1, ['  C', ' S ', 'S  '], { C: [CRYSTAL], S: [STICK] })
+  // homestead
+  shaped('Building', H.DISPLAY_STAND, 1, ['SPS', ' P '], { S: [STICK], P: WOOD })
+  shaped('Building', H.MAILBOX, 1, ['PPP', 'P P', ' S '], { P: WOOD, S: [STICK] })
+  shaped('Building', H.JUDGE_BOARD, 1, ['PPP', 'PSP', ' S '], { P: WOOD, S: [STICK] })
+  shaped('Building', H.PET_BED, 1, ['F F', 'PPP'], { F: [FLUFF], P: WOOD })
+  shaped('Building', H.PET_BOWL, 1, ['S S', ' S '], { S: [STONE_TILES, POLISHED] })
+  shaped('Building', H.HOMESTONE, 1, ['SCS', 'SSS'], { S: [STONE_TILES, POLISHED], C: [CRYSTAL] })
   shaped('Workstations', H.BLUEPRINT, 1, ['FS', 'FS'], { F: [FLUFF], S: [STICK] })
 }
 

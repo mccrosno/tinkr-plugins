@@ -18,7 +18,7 @@ export const HOME_TILE_NAMES = [
   'flour', 'bread', 'stew', 'cider', 'pickles', 'cheese', 'driedFish', 'jerky', 'bottle', 'potionRed', 'potionGold',
   'ringCrystal', 'amuletSun', 'amuletEmber', 'compass', 'scroll',
   // builder tools
-  'brush', 'chisel', 'wand', 'blueprint',
+  'brush', 'chisel', 'wand', 'blueprint', 'homestone',
 ]
 
 /** Tile number by name. */

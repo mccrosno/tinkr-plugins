@@ -85,6 +85,15 @@ export class Folk {
     st.quest = null
   }
 
+  /** A visitor comes to a homestead: stands about near it for a few minutes, and has something to say (and maybe give). */
+  visit({ x, y, z, name, prof, comment, gift }) {
+    this.list = this.list.filter((v) => !v.visitor)
+    this.list.push({
+      id: `visitor#${name}`, village: 'home', center: [x + 0.5, z + 0.5], prof, name, pos: [x + 2.5, y + 1.2, z + 0.5], vel: [0, 0, 0], yaw: 0,
+      target: null, timer: 0, walk: 0, onGround: false, greeted: 0, visitor: { comment, gift, left: 240 },
+    })
+  }
+
   update(dt, { eye, night, sites }) {
     // bring out the folk of villages you come near
     this.wait -= dt
@@ -113,6 +122,7 @@ export class Folk {
       const dx = eye[0] - v.pos[0], dz = eye[2] - v.pos[2]
       const dist = Math.hypot(dx, dz)
       if (dist > 120) v.gone = true
+      if (v.visitor && (v.visitor.left -= dt) <= 0) v.gone = true
       if (!this.world.getChunk(Math.floor(v.pos[0] / 16), Math.floor(v.pos[2] / 16))) continue
       v.timer -= dt
       v.greeted -= dt

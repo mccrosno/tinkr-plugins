@@ -109,6 +109,12 @@ export const CSS = `
 .vv-cgroup { grid-column: 1 / -1; margin: 6px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #b6f0c8; opacity: 0.85; }
 .vv-palette .vv-card { max-height: calc(100% - 16px); overflow: auto; }
 .vv-k-wisp::before { background: #1a0d2e; box-shadow: inset 0 0 0 2px #b27bff; }
+.vv-k-home::before { background: #ffcf5a; }
+.vv-mail { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow: auto; }
+.vv-mail[hidden] { display: none; }
+.vv-letter { background: rgb(255 255 255 / 0.06); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.vv-letter p { margin: 0; }
+.vv-letter .vv-signbtns { justify-content: flex-start; }
 .vv-k-pet::before { background: #ff9ad5; box-shadow: inset 0 0 0 1px #ffcf5a, 0 0 0 1px #ffcf5a; }
 .vv-k-crawler::before { background: #ff4a8c; }
 .vv-hrow { display: flex; align-items: center; gap: 4px; }
