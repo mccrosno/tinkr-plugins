@@ -8,6 +8,7 @@ import {
   SLAB_PALE, STAIRS_PALE, POST_PALE, GATE_PLANKS, GATE_PALE, TRAPDOOR_PLANKS, TRAPDOOR_PALE, LATTICE, SLAB_BRICK,
   STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY, WALL_STONE, WALL_BRICK,
   WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE, CHAIR, SIGN, POLISHED, MARBLE, GRANITE, SLATE, LIMESTONE, SHUTTER, ROPE, SCAFFOLD,
+  RUG_CREAM, RUG_RED, RUG_BLUE, RUG_GREEN, THRONE, EMBERBLOOM, SKYBELL,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
@@ -113,6 +114,11 @@ shaped('Furniture', STOOL, 2, ['PP', 'SS'], { P: WOOD, S: [STICK] })
 shaped('Furniture', BENCH, 2, ['PPP', 'S S'], { P: WOOD, S: [STICK] })
 shaped('Furniture', CHAIR, 2, ['P ', 'PP', 'SS'], { P: WOOD, S: [STICK] })
 shaped('Furniture', SIGN, 3, ['PPP', 'PPP', ' S '], { P: WOOD, S: [STICK] })
+shaped('Furniture', RUG_CREAM, 3, ['FF'], { F: [FLUFF] })
+shapeless('Furniture', RUG_RED, 1, [RUG_CREAM, EMBERBLOOM])
+shapeless('Furniture', RUG_BLUE, 1, [RUG_CREAM, SKYBELL])
+shapeless('Furniture', RUG_GREEN, 1, [RUG_CREAM, GRASS])
+shaped('Furniture', THRONE, 1, ['C C', 'PRP', 'PPP'], { C: [CRYSTAL], P: WOOD, R: [RUG_RED] })
 shaped('Furniture', TABLE, 1, ['PPP', 'S S', 'S S'], { P: WOOD, S: [STICK] })
 
 // --- nature ---

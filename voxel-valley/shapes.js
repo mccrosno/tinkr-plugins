@@ -22,18 +22,19 @@
 //           its back on the side you came from. Stools, benches and chairs can be sat on
 //   shutter a window shutter: a thin leaf on the facing side, bit 0 = open (folded back to the side)
 //   scaffold  a climbable open frame (no collision)
+//   rug     a flat woven mat; throne a chair with a tall back and arms
 //   sign    a board on a short post; it remembers its words in the block's text (see blockstate.js)
 //
 // This file imports nothing, so anything can use it.
 
-export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold']
+export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold', 'rug', 'throne']
 
 /** The shapes that open and shut when used (bit 0 of their small number is "open"). */
 export const OPENS = ['door', 'gate', 'trapdoor', 'shutter']
 /** The shapes you can climb (hold forward or jump inside them). */
 export const LADDERS = ['ladder', 'scaffold']
 /** The shapes you can sit on (right-click). */
-export const SEATS = ['stool', 'bench', 'chair']
+export const SEATS = ['stool', 'bench', 'chair', 'throne']
 
 /** The shapes that reach out to neighbours of their own kind and to solid blocks (see boxesFor's `near`). */
 export const JOINS = ['post', 'pane', 'wall']
@@ -147,6 +148,14 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
       // four corner posts and a rim top and bottom; nothing to collide with, you climb through it
       return collision ? [] : [[0, 0, 0, 0.125, 1, 0.125], [0.875, 0, 0, 1, 1, 0.125], [0, 0, 0.875, 0.125, 1, 1], [0.875, 0, 0.875, 1, 1, 1],
         [0, 0.875, 0, 1, 1, 0.125], [0, 0.875, 0.875, 1, 1, 1], [0, 0.875, 0.125, 0.125, 1, 0.875], [0.875, 0.875, 0.125, 1, 1, 0.875]]
+    case 'rug':
+      // a woven mat as thick as a thumbnail; you walk over it
+      return [[0, 0, 0, 1, 0.0625, 1]]
+    case 'throne':
+      // a chair with a tall back and arms
+      return [[0.125, 0.3125, 0.125, 0.875, 0.4375, 0.875], turn([0.0625, 0.4375, 0.75, 0.9375, 1, 0.9375]),
+        turn([0.0625, 0.4375, 0.125, 0.1875, 0.6875, 0.75]), turn([0.8125, 0.4375, 0.125, 0.9375, 0.6875, 0.75]),
+        ...CHAIR_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.3125, z + 0.125])]
     case 'table':
       return [[0, 0.8125, 0, 1, 1, 1], ...TABLE_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.8125, z + 0.125])]
     default:

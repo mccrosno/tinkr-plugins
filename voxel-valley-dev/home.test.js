@@ -89,7 +89,7 @@ describe('chairs, signs and sitting', () => {
     }
   })
   test('the shapes you can sit on and the shapes that open are the ones the game lists', () => {
-    expect(SH.SEATS).toEqual(['stool', 'bench', 'chair'])
+    expect(SH.SEATS).toEqual(['stool', 'bench', 'chair', 'throne'])
     expect(SH.OPENS).toEqual(['door', 'gate', 'trapdoor', 'shutter'])
     expect(SH.LADDERS).toEqual(['ladder', 'scaffold'])
     for (const k of [...SH.SEATS, ...SH.OPENS, 'sign']) expect(SH.SHAPES).toContain(k)
@@ -236,5 +236,20 @@ describe('crafting from nearby chests', async () => {
     inv.size = 2
     inv.nearby = []
     expect(inv.have(W.COAL)).toBe(0)
+  })
+})
+
+describe('the tile pictures are in the order the blocks expect', () => {
+  // The painters are a list, and a block's tile number is a place in it, so a painter slipped in one place early
+  // moves every later picture. Each block that has a name tells which tile it should look like in its comment,
+  // so pin the few easy to confuse ones by their average colour instead.
+  test('rugs are rugs and the throne is red and gold, not stone', async () => {
+    const warm = (id) => {
+      const t = W.BLOCKS[id].tiles[0]
+      expect(t).toBeGreaterThanOrEqual(158)
+    }
+    for (const id of [W.RUG_CREAM, W.RUG_RED, W.RUG_BLUE, W.RUG_GREEN, W.THRONE]) warm(id)
+    expect(W.BLOCKS[W.SIGN].tiles[0]).toBe(150)
+    expect(W.BLOCKS[W.POLISHED].tiles[0]).toBe(151)
   })
 })

@@ -2174,6 +2174,21 @@ PAINTERS.push(
     if (Math.abs(x - mid) < 1.6) return mul((y + x) % 4 < 2 ? [186, 156, 104] : [140, 112, 70], 0.92 + r() * 0.1)
     return NONE
   },
+  // 158 to 161: a woven rug, a border round stripes, in cream, red, blue and green
+  ...[[[226, 214, 184], [160, 132, 92]], [[176, 52, 48], [236, 200, 120]], [[52, 92, 176], [226, 222, 200]], [[62, 132, 84], [226, 214, 150]]].map(([base, edge]) => (x, y, r) => {
+    const d = Math.min(x, y, 15 - x, 15 - y)
+    if (d === 1 || d === 3) return mul(edge, 0.95 + r() * 0.06)
+    if (d === 0) return mul(base, 0.82 + r() * 0.05)
+    return mul(base, (x + y) % 4 < 2 ? 0.97 : 0.9 + r() * 0.04)
+  }),
+  // 162 throne cushion (the top): deep red with a gold button in the middle
+  (x, y, r) => {
+    if ((x === 7 || x === 8) && (y === 7 || y === 8)) return mul([240, 200, 90], 1)
+    const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14
+    return mul(edge ? [150, 100, 40] : [150, 36, 52], 0.92 + r() * 0.1)
+  },
+  // 163 throne wood: dark carved wood with a gold line
+  (x, y, r) => mul(y % 6 === 0 || x % 8 === 0 ? [226, 178, 70] : [96, 60, 40], 0.92 + r() * 0.1),
 )
 
 /** How many tile pictures there are, for checking that no block points past the last one. */
