@@ -141,7 +141,7 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-structure-01", "done": false, "text": "Slabs, stairs, fences, walls and gates for every wood and stone"},
+  {"id": "blocks-and-building-structure-01", "done": true, "text": "Slabs, stairs, fences, walls and gates for every wood and stone"},
   {"id": "blocks-and-building-structure-02", "done": false, "text": "Doors, trapdoors, shutters, ladders, ropes and scaffolding"},
   {"id": "blocks-and-building-structure-03", "done": false, "text": "Glass panes, iron bars, lattices and portcullises"},
   {"id": "blocks-and-building-structure-04", "done": false, "text": "Beams, pillars, arches and window frames"},

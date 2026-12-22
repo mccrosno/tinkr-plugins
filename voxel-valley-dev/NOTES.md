@@ -1,6 +1,6 @@
 # Voxel Valley: developer notes
 
-State as of 2026-12-04, version 0.17.0. This folder holds tests and measuring scripts; the plugin
+State as of 2026-12-22, version 0.18.0 (the first part of the Home stage). This folder holds tests and measuring scripts; the plugin
 itself is in `../voxel-valley/`. The to-do list lives in a separate planning document, which
 replaced `TODO.md` and `ROADMAP.md`.
 
@@ -10,7 +10,7 @@ one, so changes have to be copied across. Files here use CRLF line endings on Wi
 ## Testing and releasing
 
 ```bash
-bun test ./voxel-valley-dev/            # 206 tests
+bun test ./voxel-valley-dev/            # 229 tests
 VV_DIR=<path> bun test ./voxel-valley-dev/   # most files can test another copy
 ```
 
@@ -55,6 +55,12 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 
 ## Not yet checked by playing
 
+- The Home stage so far (0.18.0): gates, trapdoors, walls, lattice, torches, lanterns, stools, benches, chairs, tables
+  and signs were placed, looked at and (gates, torch, table, wall, sitting) walked against with vv_panel in the test
+  world. Not tried: writing on a sign with the keyboard (vv_panel pauses the game as soon as a screen opens, so only
+  the label that shows a sign's words was seen), stools and chairs at night, torches in a real cave, and the new
+  textures at every light level.
+
 - View distance 24.
 - The Groundwork stage (all written after 0.16.2; stairs, a door and a ladder were walked with vv_panel script in the test world and worked, the rest is untried): slabs, stairs, posts,
   glass panes, doors and ladders (how they look, collide, are aimed at, placed, and how a door opens and a
@@ -74,3 +80,12 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 3. Chunk building on a background thread, if Tinkr allows module workers (untested).
 4. If draw calls become the limit at 24: combine neighbouring chunks into shared buffers.
 5. Packing costs about 0.4 ms a chunk and could be made faster.
+
+## Home stage notes
+
+- New shapes (shapes.js): gate, trapdoor, wall, torch, lantern, stool, bench, chair, table, sign. `OPENS` lists the shapes
+  right-click opens (bit 0 of the small number), `SEATS` those you sit on, `JOINS` those that reach out to neighbours.
+- New textures are 143 to 150, painted after the two hand tiles (141, 142) so no old tile number moves.
+- Plain and pale planks make separate slabs, stairs and posts (before, either kind of plank made all of them).
+- vv_panel script steps added for testing: `sign x y z WORDS` and `sit x y z`.
+- The world is 64 blocks tall, so a test platform at y=50 is about as high as it goes.
