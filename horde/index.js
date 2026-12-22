@@ -158,7 +158,8 @@ export function activate(api) {
       const sub = (d) => { disposers.push(() => d.dispose()); return d }
 
       // ---- Settings and saved progress -----------------------------------------------------------------------
-      // Automatic quality: 0 is full, 1 drops the bloom, 2 also draws at one pixel per CSS pixel. It only ever goes down, when frames run slow.
+      // Automatic quality: 0 is full, 1 drops the bloom, 2 draws at no more than one pixel per CSS pixel, 3 at three quarters of that.
+      // It only ever goes down, and only when frames run slow.
       let quality = 0
       const cfg = { sound: true, chime: true, tieIn: true, watchAny: false, nums: true, shake: true, glow: true, autoPause: true, diff: 'hard' }
       const readCfg = () => {
@@ -712,7 +713,9 @@ export function activate(api) {
         const r = root.getBoundingClientRect()
         const w = Math.floor(r.width), hgt = Math.floor(r.height)
         if (w < 20 || hgt < 20) return // a hidden panel has no size: keep what was there
-        dpr = Math.min(quality >= 2 ? 1 : 2, window.devicePixelRatio || 1)
+        // Pixel budget: a big panel on a sharp screen would otherwise be millions of pixels to repaint 60 times a second.
+        const budget = Math.sqrt(1.6e6 / (w * hgt))
+        dpr = Math.max(0.75, Math.min(window.devicePixelRatio || 1, budget, [2, 2, 1, 0.75][quality]))
         canvas.width = Math.round(w * dpr)
         canvas.height = Math.round(hgt * dpr)
         g.setView(w, hgt)
@@ -769,8 +772,8 @@ export function activate(api) {
         last = now
         if (g.state === "play" && !isHeld() && raw > 0 && raw < 0.5) {
           slowAvg = slowAvg * 0.97 + raw * 0.03
-          if (slowAvg > 0.027 && quality < 2 && ++slowFrames > 150) { quality++; slowFrames = 0; slowAvg = 1 / 60; readCfg(); if (quality >= 2) measure() }
-          else if (slowAvg <= 0.027) slowFrames = 0
+          if (slowAvg > 0.021 && quality < 3 && ++slowFrames > 90) { quality++; slowFrames = 0; slowAvg = 1 / 60; readCfg(); if (quality >= 2) measure() }
+          else if (slowAvg <= 0.021) slowFrames = 0
         }
         if (dt > 0.1) dt = 0.1
         else if (dt < 0) dt = 0

@@ -9,6 +9,7 @@ import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL, isBoss } from '
 
 const TAU = Math.PI * 2
 const SS = 3 // sprite pixels per world unit
+const GC = 4 // the ground is baked into GC x GC chunks
 const FLAP = [3, 9, 2.2, 3, 16, 3, 8, 2, 2.5, 2.5, 10, 2.5, 2, 3, 2.5] // animation speed per creature kind (frames per second)
 
 function mk(w, h) {
@@ -191,7 +192,7 @@ export class Renderer {
     this.floor = groundTile()
     this.scene = buildScenery()
     this.paths2 = buildPaths()
-    this.pattern = null
+    this.chunks = new Array(GC * GC).fill(null); this.bakeNext = 0 // the baked ground (see groundChunk)
     this.candleGlow = glowSprite('#ff9a40', 34, 0.55)
     this.dots = PCOL.map((h) => glowSprite(h, 6, 1)) // one soft glow per particle colour (sparks, fireflies, meteors)
     this.fog = glowSprite('#9db4c8', 160, 0.5)
@@ -232,6 +233,7 @@ export class Renderer {
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (W / 2 - camX * sc + shx), dpr * (H / 2 - camY * sc + shy))
 
     this.drawFloor(ctx, G, camX, camY)
+    if (this.bakeNext < GC * GC) { this.groundChunk(this.bakeNext % GC, (this.bakeNext / GC) | 0); this.bakeNext++ } // bake the rest one a frame, out of sight
     this.drawLight(ctx, G, time)
     this.drawPickups(ctx, G, time)
     this.drawPulse(ctx, G)
@@ -263,38 +265,63 @@ export class Renderer {
     if (G.state !== 'title') { this.drawArrows(ctx, G, camX, camY); this.drawHud(ctx, G) }
   }
 
-  drawFloor(ctx, G, camX, camY) {
-    const x0 = Math.max(0, camX - G.hw - 8), y0 = Math.max(0, camY - G.hh - 8)
-    const x1 = Math.min(ARENA, camX + G.hw + 8), y1 = Math.min(ARENA, camY + G.hh + 8)
-    if (!this.pattern) { this.pattern = ctx.createPattern(this.floor, 'repeat'); this.pattern.setTransform(new DOMMatrix().scale(0.5)) }
-    ctx.fillStyle = this.pattern; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+  /**
+   * The ground never changes: the mossy floor, the beaten-earth paths, the ritual circle and the headstones. Filling a
+   * transformed pattern over the whole screen and stroking wide paths that span the whole arena cost a lot every frame, so it
+   * is painted once into a GC x GC grid of canvases and each frame only draws the chunks in view. A chunk is painted a few
+   * units larger than its square, so neighbours overlap and no seam shows.
+   */
+  groundChunk(ix, iy) {
+    const i = iy * GC + ix
+    if (this.chunks[i]) return this.chunks[i]
+    const S = ARENA / GC, K = 1.25, pad = 3
+    const x0 = ix * S - pad, y0 = iy * S - pad, w = S + pad * 2
+    const c = mk(w * K, w * K), g = c.getContext('2d')
+    g.setTransform(K, 0, 0, K, -x0 * K, -y0 * K)
+    const pat = g.createPattern(this.floor, 'repeat'); pat.setTransform(new DOMMatrix().scale(0.5))
+    g.fillStyle = pat; g.fillRect(x0, y0, w, w)
     // paths of beaten earth
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    g.lineCap = 'round'; g.lineJoin = 'round'
     for (const p of this.paths2) {
-      ctx.strokeStyle = 'rgba(46,36,26,0.34)'; ctx.lineWidth = 64; ctx.stroke(p)
-      ctx.strokeStyle = 'rgba(58,45,32,0.5)'; ctx.lineWidth = 46; ctx.stroke(p)
-      ctx.strokeStyle = 'rgba(70,56,40,0.22)'; ctx.lineWidth = 22; ctx.stroke(p)
+      g.strokeStyle = 'rgba(46,36,26,0.34)'; g.lineWidth = 64; g.stroke(p)
+      g.strokeStyle = 'rgba(58,45,32,0.5)'; g.lineWidth = 46; g.stroke(p)
+      g.strokeStyle = 'rgba(70,56,40,0.22)'; g.lineWidth = 22; g.stroke(p)
     }
     // the ritual circle you begin in
     const mid = ARENA / 2
-    ctx.strokeStyle = 'rgba(8,10,10,0.55)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(mid, mid, 118, 0, TAU); ctx.stroke()
-    ctx.fillStyle = 'rgba(20,24,24,0.5)'; ctx.beginPath(); ctx.arc(mid, mid, 112, 0, TAU); ctx.fill()
-    ctx.strokeStyle = 'rgba(96,110,112,0.55)'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.arc(mid, mid, 118, 0, TAU); ctx.stroke()
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * TAU
-      ctx.fillStyle = '#3b4549'; ctx.strokeStyle = '#0a0d0e'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.ellipse(mid + Math.cos(a) * 118, mid + Math.sin(a) * 118, 6.5, 4.8, a, 0, TAU); ctx.fill(); ctx.stroke()
+    if (Math.abs(mid - (x0 + w / 2)) < w / 2 + 130 && Math.abs(mid - (y0 + w / 2)) < w / 2 + 130) {
+      g.strokeStyle = 'rgba(8,10,10,0.55)'; g.lineWidth = 7; g.beginPath(); g.arc(mid, mid, 118, 0, TAU); g.stroke()
+      g.fillStyle = 'rgba(20,24,24,0.5)'; g.beginPath(); g.arc(mid, mid, 112, 0, TAU); g.fill()
+      g.strokeStyle = 'rgba(96,110,112,0.55)'; g.lineWidth = 2
+      g.beginPath(); g.arc(mid, mid, 118, 0, TAU); g.stroke()
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * TAU
+        g.fillStyle = '#3b4549'; g.strokeStyle = '#0a0d0e'; g.lineWidth = 1
+        g.beginPath(); g.ellipse(mid + Math.cos(a) * 118, mid + Math.sin(a) * 118, 6.5, 4.8, a, 0, TAU); g.fill(); g.stroke()
+      }
     }
     // things standing in the graveyard
     const sc = this.scene.items
     for (let k = 0; k < sc.length; k++) {
       const d = sc[k]
-      if (d.x < x0 - 60 || d.x > x1 + 60 || d.y < y0 - 20 || d.y > y1 + 90) continue
-      const w = d.sp.w * d.sc, h = d.sp.h * d.sc
-      if (d.flip) { ctx.save(); ctx.translate(d.x, d.y); ctx.scale(-1, 1); ctx.drawImage(d.sp, -w / 2, -d.sp.ay * d.sc, w, h); ctx.restore() }
-      else ctx.drawImage(d.sp, d.x - w / 2, d.y - d.sp.ay * d.sc, w, h)
+      if (d.x < x0 - 60 || d.x > x0 + w + 60 || d.y < y0 - 20 || d.y > y0 + w + 90) continue
+      const iw = d.sp.w * d.sc, ih = d.sp.h * d.sc
+      if (d.flip) { g.save(); g.translate(d.x, d.y); g.scale(-1, 1); g.drawImage(d.sp, -iw / 2, -d.sp.ay * d.sc, iw, ih); g.restore() }
+      else g.drawImage(d.sp, d.x - iw / 2, d.y - d.sp.ay * d.sc, iw, ih)
     }
+    return (this.chunks[i] = { c, x: x0, y: y0, w })
+  }
+
+  drawFloor(ctx, G, camX, camY) {
+    const x0 = Math.max(0, camX - G.hw - 8), y0 = Math.max(0, camY - G.hh - 8)
+    const x1 = Math.min(ARENA, camX + G.hw + 8), y1 = Math.min(ARENA, camY + G.hh + 8)
+    const S = ARENA / GC
+    const ix0 = Math.max(0, Math.min(GC - 1, Math.floor(x0 / S))), ix1 = Math.max(0, Math.min(GC - 1, Math.floor((x1 - 0.01) / S)))
+    const iy0 = Math.max(0, Math.min(GC - 1, Math.floor(y0 / S))), iy1 = Math.max(0, Math.min(GC - 1, Math.floor((y1 - 0.01) / S)))
+    for (let iy = iy0; iy <= iy1; iy++) {
+      for (let ix = ix0; ix <= ix1; ix++) { const ch = this.groundChunk(ix, iy); ctx.drawImage(ch.c, ch.x, ch.y, ch.w, ch.w) }
+    }
+    const mid = ARENA / 2
     // candle light and the glow of the rune circle
     ctx.globalCompositeOperation = 'lighter'
     const lit = this.scene.lit, fl = 0.8 + 0.2 * Math.sin(performance.now() / 130)
