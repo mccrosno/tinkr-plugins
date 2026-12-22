@@ -476,6 +476,7 @@ export class Renderer {
         const bob = tp === 0 ? Math.sin(time * 4 + i) * 1.2 : tp === 8 ? Math.sin(time * 1.4) * 3.2 : tp === 7 ? Math.sin(time * 2) * 1 : 0
         ctx.drawImage(sp, x - u / 2, y - u / 2 + bob, u, u)
       }
+      if (G.efz[i] > 0) { ctx.fillStyle = 'rgba(200,235,255,0.4)'; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] * 1.05, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(235,250,255,0.7)'; ctx.lineWidth = 1.2; ctx.stroke() }
       if (G.eslow[i] > 0) { ctx.fillStyle = 'rgba(120,210,255,0.28)'; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] * 0.95, 0, TAU); ctx.fill() }
       if (G.eel[i]) { ctx.strokeStyle = 'rgba(255,216,107,0.9)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] + 3, 0, TAU); ctx.stroke() }
     }

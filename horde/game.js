@@ -51,7 +51,7 @@ export class Game {
     // ---- Enemies ----
     const f = (n) => new Float32Array(n)
     this.ex = f(MAXE); this.ey = f(MAXE); this.ekx = f(MAXE); this.eky = f(MAXE); this.ehp = f(MAXE); this.emax = f(MAXE)
-    this.et = new Uint8Array(MAXE); this.eel = new Uint8Array(MAXE); this.esz = f(MAXE); this.ef = f(MAXE); this.esi = f(MAXE); this.eslow = f(MAXE)
+    this.et = new Uint8Array(MAXE); this.eel = new Uint8Array(MAXE); this.esz = f(MAXE); this.ef = f(MAXE); this.esi = f(MAXE); this.eslow = f(MAXE); this.efz = f(MAXE)
     this.ea = f(MAXE); this.eb = f(MAXE); this.ec = f(MAXE); this.ed = f(MAXE); this.eg = f(MAXE); this.edx = f(MAXE); this.edy = f(MAXE)
     this.eid = new Int32Array(MAXE); this.ecell = new Int32Array(MAXE)
     this.cellStart = new Int32Array(GW * GW + 1); this.cellFill = new Int32Array(GW * GW + 1); this.cellItems = new Int32Array(MAXE)
@@ -203,7 +203,7 @@ export class Game {
     this.esz[i] = elite ? 1.45 : 1; this.eel[i] = elite
     this.ea[i] = type === 1 || type === 3 || type === 9 || type === 10 ? 1 + Math.random() * 1.5 : type === 11 ? 3 : boss ? 2.5 : 0
     this.eb[i] = 0; this.ec[i] = boss ? 5 : 0; this.ed[i] = boss ? 4 : 0; this.eg[i] = 0; this.edx[i] = 0; this.edy[i] = 0
-    this.esi[i] = boss ? 0.6 : 0.35; this.eslow[i] = 0
+    this.esi[i] = boss ? 0.6 : 0.35; this.eslow[i] = 0; this.efz[i] = 0
     this.eid[i] = ++this.idc
     return i
   }
@@ -605,6 +605,7 @@ export class Game {
     const kdec = Math.exp(-9 * dt)
     for (let i = 0; i < this.n; i++) {
       if (ehp[i] <= 0) continue
+      if (this.efz[i] > 0) { this.efz[i] -= dt; continue } // frozen by the chime: no moving, no biting
       const tp = et[i]
       let x = ex[i], y = ey[i]
       const dx = px - x, dy = py - y
@@ -872,6 +873,7 @@ export class Game {
         case 'water': if ((this.wcd.water -= dt) <= 0) this.fireWater(lv, evo); break
         case 'crows': if ((this.wcd.crows -= dt) <= 0) this.fireCrows(lv, evo); break
         case 'beam': this.updateBeam(dt, lv, evo); break
+        case 'chime': if ((this.wcd.chime -= dt) <= 0) this.fireChime(lv, evo); break
         case 'trail': if ((this.wcd.trail -= dt) <= 0) this.fireTrail(lv, evo); break
         default: break
       }
@@ -1080,6 +1082,28 @@ export class Game {
         if (dx * dx + dy * dy < this.ur[i] * this.ur[i]) this.php = Math.min(this.pmax, this.php + 2.5 * dt)
       }
     }
+  }
+
+  // ---- Funeral chime: the dead on screen freeze for a moment ----
+  fireChime(lv, evo) {
+    const hold = (1.1 + (lv >= 2 ? 0.4 : 0) + (lv >= 5 ? 0.4 : 0) + (lv >= 8 ? 0.6 : 0)) * (evo ? 1.4 : 1)
+    const dmg = 9 * (1 + (lv >= 3 ? 0.3 : 0) + (lv >= 6 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.4 : 1)
+    const { ex, ey, ehp, et, esz, esi, ef } = this
+    for (let j = 0; j < this.n; j++) {
+      if (ehp[j] <= 0 || isBoss(et[j])) continue
+      if (Math.abs(ex[j] - this.px) > this.hw + 20 || Math.abs(ey[j] - this.py) > this.hh + 20) continue
+      this.efz[j] = Math.max(this.efz[j], hold)
+      ef[j] = 0.06
+      this.hit(j, dmg, 0, 0)
+    }
+    for (let q = 0; q < (evo ? 2 : 1); q++) for (let r = 0; r < 5; r++) {
+      if (this.rOn[r]) continue
+      this.rOn[r] = 1; this.rR[r] = 0; this.rM[r] = 420; this.rDm[r] = 0; this.rHit[r] = 0; this.rEvo[r] = 0; this.rDelay[r] = q * 0.35
+      break
+    }
+    this.addShake(0.12)
+    this.wcd.chime = (evo ? 7 : 10) * (lv >= 4 ? 0.85 : 1) * (lv >= 7 ? 0.85 : 1) * this.cdMul
+    this.emit(EV.PULSE)
   }
 
   // ---- Tallow trail: you leave burning wax behind you as you walk ----
@@ -1354,7 +1378,7 @@ export class Game {
       const l = --this.n
       if (i !== l) {
         ex[i] = ex[l]; ey[i] = ey[l]; ekx[i] = ekx[l]; eky[i] = eky[l]; ehp[i] = ehp[l]; emax[i] = emax[l]; et[i] = et[l]; eel[i] = eel[l]
-        esz[i] = esz[l]; ef[i] = ef[l]; esi[i] = esi[l]; eslow[i] = eslow[l]
+        esz[i] = esz[l]; ef[i] = ef[l]; esi[i] = esi[l]; eslow[i] = eslow[l]; this.efz[i] = this.efz[l]
         ea[i] = ea[l]; eb[i] = eb[l]; ec[i] = ec[l]; ed[i] = ed[l]; eg[i] = eg[l]; edx[i] = edx[l]; edy[i] = edy[l]; eid[i] = eid[l]
       }
     }

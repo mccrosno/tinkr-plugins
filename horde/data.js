@@ -92,6 +92,11 @@ export const WEAPONS = {
     levels: ['Leaves burning wax behind you as you walk. Whatever follows you burns.', '+30% damage.', 'Wider flames.', 'The flames last longer.', '+30% damage.', 'Drops flames 20% faster.', 'The flames last longer.', 'Wider flames.'],
     evo: { passive: 'leech', name: 'Wick of the damned', text: 'A wide, long-burning trail that hits much harder.' },
   },
+  chime: {
+    id: 'chime', name: 'Funeral chime', cost: 550, icon: 'M12 3a5 5 0 0 1 5 5v4l2 3H5l2-3V8a5 5 0 0 1 5-5zM10 18a2 2 0 0 0 4 0',
+    levels: ['A deep chime rolls across the screen and freezes the dead in place for a moment.', 'Holds them longer.', '+30% damage.', 'Chimes 15% faster.', 'Holds them longer.', '+30% damage.', 'Chimes 15% faster.', 'Holds them much longer.'],
+    evo: { passive: 'edge', name: 'Tolling dirge', text: 'The chime rings twice, hits harder and holds the dead a long while.' },
+  },
   crows: {
     id: 'crows', name: 'Murder of crows', cost: 750, icon: 'M3 14c3-6 8-8 12-5l5-2-2 4c1 4-3 8-8 8-3 0-5-2-7-5z',
     levels: ['Sends two crows after the nearest creatures. They dive through the dark and find their mark.', 'One more crow.', '+30% damage.', 'Crows peck through one more creature.', 'One more crow.', 'Calls them 15% faster.', '+30% damage.', 'Two more crows.'],
@@ -103,7 +108,7 @@ export const WEAPONS = {
     evo: { passive: 'growth', name: 'Searchlight', text: 'A wide, blinding beam that stuns what it catches.' },
   },
 }
-export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam', 'trail']
+export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam', 'trail', 'chime']
 
 // ---- Passives -----------------------------------------------------------------------------------------------------------
 export const PASSIVES = {
