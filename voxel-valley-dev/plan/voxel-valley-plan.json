@@ -192,11 +192,11 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-builder-tools-01", "done": false, "text": "Paint brush and dye in place"},
-  {"id": "blocks-and-building-builder-tools-02", "done": false, "text": "Chisel to switch a block between its styles"},
-  {"id": "blocks-and-building-builder-tools-03", "done": false, "text": "Copy and paste an area in Creative"},
-  {"id": "blocks-and-building-builder-tools-04", "done": false, "text": "Save a build as a blueprint and share it"},
-  {"id": "blocks-and-building-builder-tools-05", "done": false, "text": "Undo in Creative"}
+  {"id": "blocks-and-building-builder-tools-01", "done": true, "text": "Paint brush and dye in place"},
+  {"id": "blocks-and-building-builder-tools-02", "done": true, "text": "Chisel to switch a block between its styles"},
+  {"id": "blocks-and-building-builder-tools-03", "done": true, "text": "Copy and paste an area in Creative"},
+  {"id": "blocks-and-building-builder-tools-04", "done": true, "text": "Save a build as a blueprint and share it"},
+  {"id": "blocks-and-building-builder-tools-05", "done": true, "text": "Undo in Creative"}
 ]
 },
 {
