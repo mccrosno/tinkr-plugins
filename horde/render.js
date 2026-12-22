@@ -536,13 +536,14 @@ export class Renderer {
   drawPlayer(ctx, G, time) {
     const hero = G.hero || HEROES.ember
     const spr = this.heroSpriteFor(hero.id, hero.color, ((time * 5) | 0) & 1)
-    const blink = G.inv > 0 && G.hurtT <= 0 && G.dashT <= 0 ? 0.55 + 0.45 * Math.sin(time * 40) : 1
+    const blink = G.veilT > 0 ? 0.85 : G.inv > 0 && G.hurtT <= 0 && G.dashT <= 0 ? 0.6 + 0.4 * Math.sin(time * 40) : 1
     const bob = Math.sin(time * 3) * (G.state === 'title' ? 2 : 0.8)
     if (G.fx > 0.15) this.face = 1; else if (G.fx < -0.15) this.face = -1
-    ctx.globalAlpha = Math.max(0.3, blink)
+    ctx.globalAlpha = Math.max(0.5, blink)
     ctx.save(); ctx.translate(G.px, G.py + bob); if (this.face < 0) ctx.scale(-1, 1)
     ctx.drawImage(spr, -spr.u / 2, -spr.u / 2, spr.u, spr.u); ctx.restore()
     ctx.globalAlpha = 1
+    if (G.veilT > 0) { ctx.strokeStyle = `rgba(213,196,255,${0.35 + 0.25 * Math.sin(time * 12)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(G.px, G.py, 17, 0, TAU); ctx.stroke() }
     if (G.dashCd > 0 && G.state === 'play') {
       const f = 1 - G.dashCd / 2.4
       ctx.strokeStyle = 'rgba(160,230,255,0.45)'; ctx.lineWidth = 1.6

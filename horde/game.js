@@ -111,7 +111,7 @@ export class Game {
     this.px = ARENA / 2; this.py = ARENA / 2; this.vx = 0; this.vy = 0; this.inv = 0; this.hurtT = 0
     this.fx = 1; this.fy = 0
     this.tx = 0; this.ty = 0; this.hasTarget = false; this.kx = 0; this.ky = 0
-    this.spCd = 0; this.dashT = 0; this.dashCd = 0; this.dashDx = 1; this.dashDy = 0
+    this.spCd = 0; this.veilT = 0; this.dashT = 0; this.dashCd = 0; this.dashDx = 1; this.dashDy = 0
     this.wl = {}; this.wev = {}; this.wcd = {}; this.pl = {}; this.wOrder = []; this.pOrder = []
     this.addWeapon(this.hero.weapon)
     this.level = 1; this.xp = 0; this.need = this.needFor(1)
@@ -201,7 +201,7 @@ export class Game {
       this.php = Math.min(this.pmax, this.php + this.pmax * 0.08)
       this.burst(this.px, this.py, 30, PC.CYAN, 200, 0.7, 3); this.addShake(0.3); this.emit(EV.PULSE)
     } else if (sp === 'veil') {
-      this.inv = Math.max(this.inv, 2)
+      this.inv = Math.max(this.inv, 2); this.veilT = 2
       this.burst(this.px, this.py, 30, PC.HERO, 160, 0.8, 3); this.emit(EV.PULSE)
     }
     this.spCd = 22
@@ -593,6 +593,7 @@ export class Game {
     if (this.hurtT > 0) this.hurtT -= dt
     if (this.dashCd > 0) this.dashCd -= dt
     if (this.spCd > 0) this.spCd -= dt
+    if (this.veilT > 0) this.veilT -= dt
     if (this.surgeCool > 0) this.surgeCool -= dt
     if (this.levelFlash > 0) this.levelFlash -= dt
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - 1.6 * dt)
