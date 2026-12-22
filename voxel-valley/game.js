@@ -29,6 +29,7 @@ import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
 import { rayBox, FACING_VEC } from './shapes.js'
+import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 /** What cooks into what on a campfire. */
@@ -244,7 +245,7 @@ export class Game {
     this.inv = new Inventory(this.root, {
       survival: this.survival,
       icon: (c, id) => drawIcon(c, this.atlas, id),
-      dropAtFeet: (id, n, wear) => { const p = this.player.pos, f = this.forward(); this.drops.spawn(id, n, p[0] + f[0] * 0.8, p[1] + 1.2, p[2] + f[2] * 0.8, f, 1.5, wear) },
+      dropAtFeet: (id, n, wear, extra) => { const p = this.player.pos, f = this.forward(); this.drops.spawn(id, n, p[0] + f[0] * 0.8, p[1] + 1.2, p[2] + f[2] * 0.8, f, 1.5, wear, extra) },
       crafted: (id) => this.crafted(id),
       sound: (k, m) => this.sfx.play(k, m),
       changed: () => this.drawHotbar(),
@@ -485,7 +486,7 @@ export class Game {
     const p = fresh ? null : this.opts.load(`save.player.${this.seedText}`)
     this.weather.restore(p?.weather)
     this.survival.restore(p?.survival || { mode: entry.mode })
-    if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0 }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
+    if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
     // planted saplings: "x,y,z" -> game time planted
     this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && Number.isFinite(e[1])) : [])
@@ -1126,11 +1127,11 @@ export class Game {
     if (!this.survival.on) { this.flash('Dropping things works in Survival'); return }
     const s = this.survival.bag[this.slot]
     if (!s.count) return
-    const id = s.id, n = all ? s.count : 1, wear = s.wear || 0
+    const id = s.id, n = all ? s.count : 1, wear = s.wear || 0, extra = s.extra || null
     s.count -= n
-    if (!s.count) { s.id = AIR; s.wear = 0 }
+    if (!s.count) { s.id = AIR; s.wear = 0; delete s.extra }
     const e = this.eye(), f = this.forward()
-    this.drops.spawn(id, n, e[0] + f[0] * 0.6, e[1] - 0.35, e[2] + f[2] * 0.6, f, 1.5, wear)
+    this.drops.spawn(id, n, e[0] + f[0] * 0.6, e[1] - 0.35, e[2] + f[2] * 0.6, f, 1.5, wear, extra)
     this.sfx.play('place', 'leaf')
     this.swing = 0.6
     this.drawHotbar()
@@ -1410,7 +1411,7 @@ export class Game {
       bar.hidden = !(t && slot?.wear)
       bar.style.width = `${Math.max(6, left * 84)}%`
       bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
-      s.title = id === AIR ? 'Empty' : BLOCKS[id].name + (t && slot ? ` (${t.uses - (slot.wear || 0)} uses left)` : '')
+      s.title = id === AIR ? 'Empty' : displayName(slot, BLOCKS[id].name) + (t && slot ? ` (${t.uses - (slot.wear || 0)} uses left)` : '')
     })
   }
 
@@ -1687,7 +1688,7 @@ export class Game {
     if (this.inv.container === c) this.closePalette(false)
     this.containers.delete(key)
     const [x, y, z] = key.split(',').map(Number)
-    for (const [id, n, wear] of takeAll(c)) this.drops.spawn(id, n, x + 0.5, y + 0.5, z + 0.5, null, 0.35, wear)
+    for (const [id, n, wear, extra] of takeAll(c)) this.drops.spawn(id, n, x + 0.5, y + 0.5, z + 0.5, null, 0.35, wear, extra)
   }
 
   /**
@@ -1881,7 +1882,7 @@ export class Game {
     this.dead = true
     const p = this.player.pos.slice()
     // everything you carried spills out where you fell
-    for (const s of this.survival.bag) if (s.count) { this.drops.spawn(s.id, s.count, p[0], p[1] + 0.8, p[2], null, 0.35, s.wear || 0); s.id = AIR; s.count = 0; s.wear = 0 }
+    for (const s of this.survival.bag) if (s.count) { this.drops.spawn(s.id, s.count, p[0], p[1] + 0.8, p[2], null, 0.35, s.wear || 0, s.extra); s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }
     this.deathPos = p.map((v) => Math.round(v * 10) / 10)
     this.map.mark = this.deathPos
     this.deathCause = this.lastCause || ''
@@ -2887,7 +2888,7 @@ export class Game {
         const picked = this.drops.update(dt, {
           feet: this.player.pos, canTake: this.survival.on && !this.dead,
           hasRoom: (id) => this.survival.hasRoom(id),
-          take: (id, n, wear) => (toolOf(id) ? (this.survival.add(id, wear) ? 1 : 0) : this.survival.addN(id, n)),
+          take: (id, n, wear, extra) => (toolOf(id) ? (this.survival.add(id, wear, extra) ? 1 : 0) : this.survival.addN(id, n)),
         })
         if (this.deathPos && !this.drops.list.some((d) => Math.hypot(d.pos[0] - this.deathPos[0], d.pos[2] - this.deathPos[2]) < 8)) { this.deathPos = null; this.map.mark = null }
         if (picked) {

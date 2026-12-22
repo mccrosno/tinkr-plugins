@@ -1,4 +1,5 @@
 // Voxel Valley: Survival mode — health, food, air, your bag, and the tools you hold.
+import { cleanExtra, saveSlot } from './itemextra.js'
 import {
   BLOCKS, AIR, MOSS, SOIL, STONE, CANOPY, NEEDLES, GLASS, CRYSTAL, LAMP, BLOSSOM, GLOWMOSS, MIREMOSS, PLANKS,
   STONE_TILES, SUNORE, SUNSTONE, GLOWSHROOM, GOURD, TINTED, CACHE, ICE, plant, GLOOMSILK, NEST, TOOL_IDS, ROD,
@@ -126,7 +127,7 @@ export class Survival {
   }
 
   state() {
-    return { mode: this.mode, bag: this.bag.map((s) => (s.wear ? [s.id, s.count, s.wear] : [s.id, s.count])), health: this.health, food: Math.round(this.food * 10) / 10, spawn: this.spawnPoint }
+    return { mode: this.mode, bag: this.bag.map(saveSlot), health: this.health, food: Math.round(this.food * 10) / 10, spawn: this.spawnPoint }
   }
 
   /** The atlas (kept for drawing icons). */
@@ -141,8 +142,11 @@ export class Survival {
     this.mode = s.mode === 'survival' ? 'survival' : 'creative'
     if (Array.isArray(s.bag))
       this.bag = Array.from({ length: BAG_SLOTS }, (_, i) => {
-        const [id, count, wear] = Array.isArray(s.bag[i]) ? s.bag[i] : [AIR, 0]
-        return Number.isInteger(id) && BLOCKS[id] && count > 0 ? { id, count: Math.min(stackOf(id), count | 0), wear: wear > 0 ? wear | 0 : 0 } : { id: AIR, count: 0 }
+        const [id, count, wear, extra] = Array.isArray(s.bag[i]) ? s.bag[i] : [AIR, 0]
+        if (!(Number.isInteger(id) && BLOCKS[id] && count > 0)) return { id: AIR, count: 0, wear: 0 }
+        const n = Math.min(stackOf(id), count | 0)
+        const keep = n === 1 && BLOCKS[id].tool ? cleanExtra(extra) : null
+        return { id, count: n, wear: wear > 0 ? wear | 0 : 0, ...(keep ? { extra: keep } : {}) }
       })
     this.health = Math.max(1, Math.min(MAX_HEALTH, +s.health || MAX_HEALTH))
     this.food = Number.isFinite(+s.food) && s.food != null ? Math.max(0, Math.min(MAX_FOOD, +s.food)) : MAX_FOOD
@@ -165,12 +169,12 @@ export class Survival {
   }
 
   /** Puts a block in the bag; false if it's full. */
-  add(id, wear = 0) {
+  add(id, wear = 0, extra = null) {
     if (id === AIR) return true
     const max = stackOf(id)
     const slot = (max > 1 && this.bag.find((s) => s.id === id && s.count < max)) || this.bag.find((s) => s.count === 0)
     if (!slot) return false
-    if (!slot.count) slot.wear = wear
+    if (!slot.count) { slot.wear = wear; if (extra && BLOCKS[id].tool) slot.extra = cleanExtra(extra); else delete slot.extra }
     slot.id = id
     slot.count++
     return true
@@ -185,6 +189,7 @@ export class Survival {
     s.id = AIR
     s.count = 0
     s.wear = 0
+    delete s.extra
     return true
   }
 

@@ -11,6 +11,7 @@ import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
 import { RECIPES, matchRecipe, recipeSize, layout } from './recipes.js'
 import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
+import { displayName } from './itemextra.js'
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag)
@@ -24,7 +25,7 @@ const isEmpty = (s) => !s || !s.count || s.id === AIR
 export class Inventory {
   /**
    * @param {HTMLElement} root the game's root element
-   * @param {{ survival: any, icon(canvas: HTMLCanvasElement, id: number): void, dropAtFeet(id: number, n: number, wear: number): void,
+   * @param {{ survival: any, icon(canvas: HTMLCanvasElement, id: number): void, dropAtFeet(id: number, n: number, wear: number, extra?: object): void,
    *   crafted(id: number): void, sound(kind: string, mat?: string): void, changed(): void, slot(): number }} host
    */
   constructor(root, host) {
@@ -53,7 +54,7 @@ export class Inventory {
       e.preventDefault()
       if (!this.cursor) return
       const n = e.button === 2 ? 1 : this.cursor.count
-      this.host.dropAtFeet(this.cursor.id, n, this.cursor.wear)
+      this.host.dropAtFeet(this.cursor.id, n, this.cursor.wear, this.cursor.extra)
       this.cursor.count -= n
       if (!this.cursor.count) this.cursor = null
       this.render()
@@ -129,8 +130,8 @@ export class Inventory {
 
   giveBack(s) {
     let left = s.count
-    while (left > 0 && this.host.survival.add(s.id, s.wear || 0)) left--
-    if (left > 0) this.host.dropAtFeet(s.id, left, s.wear || 0)
+    while (left > 0 && this.host.survival.add(s.id, s.wear || 0, s.extra)) left--
+    if (left > 0) this.host.dropAtFeet(s.id, left, s.wear || 0, s.extra)
   }
 
   follow(e) {
@@ -184,10 +185,10 @@ export class Inventory {
       if (!c) {
         if (isEmpty(s)) return
         const k = Math.ceil(s.count / 2)
-        this.cursor = { id: s.id, count: k, wear: s.wear || 0 }
+        this.cursor = { id: s.id, count: k, wear: s.wear || 0, ...(s.extra ? { extra: s.extra } : {}) }
         s.count -= k
         if (!s.count) arr[i] = empty()
-      } else if (isEmpty(s)) { arr[i] = { id: c.id, count: 1, wear: c.wear || 0 }; if (!--c.count) this.cursor = null }
+      } else if (isEmpty(s)) { arr[i] = { id: c.id, count: 1, wear: c.wear || 0, ...(c.extra ? { extra: c.extra } : {}) }; if (!--c.count) this.cursor = null }
       else if (s.id === c.id && s.count < stackOf(s.id)) { s.count++; if (!--c.count) this.cursor = null }
     }
     this.after()
@@ -321,7 +322,7 @@ export class Inventory {
         bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
         b.append(bar)
       }
-      b.title = BLOCKS[s.id].name + (t ? ` (${t.uses - (s.wear || 0)} uses left)` : '')
+      b.title = displayName(s, BLOCKS[s.id].name) + (t ? ` (${t.uses - (s.wear || 0)} uses left)` : '')
     }
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.clickSlot(arr, i, e) })
     b.addEventListener('mouseenter', () => { this.hover = { arr, i } })
