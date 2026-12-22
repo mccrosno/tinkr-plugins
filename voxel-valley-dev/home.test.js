@@ -194,3 +194,47 @@ describe('recipes', () => {
     }
   })
 })
+
+describe('crafting from nearby chests', async () => {
+  const { Inventory } = await load('inventory.js')
+  const { Survival, BAG_SLOTS } = await load('survival.js')
+  const setup = () => {
+    const survival = Object.create(Survival.prototype)
+    Object.assign(survival, { mode: 'survival', bag: Array.from({ length: BAG_SLOTS }, () => ({ id: AIR, count: 0 })), render() {} })
+    const inv = Object.create(Inventory.prototype)
+    const chest = Array.from({ length: 27 }, () => ({ id: AIR, count: 0, wear: 0 }))
+    Object.assign(inv, { size: 3, grid: Array(9).fill(null).map(() => ({ id: AIR, count: 0, wear: 0 })), nearby: [chest], host: { survival }, after() {}, giveBack() {} })
+    return { inv, survival, chest }
+  }
+  test('what is in a chest nearby counts as something you have', () => {
+    const { inv, survival, chest } = setup()
+    const torch = R.RECIPES.find((r) => r.out === W.TORCH)
+    expect(inv.canMake(torch)).toBe(false)
+    survival.addN(W.STICK, 1)
+    chest[3] = { id: W.COAL, count: 2, wear: 0 }
+    expect(inv.have(W.COAL)).toBe(2)
+    expect(inv.canMake(torch)).toBe(true)
+  })
+  test('laying a recipe out takes from the bag first and the chest for the rest', () => {
+    const { inv, survival, chest } = setup()
+    survival.addN(W.STICK, 1)
+    survival.addN(W.COAL, 1)
+    chest[0] = { id: W.COAL, count: 5, wear: 0 }
+    const torch = R.RECIPES.find((r) => r.out === W.TORCH)
+    inv.fill(torch)
+    expect(survival.count(W.COAL)).toBe(0)
+    expect(chest[0].count).toBe(5) // the bag's coal was used, the chest's left alone
+    inv.fill(torch)
+    inv.grid.forEach((s) => { s.count = 0; s.id = AIR })
+    inv.fill(torch)
+    expect(chest[0].count).toBeLessThan(5)
+  })
+  test('without a crafting table (a 2 by 2 grid) no chest is looked in', () => {
+    const { inv, survival, chest } = setup()
+    chest[0] = { id: W.COAL, count: 5, wear: 0 }
+    survival.addN(W.STICK, 1)
+    inv.size = 2
+    inv.nearby = []
+    expect(inv.have(W.COAL)).toBe(0)
+  })
+})

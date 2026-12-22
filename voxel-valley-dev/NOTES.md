@@ -10,7 +10,7 @@ one, so changes have to be copied across. Files here use CRLF line endings on Wi
 ## Testing and releasing
 
 ```bash
-bun test ./voxel-valley-dev/            # 231 tests
+bun test ./voxel-valley-dev/            # 234 tests
 VV_DIR=<path> bun test ./voxel-valley-dev/   # most files can test another copy
 ```
 

@@ -129,7 +129,7 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "materials-and-crafting-crafting-that-feels-good-01", "done": false, "text": "Craft from nearby chests"},
+  {"id": "materials-and-crafting-crafting-that-feels-good-01", "done": true, "text": "Craft from nearby chests"},
   {"id": "materials-and-crafting-crafting-that-feels-good-02", "done": false, "text": "Pin a recipe so its missing parts show on screen"},
   {"id": "materials-and-crafting-crafting-that-feels-good-03", "done": false, "text": "Recipes found in scrolls, chests and from villagers"},
   {"id": "materials-and-crafting-crafting-that-feels-good-04", "done": false, "text": "Salvage old gear for parts"},

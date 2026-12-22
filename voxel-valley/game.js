@@ -302,6 +302,7 @@ export class Game {
       sound: (k, m) => this.sfx.play(k, m),
       changed: () => this.drawHotbar(),
       slot: () => this.slot,
+      nearbyChests: () => this.chestsNear(6),
     })
     this.map = new MapView(this.root)
     this.journal = new Journal(this.root, this.sfx)
@@ -1788,6 +1789,19 @@ export class Game {
   }
 
   // ---------- chests and furnaces ----------
+
+  /** The slot lists of the chests within `r` blocks of you (so a crafting table can use what is in them). */
+  chestsNear(r) {
+    const p = this.player.pos, out = []
+    for (const [key, c] of this.containers) {
+      if (c.kind !== 'chest') continue
+      const [x, y, z] = key.split(',').map(Number)
+      if (Math.hypot(x + 0.5 - p[0], y + 0.5 - (p[1] + 1), z + 0.5 - p[2]) > r) continue
+      if (this.world.get(x, y, z) !== CHEST) continue
+      out.push(c.slots)
+    }
+    return out
+  }
 
   /** The container at a cell, made empty the first time it's needed (or if the old one was the wrong kind). */
   containerAt(x, y, z) {

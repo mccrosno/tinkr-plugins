@@ -72,6 +72,8 @@ export class Inventory {
     this.grid = Array.from({ length: size * size }, empty)
     this.container = null
     this.cursor = null
+    // at a crafting table the recipe book can also draw on the chests close by
+    this.nearby = size === 3 && this.host.nearbyChests ? this.host.nearbyChests() : []
     this.open = true
     this.el.hidden = false
     this.render()
@@ -274,10 +276,10 @@ export class Inventory {
 
   // ---------- recipe book ----------
 
-  /** How many of an id you have, in your bag and the crafting grid. */
+  /** How many of an id you have, in your bag, the crafting grid and any chests nearby. */
   have(id) {
     let n = 0
-    for (const s of [...this.bag, ...this.grid]) if (!isEmpty(s) && s.id === id) n += s.count
+    for (const s of [...this.bag, ...this.grid, ...(this.nearby || []).flat()]) if (!isEmpty(s) && s.id === id) n += s.count
     return n
   }
 
@@ -297,7 +299,8 @@ export class Inventory {
     if (!this.canMake(r)) return
     for (let i = 0; i < this.grid.length; i++) if (!isEmpty(this.grid[i])) { this.giveBack(this.grid[i]); this.grid[i] = empty() }
     for (const [cell, opts] of layout(r, this.size)) {
-      const slot = this.bag.find((s) => !isEmpty(s) && opts.includes(s.id))
+      // your bag first, then the chests nearby
+      const slot = [this.bag, ...(this.nearby || [])].map((a) => a.find((s) => !isEmpty(s) && opts.includes(s.id))).find(Boolean)
       if (!slot) continue
       this.grid[cell] = { id: slot.id, count: 1, wear: 0 }
       if (!--slot.count) Object.assign(slot, empty())
@@ -430,6 +433,7 @@ export class Inventory {
     craft.append(grid, el('span', 'vv-carrow', '→'), outEl)
     top.append(head, craft)
     if (this.size === 2) top.append(el('div', 'vv-invnote', 'Bigger things need a crafting table: craft one, place it and right-click it.'))
+    else if (this.nearby?.length) top.append(el('div', 'vv-invnote', `The recipe book also uses what is in the ${this.nearby.length === 1 ? 'chest' : this.nearby.length + ' chests'} nearby.`))
     return top
   }
 
