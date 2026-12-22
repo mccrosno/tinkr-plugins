@@ -43,7 +43,7 @@ describe('blocks, recipes and coal', () => {
   test('the new blocks come after the old ones and the old numbers are unchanged', () => {
     expect([CHEST, FURNACE, COAL_ORE, COAL]).toEqual([84, 85, 86, 87])
     expect(W.ROD).toBe(83)
-    expect(W.BLOCKS.length).toBe(88)
+    expect(W.BLOCKS.length).toBeGreaterThanOrEqual(88)
     expect(W.BLOCKS[COAL].item).toBe(true)
     for (const id of [CHEST, FURNACE, COAL_ORE]) expect(W.BLOCKS[id].item).toBeFalsy()
   })

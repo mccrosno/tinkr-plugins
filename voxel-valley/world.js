@@ -6,8 +6,9 @@ import {
   CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
   GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
-  CHEST, FURNACE, COAL_ORE, COAL, TOOL_IDS, BED, BLOCKS
+  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS
 } from './blocks.js'
+import { boxesFor, FACING_VEC } from './shapes.js'
 export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
@@ -15,6 +16,11 @@ export const H = 64 // world height
 export const SEA = 24
 
 const isPlant = new Uint8Array(BLOCKS.length)
+/** For a shaped block, its shape's name (see shapes.js); null for everything else. */
+const SHAPE_OF = new Array(BLOCKS.length).fill(null)
+/** 1 for blocks that stop light without hiding the faces beside them (slabs, stairs, doors). */
+const STOPS = new Uint8Array(BLOCKS.length)
+const SHAPED = new Uint8Array(BLOCKS.length)
 const OCC = new Uint8Array(BLOCKS.length)
 const SOLID = new Uint8Array(BLOCKS.length)
 /** How much light drops passing into a block; 255 = it stops light. */
@@ -22,8 +28,11 @@ const ATTEN = new Uint8Array(BLOCKS.length)
 BLOCKS.forEach((b, id) => {
   isPlant[id] = b.plant ? 1 : 0
   OCC[id] = id !== AIR && !b.clear && !b.plant ? 1 : 0
-  SOLID[id] = id !== AIR && id !== WATER && !b.plant ? 1 : 0
-  ATTEN[id] = OCC[id] ? 255 : id === WATER ? 3 : b.clear && id !== GLASS ? 2 : 1
+  SOLID[id] = id !== AIR && id !== WATER && !b.plant && !b.passable ? 1 : 0
+  ATTEN[id] = OCC[id] || b.stopsLight ? 255 : id === WATER ? 3 : b.clear && id !== GLASS ? 2 : 1
+  SHAPE_OF[id] = b.shape || null
+  SHAPED[id] = b.shape ? 1 : 0
+  STOPS[id] = b.stopsLight ? 1 : 0
 })
 /** How tall a block is (beds are lower than a full block). */
 const HT = new Float32Array(BLOCKS.length)
@@ -32,6 +41,12 @@ export const heightOf = (id) => HT[id]
 export const occludes = (id) => OCC[id] === 1
 export const solid = (id) => SOLID[id] === 1
 export const plant = (id) => isPlant[id] === 1
+/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder'), or null. */
+export const shapeOf = (id) => SHAPE_OF[id]
+/** Whether a post or pane reaches out to the block beside it: its own kind, or anything whole and solid. */
+function joinsOn(kind, nid) {
+  return OCC[nid] === 1 || SHAPE_OF[nid] === kind || (kind === 'pane' && (nid === GLASS || nid === TINTED))
+}
 
 // ---------- noise ----------
 
@@ -497,9 +512,10 @@ export class World {
 
   /**
    * Returns { now, later }: the chunk to remesh at once, and its neighbours, whose
-   * light may have changed. null if nothing changed.
+   * light may have changed. null if nothing changed. `state` is what the new block starts out
+   * remembering (see blockstate.js), such as `{ f: 2 }` for a stair that faces south.
    */
-  set(x, y, z, id) {
+  set(x, y, z, id, state = null) {
     if (y < 0 || y >= H) return null
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS)
     const key = chunkKey(cx, cz)
@@ -508,8 +524,11 @@ export class World {
     const i = idx(x - cx * CS, y, z - cz * CS)
     if (c.data[i] === id) return null
     c.data[i] = id
-    // what a block remembered goes with it
-    if (this.states && this.states.size) this.states.delete(x, y, z)
+    // what a block remembered goes with it, and a new block can start with something to remember
+    if (this.states) {
+      if (this.states.size) this.states.delete(x, y, z)
+      if (state) this.states.set(x, y, z, state)
+    }
     let m = this.edits.get(key)
     if (!m) this.edits.set(key, (m = new Map()))
     m.set(i, id)
@@ -522,6 +541,23 @@ export class World {
       }
     c.dirty = true
     return { now: c, later }
+  }
+
+  /**
+   * The boxes (in the block's own 0 to 1 space) filling the shaped block at a position, or null if it
+   * isn't one. A door's top reads what its bottom remembers; posts and panes join on to what's beside them.
+   * With `collision`, the boxes that stop you instead of the ones that are drawn.
+   */
+  shapeAt(x, y, z, collision = false) {
+    const id = this.get(x, y, z)
+    const kind = SHAPE_OF[id]
+    if (!kind) return null
+    const st = this.states
+    const sy = kind === 'door' && id === DOOR_TOP ? y - 1 : y
+    const f = st ? st.facing(x, sy, z) : 0, v = st ? st.variant(x, sy, z) : 0
+    let near = null
+    if (kind === 'post' || kind === 'pane') near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
+    return boxesFor(kind, f, v, near, collision)
   }
 
   /**
@@ -921,6 +957,9 @@ const regAtt = new Uint8Array(RCELLS)
 const colTop = new Int32Array(LAYER)
 /** The glowing cells found while filling the region, in index order. */
 const glowCells = new Int32Array(RCELLS)
+/** The cells of blocks that stop light without hiding what's beside them (slabs, stairs, doors), and the light they are given. */
+const stopCells = new Int32Array(RCELLS)
+const stopLight = new Uint8Array(RCELLS * 2)
 const ridx = (rx, y, rz) => (y * RZ + rz) * RX + rx
 const GLOW = new Uint8Array(BLOCKS.length)
 /** 1 where sunlight falls straight through a block at full strength. */
@@ -957,7 +996,7 @@ function computeLight(nb) {
   const ids = regIds, att = regAtt, sky = regSky, blk = regBlk, q = queue
   // copy the blocks in, a row of x at a time (missing neighbours count as stone), noting what glows
   sky.fill(0)
-  let glowing = 0, ri = 0
+  let glowing = 0, stopping = 0, ri = 0
   for (let y = 0; y < H; y++)
     for (let rz = 0; rz < RZ; rz++) {
       const oz = rz < M ? -1 : rz < M + CS ? 0 : 1, lz = rz - M - oz * CS
@@ -976,6 +1015,7 @@ function computeLight(nb) {
           const g = GLOW[id]
           blk[ri] = g
           if (g) glowCells[glowing++] = ri
+          if (STOPS[id]) stopCells[stopping++] = ri
         }
       }
     }
@@ -1002,6 +1042,31 @@ function computeLight(nb) {
   propagate(sky, 0, tail)
   for (let k = 0; k < glowing; k++) q[k] = glowCells[k]
   propagate(blk, 0, glowing)
+  if (stopping) lightStoppers(stopping)
+}
+
+/**
+ * Light doesn't get into a block that stops it, so its own cell would stay dark and darken the faces of
+ * whatever stands beside it. Each such cell takes the brightest light among the cells around it instead
+ * (worked out for all of them first, so the order doesn't matter). Nothing spreads on from it.
+ */
+function lightStoppers(count) {
+  const sky = regSky, blk = regBlk
+  for (let k = 0; k < count; k++) {
+    const i = stopCells[k]
+    const rx = i & (RX - 1), rz = (i >> XBITS) & (RZ - 1)
+    let s = 0, b = 0
+    const look = (n) => { if (!STOPS[regIds[n]]) { if (sky[n] > s) s = sky[n]; if (blk[n] > b) b = blk[n] } }
+    if (rx !== RX - 1) look(i + 1)
+    if (rx !== 0) look(i - 1)
+    if (rz !== RZ - 1) look(i + RX)
+    if (rz !== 0) look(i - RX)
+    if (i < RCELLS - LAYER) look(i + LAYER)
+    if (i >= LAYER) look(i - LAYER)
+    stopLight[k * 2] = s
+    stopLight[k * 2 + 1] = b
+  }
+  for (let k = 0; k < count; k++) { sky[stopCells[k]] = stopLight[k * 2]; blk[stopCells[k]] = stopLight[k * 2 + 1] }
 }
 
 // ---------- meshing ----------
@@ -1120,6 +1185,47 @@ function grow(a) {
   return b
 }
 
+/** Room for the most floats one shaped block can write: ten boxes of six faces. */
+const SHAPED_FLOATS = 10 * 6 * 6 * FLOATS
+const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
+
+/**
+ * Writes the faces of the shaped block at (wx, wy, wz), whose cell in the light region is `ri`, from
+ * `n` on in `out`; returns where the next vertex goes. Each box face is flat shaded with the brightest
+ * light of its own cell and the one it looks into, and its picture is laid on by where the face is in
+ * the cell, so a slab's side shows half a plank and a door's edge a thin strip of its picture.
+ */
+function meshShaped(out, n, world, wx, wy, wz, id, ri) {
+  const boxes = world.shapeAt(wx, wy, wz)
+  if (!boxes) return n
+  const ids = regIds, sky = regSky, blk = regBlk
+  for (const b of boxes) {
+    for (let f = 0; f < 6; f++) {
+      const dir = DIRS[f], a = FACE_AXIS[f]
+      const plane = dir[a] > 0 ? b[a + 3] : b[a]
+      const ny = wy + dir[1], fi = ri + FACE_OFF[f]
+      // a face lying on the edge of the cell is hidden by an opaque block just past it
+      if ((dir[a] > 0 ? plane >= 1 : plane <= 0) && (ny < 0 || (ny < H && OCC[ids[fi]]))) continue
+      let s = sky[ri], l = blk[ri]
+      if (ny >= H) s = 15
+      else if (ny >= 0) { if (sky[fi] > s) s = sky[fi]; if (blk[fi] > l) l = blk[fi] }
+      const tile = BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+      const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
+      const corners = FACES[f].corners
+      for (let m = 0; m < 6; m++) {
+        const c = corners[SPLIT[m]].p
+        const qx = c[0] ? b[3] : b[0], qy = c[1] ? b[4] : b[1], qz = c[2] ? b[5] : b[2]
+        out[n] = wx + qx; out[n + 1] = wy + qy; out[n + 2] = wz + qz
+        out[n + 3] = u0 + (a === 0 ? qz : qx) * du
+        out[n + 4] = v0 + (a === 1 ? qz : 1 - qy) * dv
+        out[n + 5] = SHADE[f * 4 + 3]; out[n + 6] = s / 15; out[n + 7] = l / 15
+        n += 8
+      }
+    }
+  }
+  return n
+}
+
 /** Builds { opaque, water } Float32Arrays of FLOATS per vertex. */
 export function meshChunk(world, chunk) {
   const { cx, cz, data } = chunk
@@ -1175,6 +1281,12 @@ export function meshChunk(world, chunk) {
               opaque[on + 5] = GLOW[id] ? 1.75 : p[1] ? 0.921 : 0.92; opaque[on + 6] = sk; opaque[on + 7] = bl
               on += 8
             }
+          continue
+        }
+
+        if (SHAPED[id]) {
+          while (on + SHAPED_FLOATS > opaque.length) opaque = scratchOpaque = grow(opaque)
+          on = meshShaped(opaque, on, world, x0 + x, y, z0 + z, id, ri)
           continue
         }
 
@@ -1880,6 +1992,41 @@ const PAINTERS = [
     const inLump = (a, b) => ((a - 7.5) / 5.6) ** 2 + ((b - 8.5) / 4.8) ** 2 + Math.sin(a * 1.7 + b) * 0.08 <= 1
     if (inLump(x, y)) return (x + y) % 5 === 0 && y < 9 ? mul([110, 110, 122], 1) : mul([42, 40, 46], 0.85 + r() * 0.25)
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inLump(x + dx, y + dy)) return [16, 14, 18, 255]
+    return NONE
+  },
+  // 137 wooden door, lower half: a dark frame round boards, an inset panel and a brass knob
+  (x, y, r) => {
+    if (x >= 11 && x <= 12 && y >= 2 && y <= 3) return mul([222, 182, 70], y === 2 ? 1.1 : 0.85)
+    if (x <= 1 || x >= 14 || y >= 14) return mul([108, 72, 42], 0.9 + r() * 0.15)
+    const inset = x >= 3 && x <= 12 && y >= 4 && y <= 12
+    if (inset && (x === 3 || y === 4)) return mul([112, 76, 46], 1)
+    if (inset && (x === 12 || y === 12)) return mul([214, 166, 108], 1)
+    return mul(inset ? [168, 120, 72] : [184, 134, 82], 0.9 + r() * 0.14 + (x % 4 === 0 ? -0.08 : 0))
+  },
+  // 138 wooden door, upper half: the same frame round four small panes of glass and a panel below
+  (x, y, r) => {
+    if (x <= 1 || x >= 14 || y <= 1) return mul([108, 72, 42], 0.9 + r() * 0.15)
+    const window = x >= 3 && x <= 12 && y >= 3 && y <= 8
+    if (window) {
+      if (x === 7 || x === 8 || y === 5) return mul([108, 72, 42], 1)
+      return mul([156, 204, 224], 0.9 + r() * 0.12 + ((x + y) % 5 === 0 ? 0.18 : 0))
+    }
+    const inset = x >= 3 && x <= 12 && y >= 10
+    if (inset && (x === 3 || y === 10)) return mul([112, 76, 46], 1)
+    return mul(inset ? [168, 120, 72] : [184, 134, 82], 0.9 + r() * 0.14)
+  },
+  // 139 ladder: two rails and three rungs, with the wall showing through (see-through pixels are cut out)
+  (x, y, r) => {
+    const rail = (x >= 1 && x <= 2) || (x >= 13 && x <= 14)
+    const rung = x >= 3 && x <= 12 && (y === 2 || y === 3 || y === 7 || y === 8 || y === 12 || y === 13)
+    if (rail) return mul([152, 106, 62], (x === 1 || x === 13 ? 1.12 : 0.88) + r() * 0.1)
+    if (rung) return mul([194, 144, 88], (y === 2 || y === 7 || y === 12 ? 1.1 : 0.85) + r() * 0.1)
+    return NONE
+  },
+  // 140 glass pane: a pale frame round clear glass with a few glints (the clear pixels are cut out)
+  (x, y, r) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return mul([186, 222, 236], 0.92 + r() * 0.1)
+    if ((x + y) % 8 === 3 && x >= 2 && x <= 13 && y >= 2 && y <= 13) return [232, 246, 252, 255]
     return NONE
   },
 ]

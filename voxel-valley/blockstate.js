@@ -13,11 +13,11 @@
 // The game attaches one of these to its world as `world.states`; the mesher, physics and picking read
 // it from there. World.set drops a position's entry when the block there changes to another kind.
 import { loadSlot, saveSlot } from './containers.js'
+import { FACING_VEC } from './shapes.js'
 
 export const TEXT_MAX = 120
 export const SLOTS_MAX = 64
-/** What the four facings look along, as [dx, dz]. */
-export const FACING_VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+export { FACING_VEC }
 export const FACING_NAMES = ['north', 'east', 'south', 'west']
 
 /** The facing nearest to where a player looking along `yaw` is looking (the game's yaw: forward is [-sin, -cos]). */

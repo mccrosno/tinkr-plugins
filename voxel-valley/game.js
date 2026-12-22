@@ -3,7 +3,7 @@ import {
   CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
   CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
-  GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE,
+  GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE, DOOR, DOOR_TOP, shapeOf, occludes,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
   BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey,
 } from './world.js'
@@ -28,6 +28,7 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
+import { rayBox, FACING_VEC } from './shapes.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 /** What cooks into what on a campfire. */
@@ -187,8 +188,8 @@ function drawIcon(canvas, atlas, id) {
   const B = BLOCKS[id]
   if (!B?.tiles) return // an empty slot
   const src = (tile) => [(tile % ATLAS_COLS) * 16, Math.floor(tile / ATLAS_COLS) * 16]
-  if (B.plant || B.item) {
-    const [sx, sy] = src(B.tiles[0])
+  if (B.plant || B.item || B.icon === 'flat') {
+    const [sx, sy] = src(B.tiles[B.iconTile || 0])
     g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
     return
   }
@@ -782,7 +783,7 @@ export class Game {
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
     BLOCKS.forEach((B, id) => {
-      if (id === AIR || id === WATER || id === BED_HEAD) return // a bed is placed from its foot
+      if (id === AIR || id === WATER || id === BED_HEAD || B.hidden) return // a bed is placed from its foot, a door from its bottom
       const b = document.createElement('button')
       b.className = 'vv-pick'
       b.title = B.name
@@ -1440,13 +1441,25 @@ export class Game {
     let t = 0
     while (t <= REACH) {
       const id = this.world.get(x, y, z)
-      if (id !== AIR && (water || id !== WATER) && y >= 0) return { x, y, z, px, py, pz, id }
+      if (id !== AIR && (water || id !== WATER) && y >= 0) {
+        if (!shapeOf(id)) return { x, y, z, px, py, pz, id, t }
+        // a shaped block is only hit where its boxes are; a ray that misses them goes on through
+        const at = this.shapeRay(o, d, x, y, z)
+        if (at <= REACH) return { x, y, z, px, py, pz, id, t: at }
+      }
       px = x; py = y; pz = z
       if (tMax[0] < tMax[1] && tMax[0] < tMax[2]) { x += step[0]; t = tMax[0]; tMax[0] += tDelta[0] }
       else if (tMax[1] < tMax[2]) { y += step[1]; t = tMax[1]; tMax[1] += tDelta[1] }
       else { z += step[2]; t = tMax[2]; tMax[2] += tDelta[2] }
     }
     return null
+  }
+
+  /** How far along a ray from `o` along `d` it first meets the shaped block in a cell (Infinity if it misses). */
+  shapeRay(o, d, x, y, z) {
+    let best = Infinity
+    for (const b of this.world.shapeAt(x, y, z) || []) best = Math.min(best, rayBox(o, d, b, x, y, z))
+    return best
   }
 
   applyChange(changed) {
@@ -1561,12 +1574,18 @@ export class Game {
     // lily pads float on water; saplings and other plants need ground under them
     if (id === LILY) { if (w.get(px, py - 1, pz) !== WATER) { this.flash('Lily pads go on water'); return } }
     else if (plant(id) && !solid(w.get(px, py - 1, pz))) return
-    if (solid(id)) {
-      const p = this.player.pos
-      const overlap = px + 1 > p[0] - PW && px < p[0] + PW && py + 1 > p[1] && py < p[1] + PH && pz + 1 > p[2] - PW && pz < p[2] + PW
+    const shape = shapeOf(id)
+    const cells = shape ? this.shapedPlacement(id, shape, hit, px, py, pz) : [[px, py, pz, id, null]]
+    if (!cells) return
+    const p = this.player.pos
+    for (const [cx, cy, cz, cid] of cells) {
+      if (!solid(cid)) continue
+      const overlap = cx + 1 > p[0] - PW && cx < p[0] + PW && cy + 1 > p[1] && cy < p[1] + PH && cz + 1 > p[2] - PW && cz < p[2] + PW
       if (overlap) return
     }
-    if (this.applyChange(w.set(px, py, pz, id))) {
+    let placed = false
+    for (const [cx, cy, cz, cid, st] of cells) if (this.applyChange(w.set(cx, cy, cz, cid, st))) placed = true
+    if (placed) {
       this.sfx.play('place', BLOCKS[id].sound)
       this.swing = 1
       if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
@@ -1574,6 +1593,44 @@ export class Game {
       this.journal.add('builder')
       if (id === SAPLING) { this.saplings.set(`${px},${py},${pz}`, this.time); this.flash('Planted. Give it a few minutes to grow') }
     }
+  }
+
+  /**
+   * The blocks to write to place a shaped block aimed at `hit`, as [x, y, z, id, state] (a door is two
+   * blocks), or null (after saying why) if it can't go there. The facing is the way you're looking.
+   */
+  shapedPlacement(id, shape, hit, px, py, pz) {
+    const w = this.world
+    const f = facingFromYaw(this.player.yaw)
+    const free = (x, y, z) => { const b = w.get(x, y, z); return b === AIR || plant(b) }
+    if (shape === 'door') {
+      if (py + 1 >= H || !free(px, py + 1, pz)) { this.flash('There is no room for a door there'); return null }
+      return [[px, py, pz, id, { f }], [px, py + 1, pz, DOOR_TOP, null]]
+    }
+    if (shape === 'ladder') {
+      // fixed to the wall you aimed at, or failing that to any whole block beside it
+      let face = FACING_VEC.findIndex(([dx, dz]) => px + dx === hit.x && pz + dz === hit.z && py === hit.y)
+      const wall = (i) => occludes(w.get(px + FACING_VEC[i][0], py, pz + FACING_VEC[i][1]))
+      if (face < 0 || !wall(face)) face = [0, 1, 2, 3].find(wall) ?? -1
+      if (face < 0) { this.flash('Ladders need a wall to be fixed to'); return null }
+      return [[px, py, pz, id, { f: face }]]
+    }
+    // slabs and stairs sit in the top half when aimed at from below, or at the upper half of a side
+    let v = 0
+    if (shape === 'slab' || shape === 'stair') {
+      const eye = this.eye(), d = this.forward()
+      const aimY = hit.t == null ? 0 : eye[1] + d[1] * hit.t - py
+      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = 1
+    }
+    return [[px, py, pz, id, { f, v }]]
+  }
+
+  /** Opens or shuts the door at a cell (either half of it). */
+  toggleDoor(hit) {
+    const y = hit.id === DOOR_TOP ? hit.y - 1 : hit.y
+    const open = !(this.states.variant(hit.x, y, hit.z) & 1)
+    this.changeState(hit.x, y, hit.z, { v: open ? 1 : 0 })
+    this.sfx.play('place', BLOCKS[DOOR].sound)
   }
 
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
@@ -1585,6 +1642,7 @@ export class Game {
       return true
     }
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
+    if (shapeOf(hit.id) === 'door') { this.toggleDoor(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -1650,7 +1708,7 @@ export class Game {
 
   /** Middle click: hold the block you're looking at. In Survival, one deeper in the bag is swapped into your hand. */
   pickBlock(looked) {
-    const id = looked === BED_HEAD ? COT : looked
+    const id = looked === BED_HEAD ? COT : looked === DOOR_TOP ? DOOR : looked
     if (this.survival.on) {
       const bag = this.survival.bag
       const at = bag.findIndex((s) => s.id === id && s.count)
@@ -1698,6 +1756,9 @@ export class Game {
 
   dig(hit, harvest = true) {
     const w = this.world
+    // a door comes apart as a whole, broken from its bottom half
+    if (hit.id === DOOR_TOP) hit = { ...hit, y: hit.y - 1, id: DOOR }
+    if (hit.id === DOOR && w.get(hit.x, hit.y + 1, hit.z) === DOOR_TOP) this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
     // a bed comes apart as a whole
     if (hit.id === COT || hit.id === BED_HEAD) this.breakBed(hit)
     // water flows into a dug hole that touches it
@@ -1896,6 +1957,15 @@ export class Game {
         for (let x = x0; x <= x1; x++) {
           const id = this.world.get(x, y, z)
           if (!solid(id)) continue
+          if (shapeOf(id)) {
+            // a slab, stair, door or the like: only the parts of it that are really there get in the way
+            for (const b of this.world.shapeAt(x, y, z, true)) {
+              if (pos[0] - PW >= x + b[3] || pos[0] + PW <= x + b[0] || pos[2] - PW >= z + b[5] || pos[2] + PW <= z + b[2]) continue
+              const t = y + b[4]
+              if (t > pos[1] && y + b[1] < pos[1] + PH) top = Math.max(top, t)
+            }
+            continue
+          }
           const t = y + heightOf(id)
           if (t > pos[1] && y < pos[1] + PH) top = Math.max(top, t)
         }
@@ -1957,6 +2027,7 @@ export class Game {
     this.climbing = p.fly ? 0 : Math.max(0, (this.climbing || 0) - dt)
     if (inWater && !p.fly && len > 0 && !this.climbing) this.climbOut(wx, wz)
     const swimming = inWater && !this.climbing
+    const onLadder = !p.fly && !swimming && this.onLadder()
     if (p.fly) {
       const speed = sprint ? 22 : shift ? 8 : 12
       v[0] = wx * speed
@@ -1972,6 +2043,10 @@ export class Game {
         v[1] -= 9 * dt
         v[1] *= 1 - Math.min(1, 2.5 * dt)
         if (space) v[1] = Math.min(v[1] + 26 * dt, 3.6)
+      } else if (onLadder) {
+        // on a ladder you hold on: climb with forward or jump, sink slowly otherwise, and stay put with Shift
+        v[1] = space || fwd > 0 ? 3.4 : shift ? 0 : -2.5
+        this.fallTop = null
       } else {
         v[1] = Math.max(v[1] - 28 * dt, -50)
         if (space && p.onGround) { v[1] = 8.6; this.survival.exert(this.sprinting ? 0.1 : 0.05) }
@@ -2043,6 +2118,13 @@ export class Game {
         this.act(repeatDig ? 'dig' : 'place')
       }
     }
+  }
+
+  /** Whether your body is inside a ladder. */
+  onLadder() {
+    const p = this.player.pos
+    for (const dy of [0.2, 1.0]) if (shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))) === 'ladder') return true
+    return false
   }
 
   /** Swimming against a bank you could stand on: jump just high enough to get onto it. */

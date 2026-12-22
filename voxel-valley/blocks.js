@@ -13,7 +13,8 @@ export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER
   GLOOMSILK = 54, TROUT = 55, GLOWFIN = 56, EEL = 57, NEST = 58,
   VENISON = 59, ROAST = 60, GRILLED = 61, FLUFF = 62, CAMPFIRE = 63,
   BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83,
-  CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87
+  CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87,
+  SLAB_PLANKS = 88, SLAB_STONE = 89, STAIRS_PLANKS = 90, STAIRS_STONE = 91, POST = 92, PANE = 93, DOOR = 94, DOOR_TOP = 95, LADDER = 96
 /** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
 export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
 export const BED = COT
@@ -111,4 +112,15 @@ export const BLOCKS = [
   { name: 'Furnace', tiles: [133, 134, 133], sound: 'hard' },
   { name: 'Coal ore', tiles: [135, 135, 135], sound: 'hard' },
   { name: 'Coal', tiles: [136, 136, 136], item: true, sound: 'hard' },
+  // shaped blocks: they fill only part of their cell (see shapes.js), so they are `clear` (the faces beside them
+  // still show). `stopsLight` keeps daylight from leaking through them; `passable` ones can be walked into.
+  { name: 'Plank slab', tiles: [9, 9, 9], shape: 'slab', clear: true, stopsLight: true, sound: 'wood' },
+  { name: 'Stone slab', tiles: [3, 3, 3], shape: 'slab', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Plank stairs', tiles: [9, 9, 9], shape: 'stair', clear: true, stopsLight: true, sound: 'wood' },
+  { name: 'Stone stairs', tiles: [3, 3, 3], shape: 'stair', clear: true, stopsLight: true, sound: 'hard' },
+  { name: 'Plank post', tiles: [9, 9, 9], shape: 'post', clear: true, icon: 'flat', sound: 'wood' },
+  { name: 'Glass pane', tiles: [140, 140, 140], shape: 'pane', clear: true, icon: 'flat', sound: 'glass' },
+  { name: 'Wooden door', tiles: [9, 137, 9], shape: 'door', clear: true, stopsLight: true, icon: 'flat', iconTile: 1, sound: 'wood' },
+  { name: 'Wooden door (top)', tiles: [9, 138, 9], shape: 'door', clear: true, stopsLight: true, hidden: true, drop: AIR, sound: 'wood' },
+  { name: 'Ladder', tiles: [139, 139, 139], shape: 'ladder', clear: true, passable: true, icon: 'flat', sound: 'wood' },
 ]
