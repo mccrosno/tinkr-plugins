@@ -28,7 +28,7 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC } from './shapes.js'
+import { rayBox, FACING_VEC, boxesFor } from './shapes.js'
 import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
@@ -2834,6 +2834,25 @@ export class Game {
       const t = tileUV(B.tiles[0])
       const c = [[-0.5, -0.5, 0, 1], [0.5, -0.5, 1, 1], [0.5, 0.5, 1, 0], [-0.5, 0.5, 0, 0]]
       for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, lit(1), sk, bl0)
+    } else if (shapeOf(id)) {
+      // a slab, stair, post, pane, door or ladder: the boxes it is made of, centred in the hand, with the
+      // picture laid on by position so it keeps its pixel size (the same as when it is placed)
+      const boxes = boxesFor(shapeOf(id), 0, 0)
+      const lo = [1, 1, 1], hi = [0, 0, 0]
+      for (const b of boxes) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b[i]); hi[i] = Math.max(hi[i], b[i + 3]) }
+      const mid = lo.map((v, i) => (v + hi[i]) / 2)
+      for (const b of boxes) {
+        for (const f of FACES) {
+          const a = f.n[0] ? 0 : f.n[1] ? 1 : 2
+          const t = tileUV(B.tiles[f.slot])
+          for (const k of [0, 1, 2, 0, 2, 3]) {
+            const c = f.corners[k].p
+            const q = [c[0] ? b[3] : b[0], c[1] ? b[4] : b[1], c[2] ? b[5] : b[2]]
+            arr.push(q[0] - mid[0], q[1] - mid[1], q[2] - mid[2],
+              t.u0 + (a === 0 ? q[2] : q[0]) * t.du, t.v0 + (a === 1 ? q[2] : 1 - q[1]) * t.dv, lit(f.light), sk, bl0)
+          }
+        }
+      }
     } else {
       for (const f of FACES) {
         const t = tileUV(B.tiles[f.slot])
