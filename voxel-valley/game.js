@@ -5,7 +5,7 @@ import {
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
   GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE, DOOR, DOOR_TOP, shapeOf, occludes,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
-  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
+  HB, DYE_IDS, idx, BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
 } from './world.js'
 import { Sfx } from './audio.js'
 import { Creatures } from './creatures.js'
@@ -28,10 +28,12 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS } from './shapes.js'
+import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS, WALL_MOUNTED, HOLDERS, WRITABLE } from './shapes.js'
 import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
+const BANNER_PATTERNS = ['Plain', 'Striped', 'Crossed', 'Bordered']
+const DYE_NAMES = ['White', 'Light grey', 'Grey', 'Black', 'Brown', 'Red', 'Orange', 'Yellow', 'Lime', 'Green', 'Cyan', 'Light blue', 'Blue', 'Purple', 'Magenta', 'Pink']
 /** What cooks into what on a campfire. */
 const COOKS = { [VENISON]: ROAST, [TROUT]: GRILLED, [EEL]: GRILLED }
 const DAY_LENGTH = 600 // seconds for a full day
@@ -1687,12 +1689,12 @@ export class Game {
       if (py + 1 >= H || !free(px, py + 1, pz)) { this.flash('There is no room for a door there'); return null }
       return [[px, py, pz, id, { f }], [px, py + 1, pz, DOOR_TOP, null]]
     }
-    if (shape === 'ladder' || shape === 'frame') {
+    if (WALL_MOUNTED.includes(shape)) {
       // fixed to the wall you aimed at, or failing that to any whole block beside it
       let face = FACING_VEC.findIndex(([dx, dz]) => px + dx === hit.x && pz + dz === hit.z && py === hit.y)
       const wall = (i) => occludes(w.get(px + FACING_VEC[i][0], py, pz + FACING_VEC[i][1]))
       if (face < 0 || !wall(face)) face = [0, 1, 2, 3].find(wall) ?? -1
-      if (face < 0) { this.flash(shape === 'frame' ? 'Frames hang on a wall' : 'Ladders need a wall to be fixed to'); return null }
+      if (face < 0) { this.flash(shape === 'ladder' ? 'Ladders need a wall to be fixed to' : 'That hangs on a wall'); return null }
       return [[px, py, pz, id, { f: face }]]
     }
     // slabs, stairs and trapdoors sit in the top half when aimed at from below, or at the upper half of a side
@@ -1727,10 +1729,21 @@ export class Game {
 
   /** Shows the words of the sign you are looking at, under the cross hair (and hides them when you look away). */
   showSignText(hit) {
-    const sign = hit && shapeOf(hit.id) === 'sign'
-    const text = sign ? this.states.get(hit.x, hit.y, hit.z)?.t || 'A blank sign. Right-click to write on it' : ''
+    const kind = hit ? shapeOf(hit.id) : null
+    const sign = WRITABLE.includes(kind) || kind === 'statue' || kind === 'clock' || kind === 'vane'
+    const blank = kind === 'statue' ? 'A statue. Right-click to choose who it shows' : `A blank ${kind === 'plate' ? 'name plate' : 'sign'}. Right-click to write on it`
+    let text = sign ? this.states.get(hit.x, hit.y, hit.z)?.t || blank : ''
+    if (kind === 'clock') text = `${String(this.clockHour ?? 0).padStart(2, '0')}:00`
+    else if (kind === 'vane') text = `Weather: ${this.windText || 'Fair'}`
     if (this.signLabel.textContent !== text) this.signLabel.textContent = text
     this.signLabel.hidden = !sign
+  }
+
+  /** Whether a holder (item frame, aquarium, vivarium, mount, stand) will take this block or item. */
+  holderAccepts(kind, id) {
+    if (kind === 'aquarium') return id === TROUT || id === GLOWFIN || id === EEL
+    if (kind === 'vivarium') return !!BLOCKS[id]?.plant || id === MOSS || id === MIREMOSS || id === GLOWMOSS
+    return true
   }
 
   /** The id of the thing in the item frame at a cell (AIR when it is empty). */
@@ -1748,6 +1761,11 @@ export class Game {
     const was = this.frameItem(x, y, z)
     const held = this.selectedId()
     const surv = this.survival.on
+    const kind = shapeOf(hit.id)
+    if (held !== AIR && held !== was && !this.holderAccepts(kind, held)) {
+      this.flash(kind === 'aquarium' ? 'An aquarium holds a fish' : kind === 'vivarium' ? 'A vivarium holds something that grows' : 'That does not fit')
+      return
+    }
     let now = was
     if (held !== AIR && held !== was) now = held
     else if (surv ? held === AIR : held === was) now = AIR
@@ -1760,6 +1778,83 @@ export class Game {
     this.changeState(x, y, z, { s: now === AIR ? null : [{ id: now, count: 1, wear: 0 }] })
     this.editsDirty = true
     this.sfx.play('place', 'wood')
+  }
+
+  /** Steps a block's small number round: the low bits (the part under `mask`) go up by one and wrap. */
+  cycleVariant(hit, mask) {
+    const v = this.states.variant(hit.x, hit.y, hit.z)
+    this.changeState(hit.x, hit.y, hit.z, { v: (v & ~mask) | (((v & mask) + 1) & mask) })
+    this.editsDirty = true
+    this.sfx.play('place', BLOCKS[hit.id].sound)
+  }
+
+  /**
+   * Curtains and banners. Holding a dye colours the cloth with it (using one up in Survival); with nothing
+   * to dye it, a banner turns to its next pattern and a curtain to its next colour.
+   */
+  useCloth(hit, kind) {
+    const { x, y, z } = hit
+    const v = this.states.variant(x, y, z)
+    const dye = DYE_IDS.indexOf(this.selectedId())
+    let next
+    if (dye >= 0) {
+      if (dye === (v & 15)) return
+      next = (v & ~15) | dye
+      if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+    } else if (kind === 'banner') next = (v & 15) | ((((v >> 4) & 3) + 1) % 4 << 4)
+    else next = (v & ~15) | (((v & 15) + 1) % 16)
+    this.changeState(x, y, z, { v: next })
+    this.editsDirty = true
+    this.sfx.play('place', 'soft')
+    this.flash(`${BANNER_PATTERNS[(next >> 4) & 3] && kind === 'banner' ? BANNER_PATTERNS[(next >> 4) & 3] + ' ' : ''}${DYE_NAMES[next & 15]} ${kind}`)
+  }
+
+  /** A statue shows a creature you have met: each use moves on to the next one (or back to a plain figure). */
+  useStatue(hit) {
+    const met = [...this.journal.seen.critters]
+    const was = this.states.get(hit.x, hit.y, hit.z)?.t || ''
+    const names = ['', ...met.map((n) => `Statue of the ${n}`)]
+    const next = names[(Math.max(0, names.indexOf(was)) + 1) % names.length]
+    this.changeState(hit.x, hit.y, hit.z, { t: next })
+    this.editsDirty = true
+    this.sfx.play('place', 'hard')
+    if (!met.length) this.flash('Meet some creatures and a statue can show one')
+  }
+
+  /** A music box plays a few notes (a different tune for each place it stands). */
+  playTune(hit) {
+    const scale = [392, 440, 494, 523, 587, 659, 784]
+    let seed = (hit.x * 73 + hit.y * 31 + hit.z * 17) >>> 0
+    seed = (seed ^ (seed >>> 3)) >>> 0
+    for (let i = 0; i < 8; i++) {
+      seed = (seed * 1103515245 + 12345) >>> 0
+      const f = scale[(seed >>> 16) % scale.length]
+      setTimeout(() => this.sfx.tone?.(f, 0.45, 0.07, 'triangle'), i * 260)
+    }
+  }
+
+  /** Smoke rises from fireplaces (out of the top of a chimney above one) and braziers close by. */
+  tickSmoke(dt) {
+    this.smokeWait = (this.smokeWait || 0) - dt
+    if (this.smokeWait > 0) return
+    this.smokeWait = 0.35
+    const w = this.world, pcx = Math.floor(this.player.pos[0] / CS), pcz = Math.floor(this.player.pos[2] / CS)
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = w.getChunk(pcx + dx, pcz + dz)
+        if (!c) continue
+        const d = c.data
+        for (let y = 0; y < H; y++)
+          for (let z = 0; z < CS; z++)
+            for (let x = 0; x < CS; x++) {
+              const id = d[idx(x, y, z)]
+              if (id !== HB.HEARTH && id !== HB.BRAZIER) continue
+              const wx = (pcx + dx) * CS + x, wz = (pcz + dz) * CS + z
+              let top = y
+              if (id === HB.HEARTH) while (w.get(wx, top + 1, wz) === HB.CHIMNEY) top++
+              if (Math.random() < 0.7) this.burstSmoke(wx + 0.5, top + (id === HB.HEARTH && top === y ? 1.1 : 1.05), wz + 0.5)
+            }
+      }
   }
 
   /** Opens the box for writing on the sign at a cell. */
@@ -1808,8 +1903,13 @@ export class Game {
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
     if (OPENS.includes(shapeOf(hit.id))) { this.toggleDoor(hit); return true }
     if (SEATS.includes(shapeOf(hit.id))) { this.sitOn(hit); return true }
-    if (shapeOf(hit.id) === 'sign') { this.openSign(hit); return true }
-    if (shapeOf(hit.id) === 'frame') { this.useFrame(hit); return true }
+    const kind = shapeOf(hit.id)
+    if (WRITABLE.includes(kind)) { this.openSign(hit); return true }
+    if (HOLDERS[kind]) { this.useFrame(hit); return true }
+    if (kind === 'curtain' || kind === 'banner') { this.useCloth(hit, kind); return true }
+    if (kind === 'painting' && hit.id === HB.PAINTING) { this.cycleVariant(hit, 3); return true }
+    if (kind === 'statue') { this.useStatue(hit); return true }
+    if (kind === 'musicbox') { this.playTune(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -1937,7 +2037,7 @@ export class Game {
   dig(hit, harvest = true) {
     const w = this.world
     // what hangs in an item frame comes out with it (the block's memory goes when the block does)
-    const framed = shapeOf(hit.id) === 'frame' ? this.frameItem(hit.x, hit.y, hit.z) : AIR
+    const framed = HOLDERS[shapeOf(hit.id)] ? this.frameItem(hit.x, hit.y, hit.z) : AIR
     // a door comes apart as a whole, broken from its bottom half
     if (hit.id === DOOR_TOP) hit = { ...hit, y: hit.y - 1, id: DOOR }
     if (hit.id === DOOR && w.get(hit.x, hit.y + 1, hit.z) === DOOR_TOP) this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
@@ -2964,6 +3064,8 @@ export class Game {
 
     const pp = p.pos
     const clock = Math.floor(((phase + 0.25) % 1) * 24)
+    this.clockHour = clock
+    this.windText = storm < 0.25 ? 'Fair' : this.weather.kind === 'snow' ? 'Snow' : this.weather.kind === 'rain' ? 'Rain' : 'Overcast'
     const biome = BIOME_NAMES[this.world.biomeAt(Math.floor(pp[0]), Math.floor(pp[2]))]
     const sky = storm < 0.25 ? '' : this.weather.kind === 'snow' ? ' · snowing' : this.weather.kind === 'rain' ? ' · raining' : ' · overcast'
     this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
@@ -3133,7 +3235,7 @@ export class Game {
     try {
       const R = this.manageChunks()
       this.unstick()
-      if (this.playing) this.tickContainers(dt)
+      if (this.playing) { this.tickContainers(dt); this.tickSmoke(dt) }
       if (this.playing && !this.paletteOpen) {
         this.time += dt
         const simStart = performance.now()

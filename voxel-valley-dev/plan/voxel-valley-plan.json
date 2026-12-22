@@ -143,9 +143,9 @@
 "items": [
   {"id": "blocks-and-building-structure-01", "done": true, "text": "Slabs, stairs, fences, walls and gates for every wood and stone"},
   {"id": "blocks-and-building-structure-02", "done": true, "text": "Doors, trapdoors, shutters, ladders, ropes and scaffolding"},
-  {"id": "blocks-and-building-structure-03", "done": false, "text": "Glass panes, iron bars, lattices and portcullises"},
-  {"id": "blocks-and-building-structure-04", "done": false, "text": "Beams, pillars, arches and window frames"},
-  {"id": "blocks-and-building-structure-05", "done": false, "text": "Shingle, slate, copper and thatch roofs with slopes"}
+  {"id": "blocks-and-building-structure-03", "done": true, "text": "Glass panes, iron bars, lattices and portcullises"},
+  {"id": "blocks-and-building-structure-04", "done": true, "text": "Beams, pillars, arches and window frames"},
+  {"id": "blocks-and-building-structure-05", "done": true, "text": "Shingle, slate, copper and thatch roofs with slopes"}
 ]
 },
 {
@@ -153,12 +153,12 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-materials-and-colour-01", "done": false, "text": "Planks from every tree, including mushroom and mire wood"},
-  {"id": "blocks-and-building-materials-and-colour-02", "done": false, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
+  {"id": "blocks-and-building-materials-and-colour-01", "done": true, "text": "Planks from every tree, including mushroom and mire wood"},
+  {"id": "blocks-and-building-materials-and-colour-02", "done": true, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
   {"id": "blocks-and-building-materials-and-colour-03", "done": true, "text": "Marble, granite, slate and limestone"},
   {"id": "blocks-and-building-materials-and-colour-04", "done": true, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
-  {"id": "blocks-and-building-materials-and-colour-05", "done": false, "text": "Timber-framed wall blocks"},
-  {"id": "blocks-and-building-materials-and-colour-06", "done": false, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}
+  {"id": "blocks-and-building-materials-and-colour-05", "done": true, "text": "Timber-framed wall blocks"},
+  {"id": "blocks-and-building-materials-and-colour-06", "done": true, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}
 ]
 },
 {
@@ -166,15 +166,15 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-furniture-and-decoration-01", "done": false, "text": "Tables, chairs you can sit in, benches, stools, thrones"},
-  {"id": "blocks-and-building-furniture-and-decoration-02", "done": false, "text": "Bookcases, cupboards, counters, display shelves"},
-  {"id": "blocks-and-building-furniture-and-decoration-03", "done": false, "text": "Rugs, curtains, tapestries, paintings, banners you design"},
-  {"id": "blocks-and-building-furniture-and-decoration-04", "done": false, "text": "Flower pots, planters, hanging baskets, topiary"},
-  {"id": "blocks-and-building-furniture-and-decoration-05", "done": false, "text": "Clock, globe, weather vane, mirror, music box"},
-  {"id": "blocks-and-building-furniture-and-decoration-06", "done": false, "text": "Statues of creatures and bosses you've met"},
-  {"id": "blocks-and-building-furniture-and-decoration-07", "done": false, "text": "Aquarium for caught fish and a vivarium for insects"},
-  {"id": "blocks-and-building-furniture-and-decoration-08", "done": false, "text": "Trophy mounts and item frames"},
-  {"id": "blocks-and-building-furniture-and-decoration-09", "done": false, "text": "Signs and name plates"}
+  {"id": "blocks-and-building-furniture-and-decoration-01", "done": true, "text": "Tables, chairs you can sit in, benches, stools, thrones"},
+  {"id": "blocks-and-building-furniture-and-decoration-02", "done": true, "text": "Bookcases, cupboards, counters, display shelves"},
+  {"id": "blocks-and-building-furniture-and-decoration-03", "done": true, "text": "Rugs, curtains, tapestries, paintings, banners you design"},
+  {"id": "blocks-and-building-furniture-and-decoration-04", "done": true, "text": "Flower pots, planters, hanging baskets, topiary"},
+  {"id": "blocks-and-building-furniture-and-decoration-05", "done": true, "text": "Clock, globe, weather vane, mirror, music box"},
+  {"id": "blocks-and-building-furniture-and-decoration-06", "done": true, "text": "Statues of creatures and bosses you've met"},
+  {"id": "blocks-and-building-furniture-and-decoration-07", "done": true, "text": "Aquarium for caught fish and a vivarium for insects"},
+  {"id": "blocks-and-building-furniture-and-decoration-08", "done": true, "text": "Trophy mounts and item frames"},
+  {"id": "blocks-and-building-furniture-and-decoration-09", "done": true, "text": "Signs and name plates"}
 ]
 },
 {
@@ -182,9 +182,9 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-light-and-water-01", "done": false, "text": "Torches, lanterns, candles, chandeliers, braziers, fireplaces with chimney smoke"},
-  {"id": "blocks-and-building-light-and-water-02", "done": false, "text": "Coloured crystal lamps and glow strings"},
-  {"id": "blocks-and-building-light-and-water-03", "done": false, "text": "Fountains, wells, waterwheels, bridges and docks"}
+  {"id": "blocks-and-building-light-and-water-01", "done": true, "text": "Torches, lanterns, candles, chandeliers, braziers, fireplaces with chimney smoke"},
+  {"id": "blocks-and-building-light-and-water-02", "done": true, "text": "Coloured crystal lamps and glow strings"},
+  {"id": "blocks-and-building-light-and-water-03", "done": true, "text": "Fountains, wells, waterwheels, bridges and docks"}
 ]
 },
 {

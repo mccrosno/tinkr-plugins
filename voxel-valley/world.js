@@ -6,9 +6,11 @@ import {
   CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
   GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
-  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS, COLORS
+  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS, COLORS, COLOR_TILE0
 } from './blocks.js'
-import { boxesFor, FACING_VEC, JOINS, turnBox } from './shapes.js'
+import { boxesFor, FACING_VEC, JOINS, turnBox, HOLDERS } from './shapes.js'
+import { HT as HOMETILE, HOME_TILE0 } from './hometiles.js'
+import { homePainters } from './homepaint.js'
 export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
@@ -1189,6 +1191,17 @@ function grow(a) {
 const SHAPED_FLOATS = 10 * 6 * 6 * FLOATS
 const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
 
+/** What the named parts of a shaped block (see shapes.js) are made of; `v` is the block's small number. */
+const ACCENT = { plank: 9, soil: 2, stone: 3, water: 5, glass: 11, leaf: HOMETILE.leaf, bloom: HOMETILE.bloom, wax: HOMETILE.wax, fire: HOMETILE.fire, globe: HOMETILE.globe,
+  clock: HOMETILE.clock, metal: HOMETILE.metal, pot: HOMETILE.pot }
+const LIGHT_COLOURS = [0, 1, 7, 8, 11, 15]
+function accentTile(tag, v) {
+  if (tag === 'cloth') return COLOR_TILE0 + (v & 15)
+  if (tag === 'stripe') return COLOR_TILE0 + (LIGHT_COLOURS.includes(v & 15) ? 3 : 0)
+  if (tag === 'paint') return HOMETILE.paint0 + (v & 3)
+  return ACCENT[tag]
+}
+
 /**
  * Writes the faces of the shaped block at (wx, wy, wz), whose cell in the light region is `ri`, from
  * `n` on in `out`; returns where the next vertex goes. Each box face is flat shaded with the brightest
@@ -1198,11 +1211,14 @@ const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
 function meshShaped(out, n, world, wx, wy, wz, id, ri) {
   let boxes = world.shapeAt(wx, wy, wz)
   if (!boxes) return n
-  if (SHAPE_OF[id] === 'frame') {
-    // what is in a frame is a thin picture just in front of its back board: a seventh number on a box names its own tile
-    const held = world.states?.get(wx, wy, wz)?.s?.[0]
-    const tile = held && BLOCKS[held.id]?.tiles ? BLOCKS[held.id].tiles[held.id && BLOCKS[held.id].item ? 0 : 1] : -1
-    if (tile >= 0) boxes = [...boxes, [...turnBox([0.25, 0.25, 0.0625, 0.75, 0.75, 0.09375], world.states.facing(wx, wy, wz)), tile]]
+  const kind = SHAPE_OF[id]
+  const st = world.states
+  const v = st?.variant(wx, wy, wz) || 0
+  if (HOLDERS[kind]) {
+    // what is held (in a frame, aquarium, mount...) is a thin picture of it: a seventh number on a box names its own tile
+    const held = st?.get(wx, wy, wz)?.s?.[0]
+    const tile = held && BLOCKS[held.id]?.tiles ? BLOCKS[held.id].tiles[BLOCKS[held.id].item ? 0 : 1] : -1
+    if (tile >= 0) boxes = [...boxes, [...turnBox(HOLDERS[kind], st.facing(wx, wy, wz)), tile]]
   }
   const ids = regIds, sky = regSky, blk = regBlk
   for (const b of boxes) {
@@ -1215,7 +1231,7 @@ function meshShaped(out, n, world, wx, wy, wz, id, ri) {
       let s = sky[ri], l = blk[ri]
       if (ny >= H) s = 15
       else if (ny >= 0) { if (sky[fi] > s) s = sky[fi]; if (blk[fi] > l) l = blk[fi] }
-      const tile = b[6] ?? BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+      const tile = typeof b[6] === 'string' ? accentTile(b[6], v) : b[6] ?? BLOCK_TILES[id * 3 + FACE_SLOT[f]]
       const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
       const corners = FACES[f].corners
       for (let m = 0; m < 6; m++) {
@@ -2245,6 +2261,10 @@ PAINTERS.push((x, y, r) => {
   if (d === 2) return mul([96, 66, 40], 1)
   return mul([232, 222, 196], 0.94 + r() * 0.06)
 })
+
+// the Home stage's pictures (hometiles.js names them, homepaint.js draws them); they start where the list above ends
+if (PAINTERS.length !== HOME_TILE0) throw new Error(`home tiles start at ${HOME_TILE0} but there are ${PAINTERS.length} painters`)
+PAINTERS.push(...homePainters(mul, NONE, COLORS.map(([, c]) => c)))
 
 /** How many tile pictures there are, for checking that no block points past the last one. */
 export const PAINTER_COUNT = PAINTERS.length

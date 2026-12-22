@@ -26,9 +26,16 @@
 //   frame   an item frame on a wall (like a ladder, fixed to the wall it faces); holds one thing in its block state
 //   sign    a board on a short post; it remembers its words in the block's text (see blockstate.js)
 //
+//   Many boxes carry a seventh entry, a name for what the box is made of ('plank', 'leaf', 'fire', 'water', 'metal'...)
+//   when it differs from the block's own picture; world.js turns the name into a tile. 'cloth', 'stripe' and
+//   'paint' depend on the block's small number: its colour (bits 0 to 3) and banner pattern (bits 4 and 5), or its picture.
+//
 // This file imports nothing, so anything can use it.
 
-export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold', 'rug', 'throne', 'frame']
+export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign', 'shutter', 'scaffold', 'rug', 'throne', 'frame',
+  'beam', 'pillar', 'arch', 'window', 'path', 'stepping', 'counter', 'wallshelf', 'curtain', 'banner', 'painting', 'mirror', 'pot', 'planter', 'basket',
+  'topiary', 'clock', 'globe', 'vane', 'musicbox', 'statue', 'aquarium', 'vivarium', 'mount', 'stand', 'plate', 'candle', 'chandelier', 'brazier', 'hearth',
+  'garland', 'fountain', 'well', 'wheel', 'bridge', 'dock']
 
 /** The shapes that open and shut when used (bit 0 of their small number is "open"). */
 export const OPENS = ['door', 'gate', 'trapdoor', 'shutter']
@@ -39,6 +46,19 @@ export const SEATS = ['stool', 'bench', 'chair', 'throne']
 
 /** The shapes that reach out to neighbours of their own kind and to solid blocks (see boxesFor's `near`). */
 export const JOINS = ['post', 'pane', 'wall']
+
+/** Shapes fixed to the wall on their facing side, like a ladder. */
+export const WALL_MOUNTED = ['ladder', 'frame', 'curtain', 'banner', 'painting', 'mirror', 'mount', 'plate', 'wallshelf']
+/** Shapes that show one thing from your bag (kept in the block's contents) and the box it is drawn in. */
+export const HOLDERS = {
+  frame: [0.25, 0.25, 0.0625, 0.75, 0.75, 0.09375],
+  mount: [0.1875, 0.1875, 0.0625, 0.8125, 0.8125, 0.09375],
+  aquarium: [0.25, 0.3125, 0.46875, 0.75, 0.8125, 0.53125],
+  vivarium: [0.25, 0.1875, 0.46875, 0.75, 0.6875, 0.53125],
+  stand: [0.25, 0.5, 0.46875, 0.75, 1, 0.53125],
+}
+/** Shapes that carry words (written on like a sign). */
+export const WRITABLE = ['sign', 'plate']
 
 /** What the four facings look along, as [dx, dz]: north (-z), east (+x), south (+z), west (-x). */
 export const FACING_VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]]
@@ -52,7 +72,9 @@ export function turnBox(b, f) {
     return [dx + 0.5, dz + 0.5]
   }
   const [ax, az] = pt(b[0], b[2]), [bx, bz] = pt(b[3], b[5])
-  return [Math.min(ax, bx), b[1], Math.min(az, bz), Math.max(ax, bx), b[4], Math.max(az, bz)]
+  const out = [Math.min(ax, bx), b[1], Math.min(az, bz), Math.max(ax, bx), b[4], Math.max(az, bz)]
+  if (b.length > 6) out.push(b[6])
+  return out
 }
 
 const FULL_SLAB = [0, 0, 0, 1, 0.5, 1]
@@ -160,6 +182,97 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
     case 'frame':
       // a picture frame against the wall on its facing side; the item in it is drawn by the mesher
       return [turn([0.0625, 0.0625, 0, 0.9375, 0.9375, 0.0625])]
+    case 'beam':
+      // a ceiling beam running the way it faces
+      return [turn([0.25, 0.625, 0, 0.75, 1, 1])]
+    case 'pillar':
+      return [[0.0625, 0, 0.0625, 0.9375, 0.125, 0.9375], [0.1875, 0.125, 0.1875, 0.8125, 0.875, 0.8125], [0.0625, 0.875, 0.0625, 0.9375, 1, 0.9375]]
+    case 'arch':
+      return [turn([0, 0, 0.25, 0.25, 1, 0.75]), turn([0.75, 0, 0.25, 1, 1, 0.75]), turn([0, 0.75, 0.25, 1, 1, 0.75]),
+        turn([0.25, 0.5625, 0.25, 0.375, 0.75, 0.75]), turn([0.625, 0.5625, 0.25, 0.75, 0.75, 0.75])]
+    case 'window':
+      return [turn([0, 0, 0.375, 1, 0.125, 0.625]), turn([0, 0.875, 0.375, 1, 1, 0.625]), turn([0, 0.125, 0.375, 0.125, 0.875, 0.625]),
+        turn([0.875, 0.125, 0.375, 1, 0.875, 0.625]), turn([0.4375, 0.125, 0.4375, 0.5625, 0.875, 0.5625]), turn([0.125, 0.4375, 0.4375, 0.875, 0.5625, 0.5625])]
+    case 'path':
+      return [[0, 0, 0, 1, 0.125, 1]]
+    case 'stepping':
+      return [[0.0625, 0, 0.0625, 0.4375, 0.0625, 0.4375], [0.5625, 0, 0.25, 0.9375, 0.0625, 0.625], [0.1875, 0, 0.5625, 0.5, 0.0625, 0.9375]]
+    case 'counter':
+      return [turn([0, 0, 0.0625, 1, 0.8125, 1]), turn([0, 0.8125, 0, 1, 0.9375, 1])]
+    case 'wallshelf':
+      return [turn([0, 0.1875, 0, 1, 0.8125, 0.0625]), turn([0, 0.1875, 0, 1, 0.25, 0.375, 'plank']), turn([0, 0.5, 0, 1, 0.5625, 0.375, 'plank']), turn([0, 0.8125, 0, 1, 0.875, 0.375, 'plank'])]
+    case 'curtain':
+      return [turn([0, 0, 0, 1, 1, 0.0625, 'cloth']), turn([0, 0.9375, 0, 1, 1, 0.125, 'plank'])]
+    case 'banner': {
+      const out = [turn([0.0625, 0.9375, 0, 0.9375, 1, 0.125, 'plank']), turn([0.1875, 0, 0, 0.8125, 0.9375, 0.0625, 'cloth'])]
+      const pat = (v >> 4) & 3
+      const s = (b) => out.push(turn([...b, 'stripe']))
+      if (pat === 1 || pat === 2) s([0.4375, 0.0625, 0.0625, 0.5625, 0.9375, 0.078125])
+      if (pat === 2) s([0.1875, 0.4375, 0.0625, 0.8125, 0.5625, 0.078125])
+      if (pat === 3) for (const b of [[0.1875, 0.0625, 0.0625, 0.8125, 0.125, 0.078125], [0.1875, 0.8125, 0.0625, 0.8125, 0.875, 0.078125], [0.1875, 0.0625, 0.0625, 0.25, 0.875, 0.078125], [0.75, 0.0625, 0.0625, 0.8125, 0.875, 0.078125]]) s(b)
+      return out
+    }
+    case 'painting':
+      return [turn([0.0625, 0.0625, 0, 0.9375, 0.9375, 0.0625, 'paint'])]
+    case 'mirror':
+      return [turn([0.0625, 0.0625, 0, 0.9375, 0.9375, 0.0625])]
+    case 'pot':
+      return [[0.3125, 0, 0.3125, 0.6875, 0.375, 0.6875], [0.375, 0.375, 0.375, 0.625, 0.75, 0.625, 'bloom']]
+    case 'planter':
+      return [turn([0.0625, 0, 0.25, 0.9375, 0.375, 0.75]), turn([0.125, 0.375, 0.3125, 0.875, 0.5625, 0.6875, 'bloom'])]
+    case 'basket':
+      return [[0.46875, 0.5, 0.46875, 0.53125, 1, 0.53125, 'metal'], [0.25, 0.25, 0.25, 0.75, 0.5, 0.75], [0.3125, 0.5, 0.3125, 0.6875, 0.6875, 0.6875, 'bloom']]
+    case 'topiary':
+      return [[0.3125, 0, 0.3125, 0.6875, 0.1875, 0.6875, 'pot'], [0.4375, 0.1875, 0.4375, 0.5625, 0.3125, 0.5625], [0.1875, 0.3125, 0.1875, 0.8125, 0.9375, 0.8125, 'leaf']]
+    case 'clock':
+      return [turn([0.1875, 0, 0.25, 0.8125, 1, 0.75]), turn([0.3125, 0.55, 0.75, 0.6875, 0.9, 0.78125, 'clock'])]
+    case 'globe':
+      return [[0.3125, 0, 0.3125, 0.6875, 0.0625, 0.6875], [0.4375, 0.0625, 0.4375, 0.5625, 0.3125, 0.5625], [0.25, 0.3125, 0.25, 0.75, 0.8125, 0.75, 'globe']]
+    case 'vane':
+      return [[0.46875, 0, 0.46875, 0.53125, 0.8125, 0.53125], turn([0.0625, 0.75, 0.46875, 0.9375, 0.8125, 0.53125]), turn([0.84375, 0.6875, 0.4375, 0.9375, 0.875, 0.5625])]
+    case 'musicbox':
+      return [turn([0.1875, 0, 0.25, 0.8125, 0.375, 0.75]), turn([0.1875, 0.375, 0.25, 0.8125, 0.4375, 0.75, 'plank']), turn([0.8125, 0.1875, 0.4375, 0.9375, 0.25, 0.5625, 'metal'])]
+    case 'statue':
+      return [[0.1875, 0, 0.1875, 0.8125, 0.25, 0.8125, 'plank'], [0.3125, 0.25, 0.375, 0.6875, 0.5, 0.625], [0.3125, 0.5, 0.3125, 0.6875, 0.8125, 0.6875], [0.375, 0.8125, 0.375, 0.625, 1, 0.625]]
+    case 'aquarium':
+      return [[0, 0, 0, 1, 0.0625, 1, 'plank'], [0.0625, 0.0625, 0.0625, 0.9375, 0.875, 0.9375], [0.125, 0.0625, 0.125, 0.875, 0.7, 0.875, 'water'], [0, 0.875, 0, 1, 0.9375, 1, 'plank']]
+    case 'vivarium':
+      return [[0, 0, 0, 1, 0.0625, 1, 'plank'], [0.0625, 0.0625, 0.0625, 0.9375, 0.875, 0.9375], [0.125, 0.0625, 0.125, 0.875, 0.25, 0.875, 'soil'],
+        [0.1875, 0.25, 0.1875, 0.375, 0.6, 0.375, 'leaf'], [0.55, 0.25, 0.5, 0.8, 0.5, 0.75, 'bloom'], [0, 0.875, 0, 1, 0.9375, 1, 'plank']]
+    case 'mount':
+      return [turn([0.125, 0.1875, 0, 0.875, 0.8125, 0.0625])]
+    case 'stand':
+      return [[0.25, 0, 0.25, 0.75, 0.0625, 0.75, 'plank'], [0.4375, 0.0625, 0.4375, 0.5625, 0.4375, 0.5625, 'plank'], [0.1875, 0.4375, 0.4375, 0.8125, 0.5, 0.5625, 'plank']]
+    case 'plate':
+      return [turn([0.15625, 0.375, 0, 0.84375, 0.625, 0.03125])]
+    case 'candle':
+      return [[0.4375, 0, 0.4375, 0.5625, 0.3125, 0.5625], [0.46875, 0.3125, 0.46875, 0.53125, 0.4375, 0.53125, 'fire']]
+    case 'chandelier':
+      return [[0.46875, 0.6875, 0.46875, 0.53125, 1, 0.53125, 'metal'], [0.125, 0.5625, 0.125, 0.875, 0.6875, 0.875],
+        [0.15625, 0.6875, 0.15625, 0.25, 0.8125, 0.25, 'wax'], [0.75, 0.6875, 0.15625, 0.84375, 0.8125, 0.25, 'wax'],
+        [0.15625, 0.6875, 0.75, 0.25, 0.8125, 0.84375, 'wax'], [0.75, 0.6875, 0.75, 0.84375, 0.8125, 0.84375, 'wax']]
+    case 'brazier':
+      return [[0.4375, 0, 0.4375, 0.5625, 0.375, 0.5625], [0.1875, 0.375, 0.1875, 0.8125, 0.5, 0.8125], [0.25, 0.5, 0.25, 0.75, 0.6875, 0.75, 'fire']]
+    case 'hearth':
+      return [turn([0, 0, 0.6875, 1, 1, 1]), turn([0, 0, 0, 0.1875, 1, 0.6875]), turn([0.8125, 0, 0, 1, 1, 0.6875]), turn([0.1875, 0.75, 0, 0.8125, 1, 0.6875]),
+        turn([0.1875, 0, 0, 0.8125, 0.0625, 0.6875]), turn([0.3125, 0.0625, 0.3125, 0.6875, 0.4375, 0.625, 'fire'])]
+    case 'garland':
+      return [turn([0, 0.75, 0.4375, 1, 0.9375, 0.5625])]
+    case 'fountain':
+      return [[0.0625, 0, 0.0625, 0.9375, 0.125, 0.9375], [0.0625, 0.125, 0.0625, 0.9375, 0.375, 0.1875], [0.0625, 0.125, 0.8125, 0.9375, 0.375, 0.9375],
+        [0.0625, 0.125, 0.1875, 0.1875, 0.375, 0.8125], [0.8125, 0.125, 0.1875, 0.9375, 0.375, 0.8125], [0.1875, 0.125, 0.1875, 0.8125, 0.3125, 0.8125, 'water'],
+        [0.4375, 0.3125, 0.4375, 0.5625, 0.75, 0.5625, 'stone'], [0.3125, 0.75, 0.3125, 0.6875, 0.875, 0.6875, 'stone'], [0.4375, 0.875, 0.4375, 0.5625, 1, 0.5625, 'water']]
+    case 'well':
+      return [[0.125, 0, 0.125, 0.875, 0.625, 0.25], [0.125, 0, 0.75, 0.875, 0.625, 0.875], [0.125, 0, 0.25, 0.25, 0.625, 0.75], [0.75, 0, 0.25, 0.875, 0.625, 0.75],
+        [0.25, 0.3125, 0.25, 0.75, 0.4375, 0.75, 'water'], turn([0.125, 0.625, 0.125, 0.1875, 1, 0.1875, 'plank']), turn([0.8125, 0.625, 0.125, 0.875, 1, 0.1875, 'plank']),
+        turn([0.0625, 0.9375, 0.0625, 0.9375, 1, 0.25, 'plank'])]
+    case 'wheel':
+      return [turn([0.4375, 0.4375, 0.25, 0.5625, 0.5625, 0.75]), turn([0, 0.4375, 0.375, 1, 0.5625, 0.625]), turn([0.4375, 0, 0.375, 0.5625, 1, 0.625]),
+        turn([0, 0.375, 0.25, 0.125, 0.625, 0.75]), turn([0.875, 0.375, 0.25, 1, 0.625, 0.75]), turn([0.375, 0, 0.25, 0.625, 0.125, 0.75]), turn([0.375, 0.875, 0.25, 0.625, 1, 0.75])]
+    case 'bridge':
+      return [turn([0, 0.5, 0, 1, 0.625, 1]), turn([0, 0.625, 0, 0.0625, 0.875, 1]), turn([0.9375, 0.625, 0, 1, 0.875, 1])]
+    case 'dock':
+      return [turn([0, 0.6875, 0, 1, 0.8125, 1]), [0, 0, 0, 0.125, 0.6875, 0.125, 'plank'], [0.875, 0, 0, 1, 0.6875, 0.125, 'plank'], [0, 0, 0.875, 0.125, 0.6875, 1, 'plank'], [0.875, 0, 0.875, 1, 0.6875, 1, 'plank']]
     case 'table':
       return [[0, 0.8125, 0, 1, 1, 1], ...TABLE_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.8125, z + 0.125])]
     default:

@@ -2,6 +2,8 @@
 // saved worlds and bags store, so new entries go on the end and none are moved or removed.
 // This file holds only data: world.js re-exports it, and everything else still imports from world.js.
 
+import { HT } from './hometiles.js'
+
 export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER = 6, CANOPY = 7,
   PLANKS = 8, BRICK = 9, GLASS = 10, SNOW = 11, LAMP = 12, RUBBLE = 13, CLAY = 14, CRYSTAL = 15,
   GRASS = 16, EMBERBLOOM = 17, SKYBELL = 18, NEEDLES = 19, SPINEPLANT = 20, PALE = 21,
@@ -200,3 +202,79 @@ COLORS.forEach(([name], i) => {
 /** The item frame is added after the colours so none of their numbers move. It holds one thing, shown in it. */
 BLOCKS.push({ name: 'Item frame', tiles: [COLOR_TILE0 + 80, COLOR_TILE0 + 80, COLOR_TILE0 + 80], shape: 'frame', clear: true, icon: 'flat', sound: 'wood' })
 export const FRAME = BLOCKS.length - 1
+
+// ---- the Home stage: more to build and furnish with. Keys in HB give each block's id by name. ----
+export const HB = {}
+const hb = (key, entry) => { BLOCKS.push(entry); HB[key] = BLOCKS.length - 1 }
+const t3 = (a, b = a, c = b) => [a, b, c]
+// structure: bars, portcullis, beams, pillars, arches, window frames
+hb('BARS', { name: 'Bars', tiles: t3(HT.bars), shape: 'pane', clear: true, icon: 'flat', sound: 'hard' })
+hb('PORTCULLIS', { name: 'Portcullis', tiles: t3(HT.portcullis), shape: 'pane', clear: true, icon: 'flat', sound: 'wood' })
+hb('BEAM', { name: 'Timber beam', tiles: t3(6), shape: 'beam', clear: true, icon: 'boxes', sound: 'wood' })
+hb('PILLAR', { name: 'Marble pillar', tiles: t3(152), shape: 'pillar', clear: true, icon: 'boxes', sound: 'hard' })
+hb('ARCH', { name: 'Limestone arch', tiles: t3(155), shape: 'arch', clear: true, icon: 'boxes', sound: 'hard' })
+hb('WINDOW', { name: 'Window frame', tiles: t3(9), shape: 'window', clear: true, icon: 'boxes', sound: 'wood' })
+// roofs: a full block, a slab and stairs (the slope) for each
+for (const [key, name, tile, sound] of [['SHINGLE', 'Shingle', HT.shingle, 'wood'], ['SLATE_ROOF', 'Slate roof', HT.slateRoof, 'hard'], ['COPPER_ROOF', 'Copper roof', HT.copperRoof, 'hard']]) {
+  hb(key, { name, tiles: t3(tile), sound })
+  hb(key + '_SLAB', { name: `${name} slab`, tiles: t3(tile), shape: 'slab', clear: true, stopsLight: true, sound })
+  hb(key + '_STAIRS', { name: `${name} stairs`, tiles: t3(tile), shape: 'stair', clear: true, stopsLight: true, sound })
+}
+hb('THATCH_SLAB', { name: 'Thatch slab', tiles: t3(58), shape: 'slab', clear: true, stopsLight: true, sound: 'leaf' })
+hb('THATCH_STAIRS', { name: 'Thatch stairs', tiles: t3(58), shape: 'stair', clear: true, stopsLight: true, sound: 'leaf' })
+// materials
+hb('MUSHROOM_PLANKS', { name: 'Mushroom planks', tiles: t3(HT.mushroomPlanks), sound: 'wood' })
+hb('MIRE_PLANKS', { name: 'Mire planks', tiles: t3(HT.mirePlanks), sound: 'wood' })
+hb('CARVED', { name: 'Carved stone', tiles: t3(HT.carved), sound: 'hard' })
+hb('CRACKED', { name: 'Cracked stone', tiles: t3(HT.cracked), sound: 'hard' })
+hb('MOSAIC', { name: 'Mosaic stone', tiles: t3(HT.mosaic), sound: 'hard' })
+hb('POLISHED_BASALT', { name: 'Polished basalt', tiles: t3(HT.pbasalt), sound: 'hard' })
+hb('SANDSTONE', { name: 'Sandstone', tiles: t3(HT.sandstone), sound: 'hard' })
+hb('SANDSTONE_SMOOTH', { name: 'Smooth sandstone', tiles: t3(HT.sandSmooth), sound: 'hard' })
+hb('SANDSTONE_CUT', { name: 'Cut sandstone', tiles: t3(HT.sandCut), sound: 'hard' })
+hb('TF_PLAIN', { name: 'Timber frame', tiles: t3(HT.tfPlain), sound: 'wood' })
+hb('TF_CROSS', { name: 'Cross timber frame', tiles: t3(HT.tfCross), sound: 'wood' })
+hb('TF_DIAG', { name: 'Diagonal timber frame', tiles: t3(HT.tfDiag), sound: 'wood' })
+hb('GRAVEL_PATH', { name: 'Gravel path', tiles: t3(HT.gravel), shape: 'path', clear: true, icon: 'flat', sound: 'sand' })
+hb('COBBLE_PATH', { name: 'Cobble path', tiles: t3(HT.cobble), shape: 'path', clear: true, icon: 'flat', sound: 'hard' })
+hb('BOARDWALK', { name: 'Boardwalk', tiles: t3(HT.boardwalk), shape: 'path', clear: true, icon: 'flat', sound: 'wood' })
+hb('STEPPING', { name: 'Stepping stones', tiles: t3(HT.stepping), shape: 'stepping', clear: true, icon: 'flat', sound: 'hard' })
+// furniture and decoration
+hb('BOOKCASE', { name: 'Bookcase', tiles: [9, HT.bookcase, 9], sound: 'wood' })
+hb('CUPBOARD', { name: 'Cupboard', tiles: [9, HT.cupboard, 9], sound: 'wood' })
+hb('COUNTER', { name: 'Counter', tiles: [HT.counterTop, HT.counterSide, 9], shape: 'counter', clear: true, icon: 'boxes', sound: 'wood' })
+hb('DISPLAY_SHELF', { name: 'Display shelf', tiles: t3(HT.shelfBack), shape: 'wallshelf', clear: true, icon: 'flat', sound: 'wood' })
+hb('CURTAIN', { name: 'Curtain', tiles: t3(COLOR_TILE0), shape: 'curtain', clear: true, icon: 'flat', sound: 'snow' })
+hb('BANNER', { name: 'Banner', tiles: t3(COLOR_TILE0 + 5), shape: 'banner', clear: true, icon: 'flat', sound: 'snow' })
+hb('PAINTING', { name: 'Painting', tiles: t3(HT.paint0), shape: 'painting', clear: true, icon: 'flat', sound: 'wood' })
+hb('MIRROR', { name: 'Mirror', tiles: t3(HT.mirror), shape: 'mirror', clear: true, icon: 'flat', sound: 'glass' })
+hb('FLOWER_POT', { name: 'Flower pot', tiles: t3(HT.pot), shape: 'pot', clear: true, icon: 'boxes', sound: 'hard' })
+hb('PLANTER', { name: 'Planter', tiles: t3(9), shape: 'planter', clear: true, icon: 'boxes', sound: 'wood' })
+hb('HANGING_BASKET', { name: 'Hanging basket', tiles: t3(157), shape: 'basket', clear: true, icon: 'boxes', sound: 'leaf' })
+hb('TOPIARY', { name: 'Topiary', tiles: t3(6), shape: 'topiary', clear: true, icon: 'boxes', sound: 'leaf' })
+hb('CLOCK', { name: 'Grandfather clock', tiles: t3(9), shape: 'clock', clear: true, icon: 'boxes', sound: 'wood' })
+hb('GLOBE', { name: 'Globe', tiles: t3(9), shape: 'globe', clear: true, icon: 'boxes', sound: 'wood' })
+hb('VANE', { name: 'Weather vane', tiles: t3(HT.metal), shape: 'vane', clear: true, icon: 'boxes', sound: 'hard' })
+hb('MUSICBOX', { name: 'Music box', tiles: t3(HT.musicbox), shape: 'musicbox', clear: true, icon: 'boxes', sound: 'wood' })
+hb('STATUE', { name: 'Statue', tiles: t3(HT.statue), shape: 'statue', clear: true, icon: 'boxes', sound: 'hard' })
+hb('AQUARIUM', { name: 'Aquarium', tiles: t3(11), shape: 'aquarium', clear: true, icon: 'boxes', sound: 'glass' })
+hb('VIVARIUM', { name: 'Vivarium', tiles: t3(11), shape: 'vivarium', clear: true, icon: 'boxes', sound: 'glass' })
+hb('MOUNT', { name: 'Trophy mount', tiles: t3(9), shape: 'mount', clear: true, icon: 'flat', sound: 'wood' })
+hb('PLATE', { name: 'Name plate', tiles: t3(HT.plate), shape: 'plate', clear: true, icon: 'flat', sound: 'hard' })
+// light and water
+hb('CANDLE', { name: 'Candle', tiles: t3(HT.wax), shape: 'candle', clear: true, passable: true, glow: 11, icon: 'boxes', sound: 'soft' })
+hb('CHANDELIER', { name: 'Chandelier', tiles: t3(HT.metal), shape: 'chandelier', clear: true, glow: 15, icon: 'boxes', sound: 'hard' })
+hb('BRAZIER', { name: 'Brazier', tiles: t3(HT.metal), shape: 'brazier', clear: true, glow: 15, icon: 'boxes', sound: 'hard' })
+hb('HEARTH', { name: 'Fireplace', tiles: t3(HT.hearth), shape: 'hearth', clear: true, glow: 14, icon: 'boxes', sound: 'hard' })
+hb('CHIMNEY', { name: 'Chimney', tiles: t3(HT.chimney), sound: 'hard' })
+hb('GLOW_STRING', { name: 'Glow string', tiles: t3(HT.glowstring), shape: 'garland', clear: true, passable: true, glow: 10, icon: 'flat', sound: 'soft' })
+export const LAMP_IDS = []
+COLORS.forEach(([name], i) => {
+  hb('LAMP' + i, { name: `${name} crystal lamp`, tiles: t3(HT['lamp' + i]), glow: 13, sound: 'glass' })
+  LAMP_IDS[i] = BLOCKS.length - 1
+})
+hb('FOUNTAIN', { name: 'Fountain', tiles: [HT.stepping, 10, 10], shape: 'fountain', clear: true, icon: 'boxes', sound: 'hard' })
+hb('WELL', { name: 'Well', tiles: t3(10), shape: 'well', clear: true, icon: 'boxes', sound: 'hard' })
+hb('WATERWHEEL', { name: 'Waterwheel', tiles: t3(9), shape: 'wheel', clear: true, icon: 'boxes', sound: 'wood' })
+hb('BRIDGE', { name: 'Bridge', tiles: t3(9), shape: 'bridge', clear: true, icon: 'boxes', sound: 'wood' })
+hb('DOCK', { name: 'Dock', tiles: t3(HT.boardwalk), shape: 'dock', clear: true, icon: 'boxes', sound: 'wood' })

@@ -10,9 +10,10 @@ import {
   WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE, CHAIR, SIGN, POLISHED, MARBLE, GRANITE, SLATE, LIMESTONE, SHUTTER, ROPE, SCAFFOLD,
   RUG_CREAM, RUG_RED, RUG_BLUE, RUG_GREEN, THRONE, EMBERBLOOM, SKYBELL,
   SAWBENCH, DYE_IDS, WOOL_IDS, STAINED_IDS, CLAY_TILE_IDS, PLASTER_IDS, GOLDGRAIN, BLOSSOM, FRAME,
+  HB, LAMP_IDS, STALK, CANOPY, NEEDLES,
 } from './world.js'
 
-const WOOD = [PLANKS, PALE_PLANKS]
+const WOOD = [PLANKS, PALE_PLANKS, HB.MUSHROOM_PLANKS, HB.MIRE_PLANKS]
 // slabs, stairs, posts, gates and trapdoors keep to one kind of plank, so each wood has its own
 const PLAIN = [PLANKS], PALE_WOOD = [PALE_PLANKS]
 // what each tier's tool heads are made of
@@ -148,6 +149,81 @@ shaped('Building', SAWBENCH, 1, ['B  ', 'PPP', 'P P'], { B: [TOOL_IDS[2][3]], P:
     shapeless('Colour', CLAY_TILE_IDS[i], 1, [CLAY_TILE_IDS, DYE_IDS[i]])
     shapeless('Colour', PLASTER_IDS[i], 1, [PLASTER_IDS, DYE_IDS[i]])
   }
+}
+
+// --- the Home stage: roofs, stonework, paths, furniture and light ---
+{
+  const H = HB
+  const [, , , , , , ORANGE] = DYE_IDS
+  const STONES = [STONE, STONE_TILES, POLISHED, MARBLE, GRANITE, SLATE, LIMESTONE, BRICK, BASALT]
+  // structure
+  shaped('Building', H.BARS, 6, ['B B', 'BBB'], { B: [BASALT] })
+  shaped('Building', H.PORTCULLIS, 1, ['BPB', 'PBP', 'BPB'], { B: [H.BARS], P: WOOD })
+  shaped('Building', H.BEAM, 2, ['T', 'T'], { T: [TIMBER, PALE, CHARWOOD] })
+  shaped('Building', H.PILLAR, 2, ['M', 'M', 'M'], { M: [MARBLE, POLISHED, LIMESTONE, STONE_TILES] })
+  shaped('Building', H.ARCH, 2, ['SSS', 'S S'], { S: [LIMESTONE, STONE_TILES, BRICK, MARBLE] })
+  shaped('Building', H.WINDOW, 2, ['SSS', 'S S', 'SSS'], { S: [STICK] })
+  // roofs: a block, then its slab and the stairs that make the slope
+  shaped('Building', H.SHINGLE, 4, ['PP', 'CC'], { P: WOOD, C: [CLAY] })
+  shaped('Building', H.SLATE_ROOF, 4, ['SS', 'SS'], { S: [SLATE] })
+  shaped('Building', H.COPPER_ROOF, 4, ['CO', 'OC'], { C: [CLAY], O: [ORANGE] })
+  for (const [block, slab, stairs] of [[H.SHINGLE, H.SHINGLE_SLAB, H.SHINGLE_STAIRS], [H.SLATE_ROOF, H.SLATE_ROOF_SLAB, H.SLATE_ROOF_STAIRS],
+    [H.COPPER_ROOF, H.COPPER_ROOF_SLAB, H.COPPER_ROOF_STAIRS], [THATCH, H.THATCH_SLAB, H.THATCH_STAIRS]]) {
+    shaped('Building', slab, 6, ['SSS'], { S: [block] })
+    shaped('Building', stairs, 4, ['S  ', 'SS ', 'SSS'], { S: [block] })
+  }
+  // materials
+  shapeless('Building', H.MUSHROOM_PLANKS, 4, [STALK])
+  shapeless('Building', H.MIRE_PLANKS, 4, [REEDS, REEDS, REEDS, MUD])
+  shaped('Building', H.CARVED, 2, ['S', 'S'], { S: [STONE_TILES] })
+  shapeless('Building', H.CRACKED, 2, [STONE_TILES, RUBBLE])
+  shaped('Building', H.MOSAIC, 4, ['AB', 'BA'], { A: [MARBLE], B: [SLATE] })
+  shaped('Building', H.POLISHED_BASALT, 4, ['BB', 'BB'], { B: [BASALT] })
+  shaped('Building', H.SANDSTONE, 2, ['SS', 'SS'], { S: [SAND] })
+  shaped('Building', H.SANDSTONE_SMOOTH, 2, ['S', 'S'], { S: [H.SANDSTONE] })
+  shaped('Building', H.SANDSTONE_CUT, 4, ['SS', 'SS'], { S: [H.SANDSTONE] })
+  shapeless('Building', H.TF_PLAIN, 2, [PLASTER_IDS, STICK, STICK])
+  shapeless('Building', H.TF_CROSS, 1, [H.TF_PLAIN, STICK])
+  shapeless('Building', H.TF_DIAG, 1, [H.TF_PLAIN, STICK, STICK])
+  shapeless('Building', H.GRAVEL_PATH, 3, [RUBBLE, SAND])
+  shaped('Building', H.COBBLE_PATH, 4, ['SS'], { S: [STONE] })
+  shaped('Building', H.BOARDWALK, 2, ['PP'], { P: WOOD })
+  shapeless('Building', H.STEPPING, 3, [STONE])
+  // furniture and decoration
+  shaped('Furniture', H.BOOKCASE, 2, ['PPP', 'HHH', 'PPP'], { P: WOOD, H: [SHELF] })
+  shaped('Furniture', H.CUPBOARD, 1, ['PPP', 'PDP', 'PPP'], { P: WOOD, D: [DOOR] })
+  shaped('Furniture', H.COUNTER, 2, ['SSS', 'PPP'], { S: [POLISHED, SLATE, MARBLE, GRANITE, LIMESTONE], P: WOOD })
+  shaped('Furniture', H.DISPLAY_SHELF, 2, ['PPP', 'S S', 'PPP'], { P: WOOD, S: [STICK] })
+  shaped('Furniture', H.CURTAIN, 2, ['FF', 'FF'], { F: [FLUFF] })
+  shaped('Furniture', H.BANNER, 2, ['FFF', 'FFF', ' S '], { F: [FLUFF], S: [STICK] })
+  shaped('Furniture', H.PAINTING, 1, ['SSS', 'SDS', 'SSS'], { S: [STICK], D: DYE_IDS })
+  shaped('Furniture', H.MIRROR, 1, ['SSS', 'SGS', 'SSS'], { S: [STICK], G: [GLASS] })
+  shaped('Furniture', H.FLOWER_POT, 3, ['C C', ' C '], { C: [CLAY] })
+  shaped('Furniture', H.PLANTER, 2, ['C C', 'CCC'], { C: [CLAY] })
+  shaped('Furniture', H.HANGING_BASKET, 1, [' R ', 'G G', ' G '], { R: [ROPE], G: [GRASS, REEDS] })
+  shaped('Furniture', H.TOPIARY, 1, [' C ', 'CCC', ' S '], { C: [CANOPY, NEEDLES], S: [STICK] })
+  shaped('Furniture', H.CLOCK, 1, ['PPP', 'PCP', 'PPP'], { P: WOOD, C: [CRYSTAL] })
+  shaped('Furniture', H.GLOBE, 1, [' G ', 'GBG', ' P '], { G: [GLASS], B: [SKYBELL], P: WOOD })
+  shaped('Furniture', H.VANE, 1, ['SP', 'S ', 'S '], { S: [STICK], P: WOOD })
+  shaped('Furniture', H.MUSICBOX, 1, ['PPP', 'SCS', 'PPP'], { P: WOOD, S: [STICK], C: [CRYSTAL] })
+  shaped('Furniture', H.STATUE, 1, ['SSS', ' S ', 'SSS'], { S: [POLISHED, MARBLE, LIMESTONE, GRANITE] })
+  shaped('Furniture', H.AQUARIUM, 1, ['GGG', 'G G', 'GGG'], { G: [GLASS] })
+  shaped('Furniture', H.VIVARIUM, 1, ['GGG', 'GMG', 'GGG'], { G: [GLASS], M: [MOSS] })
+  shaped('Furniture', H.MOUNT, 1, ['PPP', 'PFP', ' S '], { P: WOOD, F: [FLUFF], S: [STICK] })
+  shapeless('Furniture', H.PLATE, 1, [SIGN, STONE])
+  // light and water
+  shapeless('Living', H.CANDLE, 2, [FLUFF, COAL])
+  shaped('Living', H.CHANDELIER, 1, [' R ', 'CCC', 'S S'], { R: [ROPE], C: [H.CANDLE], S: [STICK] })
+  shaped('Living', H.BRAZIER, 1, ['BBB', ' C ', 'S S'], { B: [BASALT], C: [COAL], S: [STICK] })
+  shaped('Living', H.HEARTH, 1, ['BBB', 'B B', 'BCB'], { B: [BRICK], C: [COAL] })
+  shaped('Building', H.CHIMNEY, 2, ['B B', 'B B', 'B B'], { B: [BRICK] })
+  shaped('Living', H.GLOW_STRING, 3, ['CRC'], { C: [CRYSTAL], R: [ROPE] })
+  for (let i = 0; i < 16; i++) shapeless('Colour', LAMP_IDS[i], 1, [LAMP, DYE_IDS[i]])
+  shaped('Building', H.FOUNTAIN, 1, ['S S', 'SCS', 'SSS'], { S: [STONE_TILES, POLISHED], C: [CRYSTAL] })
+  shaped('Building', H.WELL, 1, ['BBB', 'B B', 'BBB'], { B: [BRICK] })
+  shaped('Building', H.WATERWHEEL, 1, ['PSP', 'SPS', 'PSP'], { P: WOOD, S: [STICK] })
+  shaped('Building', H.BRIDGE, 2, ['S S', 'PPP'], { S: [STICK], P: WOOD })
+  shaped('Building', H.DOCK, 2, ['P P', 'PPP'], { P: WOOD })
 }
 
 /** The smallest grid a recipe fits in (2 or 3). */
