@@ -18,14 +18,19 @@
 //   wall    a thick column that reaches out to walls and solid blocks beside it, like a post but heavier
 //   torch   a thin stick with a flame on top; you walk through it
 //   lantern a small cage of light
-//   stool, bench, table  furniture; a bench runs across the cell (across the way you faced)
+//   stool, bench, chair, table  furniture; a bench runs across the cell (across the way you faced), a chair has
+//           its back on the side you came from. Stools, benches and chairs can be sat on
+//   sign    a board on a short post; it remembers its words in the block's text (see blockstate.js)
 //
 // This file imports nothing, so anything can use it.
 
-export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table']
+export const SHAPES = ['slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate', 'trapdoor', 'wall', 'torch', 'lantern', 'stool', 'bench', 'table', 'chair', 'sign']
 
 /** The shapes that open and shut when used (bit 0 of their small number is "open"). */
 export const OPENS = ['door', 'gate', 'trapdoor']
+/** The shapes you can sit on (right-click). */
+export const SEATS = ['stool', 'bench', 'chair']
+
 /** The shapes that reach out to neighbours of their own kind and to solid blocks (see boxesFor's `near`). */
 export const JOINS = ['post', 'pane', 'wall']
 
@@ -61,6 +66,7 @@ const GATE_OPEN = [0, 0, 0, 0.125, 1, 0.5625]
 /** Where the four legs of a stool stand, as [x, z] of each one's corner. */
 const LEGS = [[0.1875, 0.1875], [0.6875, 0.1875], [0.1875, 0.6875], [0.6875, 0.6875]]
 
+const CHAIR_LEGS = [[0.125, 0.125], [0.75, 0.125], [0.125, 0.75], [0.75, 0.75]]
 const TABLE_LEGS = [[0.0625, 0.0625], [0.8125, 0.0625], [0.0625, 0.8125], [0.8125, 0.8125]]
 
 /**
@@ -124,6 +130,12 @@ export function boxesFor(shape, f = 0, v = 0, near = null, collision = false) {
       return [[0.125, 0.3125, 0.125, 0.875, 0.5, 0.875], ...LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.3125, z + 0.125])]
     case 'bench':
       return [turn([0, 0.3125, 0.25, 1, 0.5, 0.75]), turn([0.0625, 0, 0.3125, 0.1875, 0.3125, 0.6875]), turn([0.8125, 0, 0.3125, 0.9375, 0.3125, 0.6875])]
+    case 'chair':
+      // the back stands on the +z side with facing 0, so whoever sits looks the way the chair faces
+      return [[0.125, 0.3125, 0.125, 0.875, 0.4375, 0.875], turn([0.125, 0.4375, 0.75, 0.875, 1.0, 0.875]),
+        ...CHAIR_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.3125, z + 0.125])]
+    case 'sign':
+      return [[0.4375, 0, 0.4375, 0.5625, 0.4375, 0.5625], turn([0.0625, 0.4375, 0.4375, 0.9375, 0.875, 0.5625])]
     case 'table':
       return [[0, 0.8125, 0, 1, 1, 1], ...TABLE_LEGS.map(([x, z]) => [x, 0, z, x + 0.125, 0.8125, z + 0.125])]
     default:

@@ -2138,6 +2138,16 @@ PAINTERS.push(
     if (x === 5 || x === 10) return mul([66, 56, 50], 1)
     return mul([255, 214, 110], 0.92 + (x + y) % 3 * 0.06 + r() * 0.06)
   },
+  // 150 sign: a plank board with three lines of writing, on a short post (the board is rows 2 to 9, the post below)
+  (x, y, r) => {
+    if (y >= 2 && y <= 9) {
+      if (x === 0 || x === 15) return NONE
+      if (x === 1 || x === 14 || y === 2 || y === 9) return mul([120, 86, 52], 0.9 + r() * 0.1)
+      if ((y === 4 || y === 6 || y === 8) && x >= 3 && x <= (y === 6 ? 12 : y === 4 ? 10 : 8)) return mul([150, 108, 62], 1)
+      return mul([226, 186, 124], 0.92 + r() * 0.1)
+    }
+    return mul([152, 106, 62], 0.9 + r() * 0.12)
+  },
 )
 
 function gridPainter(rows, head) {

@@ -78,6 +78,42 @@ describe('torches, lanterns and furniture', () => {
   })
 })
 
+describe('chairs, signs and sitting', () => {
+  test('a chair has its back on the side you came from, whichever way it faces', () => {
+    for (let f = 0; f < 4; f++) {
+      const back = SH.boxesFor('chair', f, 0).find((b) => b[4] === 1)
+      const [dx, dz] = SH.FACING_VEC[f]
+      // the back's middle lies on the opposite side of the cell from where the chair faces
+      const cx = (back[0] + back[3]) / 2 - 0.5, cz = (back[2] + back[5]) / 2 - 0.5
+      expect(cx * dx + cz * dz).toBeLessThan(0)
+    }
+  })
+  test('the shapes you can sit on and the shapes that open are the ones the game lists', () => {
+    expect(SH.SEATS).toEqual(['stool', 'bench', 'chair'])
+    expect(SH.OPENS).toEqual(['door', 'gate', 'trapdoor'])
+    for (const k of [...SH.SEATS, ...SH.OPENS, 'sign']) expect(SH.SHAPES).toContain(k)
+  })
+  test('a sign is a board on a post, and remembers its words in the block', async () => {
+    const boxes = SH.boxesFor('sign', 0, 0)
+    expect(boxes).toHaveLength(2)
+    expect(top(boxes)).toBeLessThan(1)
+    const BS = await load('blockstate.js')
+    const st = new BS.BlockStates()
+    st.set(1, 2, 3, { f: 1, t: 'Welcome home' })
+    const back = BS.loadStates(BS.saveStates(st), true)
+    expect(back.get(1, 2, 3)).toEqual({ f: 1, t: 'Welcome home' })
+    // and an empty text takes the words away
+    st.set(1, 2, 3, { t: '' })
+    expect(st.get(1, 2, 3)).toEqual({ f: 1 })
+  })
+  test('the words on a sign are cut to the length the store allows', async () => {
+    const BS = await load('blockstate.js')
+    const st = new BS.BlockStates()
+    st.set(0, 0, 0, { t: 'x'.repeat(500) })
+    expect(st.get(0, 0, 0).t.length).toBe(BS.TEXT_MAX)
+  })
+})
+
 describe('every new block is in order', () => {
   const first = W.SLAB_PALE
   test('each shape the new blocks use is one shapes.js knows', () => {
@@ -101,10 +137,10 @@ describe('every new block is in order', () => {
   test('each one can be crafted', () => {
     for (let id = first; id < BLOCKS.length; id++) expect(R.recipesFor(id).length).toBeGreaterThan(0)
   })
-  test('every painted tile the new blocks use is made by a painter', () => {
+  test('the tiles the new blocks use stop where the painters stop', () => {
     const tiles = new Set()
     for (let id = first; id < BLOCKS.length; id++) for (const t of BLOCKS[id].tiles) tiles.add(t)
-    for (const t of tiles) expect(t).toBeLessThan(W.HAND_TILES.sleeve + 1 + 7) // tiles 143 to 149 were added after the hand
+    for (const t of tiles) expect(t).toBeLessThanOrEqual(150) // tiles 143 to 150 were painted after the hand tiles (141 and 142)
   })
 })
 

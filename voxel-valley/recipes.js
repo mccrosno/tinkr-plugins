@@ -7,7 +7,7 @@ import {
   CHEST, FURNACE, COAL, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, PANE, DOOR, LADDER,
   SLAB_PALE, STAIRS_PALE, POST_PALE, GATE_PLANKS, GATE_PALE, TRAPDOOR_PLANKS, TRAPDOOR_PALE, LATTICE, SLAB_BRICK,
   STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY, WALL_STONE, WALL_BRICK,
-  WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE,
+  WALL_TILES, WALL_BASALT, WALL_MOSSY, TORCH, LANTERN, STOOL, BENCH, TABLE, CHAIR, SIGN,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
@@ -100,6 +100,8 @@ shaped('Living', TORCH, 4, ['C', 'S'], { C: [COAL, CHARWOOD], S: [STICK] })
 shaped('Living', LANTERN, 1, [' S ', 'GTG', ' P '], { S: [STICK], G: [GLASS], T: [TORCH], P: WOOD })
 shaped('Furniture', STOOL, 2, ['PP', 'SS'], { P: WOOD, S: [STICK] })
 shaped('Furniture', BENCH, 2, ['PPP', 'S S'], { P: WOOD, S: [STICK] })
+shaped('Furniture', CHAIR, 2, ['P ', 'PP', 'SS'], { P: WOOD, S: [STICK] })
+shaped('Furniture', SIGN, 3, ['PPP', 'PPP', ' S '], { P: WOOD, S: [STICK] })
 shaped('Furniture', TABLE, 1, ['PPP', 'S S', 'S S'], { P: WOOD, S: [STICK] })
 
 // --- nature ---

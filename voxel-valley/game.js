@@ -28,7 +28,7 @@ import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleR
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
 import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC, boxesFor, OPENS } from './shapes.js'
+import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS } from './shapes.js'
 import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
@@ -309,6 +309,10 @@ export class Game {
     this.sleepEl = document.createElement('div')
     this.sleepEl.className = 'vv-sleep'
     this.root.append(this.sleepEl)
+    this.signLabel = document.createElement('div')
+    this.signLabel.className = 'vv-signlabel'
+    this.signLabel.hidden = true
+    this.root.append(this.signLabel)
     this.mining = null
     this.atlas = makeAtlas()
     this.tileCols = tileColors(this.atlas)
@@ -376,6 +380,10 @@ export class Game {
           <input class="vv-psearch" type="text" placeholder="Search blocks…">
           <div class="vv-grid"></div>
           <div class="vv-talk"></div>
+          <div class="vv-signedit" hidden>
+            <input class="vv-signtext" type="text" maxlength="120" placeholder="What does it say?">
+            <div class="vv-signbtns"><button class="tk-button primary vv-signok">Write</button><button class="tk-button vv-signno">Cancel</button></div>
+          </div>
         </div>
       </div>
       <div class="vv-cover">
@@ -837,6 +845,14 @@ export class Game {
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
     const search = this.paletteEl.querySelector('.vv-psearch')
+    const signText = this.paletteEl.querySelector('.vv-signtext')
+    signText.addEventListener('keydown', (e) => {
+      e.stopPropagation() // typing is for the box, not for walking
+      if (e.code === 'Enter') { e.preventDefault(); this.closeSign(true) }
+      else if (e.code === 'Escape') { e.preventDefault(); this.closeSign(false) }
+    })
+    this.paletteEl.querySelector('.vv-signok').addEventListener('click', () => this.closeSign(true))
+    this.paletteEl.querySelector('.vv-signno').addEventListener('click', () => this.closeSign(false))
     // typing narrows the list to blocks with that in their name
     search.addEventListener('keydown', (e) => e.stopPropagation())
     search.addEventListener('input', () => {
@@ -899,6 +915,7 @@ export class Game {
     this.paletteEl.querySelector('.vv-ptitle').textContent = villager
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
       : 'Choose a block for this slot'
+    this.paletteEl.querySelector('.vv-signedit').hidden = true
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
     this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
@@ -1480,7 +1497,7 @@ export class Game {
 
   eye() {
     const p = this.player.pos
-    return [p[0], p[1] + EYE, p[2]]
+    return [p[0], p[1] + EYE - (this.seat ? 0.4 : 0), p[2]]
   }
 
   forward() {
@@ -1695,6 +1712,61 @@ export class Game {
     this.sfx.play('place', BLOCKS[hit.id === DOOR_TOP ? DOOR : hit.id].sound)
   }
 
+  /** Sit on a stool, bench or chair: you stay there, lower, until you press a movement key. */
+  sitOn(hit) {
+    if (this.sleeping) return
+    const p = this.player
+    this.seat = { x: hit.x, y: hit.y, z: hit.z, id: hit.id }
+    p.pos = [hit.x + 0.5, hit.y, hit.z + 0.5]
+    p.vel = [0, 0, 0]
+    p.fly = false
+    p.onGround = true
+    this.flash('Sitting. Move to get up')
+  }
+
+  /** Shows the words of the sign you are looking at, under the cross hair (and hides them when you look away). */
+  showSignText(hit) {
+    const sign = hit && shapeOf(hit.id) === 'sign'
+    const text = sign ? this.states.get(hit.x, hit.y, hit.z)?.t || 'A blank sign. Right-click to write on it' : ''
+    if (this.signLabel.textContent !== text) this.signLabel.textContent = text
+    this.signLabel.hidden = !sign
+  }
+
+  /** Opens the box for writing on the sign at a cell. */
+  openSign(hit) {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = 'Sign'
+    el.querySelector('.vv-grid').hidden = true
+    el.querySelector('.vv-psearch').hidden = true
+    el.querySelector('.vv-talk').hidden = true
+    const box = el.querySelector('.vv-signedit'), input = el.querySelector('.vv-signtext')
+    box.hidden = false
+    input.value = this.states.get(hit.x, hit.y, hit.z)?.t || ''
+    this.signAt = { x: hit.x, y: hit.y, z: hit.z }
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+    input.focus()
+  }
+
+  /** Writes the sign's words (or leaves them, when `write` is false) and goes back to playing. */
+  closeSign(write) {
+    const s = this.signAt
+    this.signAt = null
+    this.paletteEl.querySelector('.vv-signedit').hidden = true
+    if (write && s && shapeOf(this.world.get(s.x, s.y, s.z)) === 'sign') {
+      const text = this.paletteEl.querySelector('.vv-signtext').value.trim()
+      this.changeState(s.x, s.y, s.z, { t: text })
+      this.editsDirty = true
+      this.sfx.play('place', 'wood')
+    }
+    this.closePalette(true)
+  }
+
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
   useBlock(hit) {
     if (hit.id === COT || hit.id === BED_HEAD) { this.useCot(hit); return true }
@@ -1705,6 +1777,8 @@ export class Game {
     }
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
     if (OPENS.includes(shapeOf(hit.id))) { this.toggleDoor(hit); return true }
+    if (SEATS.includes(shapeOf(hit.id))) { this.sitOn(hit); return true }
+    if (shapeOf(hit.id) === 'sign') { this.openSign(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -2115,13 +2189,20 @@ export class Game {
       }
     }
 
+    // sitting: you stay on the seat until you ask to move, or the seat is gone
+    if (this.seat) {
+      const s = this.seat
+      if (fwd || side || space || shift || !SEATS.includes(shapeOf(w.get(s.x, s.y, s.z)))) this.seat = null
+      else { p.pos = [s.x + 0.5, s.y, s.z + 0.5]; v[0] = v[1] = v[2] = 0 }
+    }
+    const sitting = !!this.seat
     const before = [p.pos[0], p.pos[2]]
     const steps = Math.max(1, Math.ceil((Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2])) * dt) / 0.4))
     const h = dt / steps
     const wasGround = p.onGround
     this.stepOK = wasGround && !p.fly
-    p.onGround = false
-    for (let i = 0; i < steps; i++) {
+    if (!sitting) p.onGround = false
+    for (let i = 0; !sitting && i < steps; i++) {
       if (this.moveAxis(0, v[0] * h)) v[0] = 0
       if (this.moveAxis(2, v[2] * h)) v[2] = 0
       const vy = v[1]
@@ -2804,6 +2885,7 @@ export class Game {
 
     // outline the block being aimed at
     const hit = this.playing && !this.paletteOpen ? this.raycast() : null
+    this.showSignText(hit)
     if (hit) {
       const isP = plant(hit.id)
       const e = 0.004, i0 = isP ? 0.2 : 0, i1 = isP ? 0.8 : 1, top = isP ? 0.8 : 1

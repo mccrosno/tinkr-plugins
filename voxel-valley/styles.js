@@ -72,7 +72,12 @@ export const CSS = `
 .vv-msg:empty { display: none; }
 .vv-tiny .vv-help, .vv-tiny .vv-info { display: none; }
 .vv-grid[hidden], .vv-craft[hidden] { display: none; }
-.vv-talk[hidden] { display: none; }
+.vv-talk[hidden], .vv-signedit[hidden] { display: none; }
+.vv-signedit { display: flex; flex-direction: column; gap: 10px; }
+.vv-signtext { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: inherit; }
+.vv-signbtns { display: flex; gap: 8px; justify-content: center; }
+.vv-signlabel { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); max-width: min(80%, 420px); padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #ffe9b8; font-style: italic; text-align: center; pointer-events: none; overflow-wrap: anywhere; }
+.vv-signlabel[hidden] { display: none; }
 .vv-talk { display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .vv-say { margin: 0 0 4px; font-style: italic; font-size: 13px; color: #f3ead8; }
 .vv-note { margin: 0; opacity: 0.8; }
