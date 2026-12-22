@@ -3,9 +3,9 @@ import {
   CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
   CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
-  GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE,
+  GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE, DOOR, DOOR_TOP, shapeOf, occludes,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
-  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey,
+  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
 } from './world.js'
 import { Sfx } from './audio.js'
 import { Creatures } from './creatures.js'
@@ -27,6 +27,9 @@ import { FarTerrain } from './lod.js'
 import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleRuns, quadIndices } from './pack.js'
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
+import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
+import { rayBox, FACING_VEC, boxesFor } from './shapes.js'
+import { displayName } from './itemextra.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 /** What cooks into what on a campfire. */
@@ -52,11 +55,20 @@ function perspective(fovy, aspect, near, far) {
   const f = 1 / Math.tan(fovy / 2)
   return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0])
 }
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const norm3 = (a) => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
 const translate = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1])
 const scale = (s) => new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1])
 function rotX(a) {
   const c = Math.cos(a), s = Math.sin(a)
   return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1])
+}
+function rotZ(a) {
+  const c = Math.cos(a), s = Math.sin(a)
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 }
 function rotY(a) {
   const c = Math.cos(a), s = Math.sin(a)
@@ -186,9 +198,14 @@ function drawIcon(canvas, atlas, id) {
   const B = BLOCKS[id]
   if (!B?.tiles) return // an empty slot
   const src = (tile) => [(tile % ATLAS_COLS) * 16, Math.floor(tile / ATLAS_COLS) * 16]
-  if (B.plant || B.item) {
-    const [sx, sy] = src(B.tiles[0])
+  if (B.plant || B.item || B.icon === 'flat') {
+    const [sx, sy] = src(B.tiles[B.iconTile || 0])
     g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
+    return
+  }
+  if (B.icon === 'post') {
+    const [sx, sy] = src(B.tiles[0])
+    g.drawImage(atlas, sx, sy, 16, 16, 12, 2, 8, 28)
     return
   }
   const face = (tile, m, dark) => {
@@ -197,9 +214,24 @@ function drawIcon(canvas, atlas, id) {
     g.drawImage(atlas, sx, sy, 16, 16, 0, 0, 16, 16)
     if (dark) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(0, 0, 16, 16) }
   }
-  face(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9], 0)
-  face(B.tiles[1], [0.875, 0.4375, 0, 0.875, 2, 9], 0.22)
-  face(B.tiles[1], [0.875, -0.4375, 0, 0.875, 16, 16], 0.4)
+  // a block drawn as a cube; `h` is how tall it is (a slab is half a cube, which sits lower in its square)
+  const cube = (h) => {
+    const drop = 14 * (1 - h)
+    face(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9 + drop], 0)
+    face(B.tiles[1], [0.875, 0.4375, 0, 0.875 * h, 2, 9 + drop], 0.22)
+    face(B.tiles[1], [0.875, -0.4375, 0, 0.875 * h, 16, 16 + drop], 0.4)
+  }
+  if (B.shape === 'slab') cube(0.5)
+  else if (B.shape === 'stair') {
+    // a step: a slab with a full-height block over its left half
+    cube(0.5)
+    g.save()
+    g.beginPath()
+    g.rect(0, 0, 16, 32)
+    g.clip()
+    cube(1)
+    g.restore()
+  } else cube(1)
   g.setTransform(1, 0, 0, 1, 0, 0)
 }
 
@@ -242,7 +274,7 @@ export class Game {
     this.inv = new Inventory(this.root, {
       survival: this.survival,
       icon: (c, id) => drawIcon(c, this.atlas, id),
-      dropAtFeet: (id, n, wear) => { const p = this.player.pos, f = this.forward(); this.drops.spawn(id, n, p[0] + f[0] * 0.8, p[1] + 1.2, p[2] + f[2] * 0.8, f, 1.5, wear) },
+      dropAtFeet: (id, n, wear, extra) => { const p = this.player.pos, f = this.forward(); this.drops.spawn(id, n, p[0] + f[0] * 0.8, p[1] + 1.2, p[2] + f[2] * 0.8, f, 1.5, wear, extra) },
       crafted: (id) => this.crafted(id),
       sound: (k, m) => this.sfx.play(k, m),
       changed: () => this.drawHotbar(),
@@ -318,6 +350,7 @@ export class Game {
       <div class="vv-palette" hidden>
         <div class="vv-card">
           <div class="vv-ptitle">Choose a block for this slot</div>
+          <input class="vv-psearch" type="text" placeholder="Search blocks…">
           <div class="vv-grid"></div>
           <div class="vv-talk"></div>
         </div>
@@ -415,6 +448,7 @@ export class Game {
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
     this.opts.save(`save.containers.${id}`, null)
+    this.opts.save(`save.states.${id}`, null)
     if (id !== this.worldId) return
     this.started = false
     this.loadWorld(true)
@@ -425,6 +459,7 @@ export class Game {
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
     this.opts.save(`save.containers.${id}`, null)
+    this.opts.save(`save.states.${id}`, null)
     this.worlds = this.worlds.filter((w) => w.id !== id)
     if (!this.worlds.length) this.worlds.push({ id: 'w' + Date.now().toString(36), name: 'World 1', seed: Math.random().toString(36).slice(2, 8), mode: 'survival', created: Date.now(), played: 0 })
     if (id === this.worldId) { this.worldId = this.worlds[0].id; this.started = false; this.loadWorld(true) }
@@ -459,6 +494,10 @@ export class Game {
     // chests and furnaces: "x,y,z" -> what's in them
     this.containers = loadContainers(fresh ? null : this.opts.load(`save.containers.${this.seedText}`))
     this.lastSavedContainers = JSON.stringify(saveContainers(this.containers))
+    // what single blocks remember (which way they face, open or shut, text): "x,y,z" -> { f, v, t, p, s }
+    this.states = loadStates(fresh ? null : this.opts.load(`save.states.${this.seedText}`))
+    this.world.states = this.states
+    this.lastSavedStates = JSON.stringify(saveStates(this.states))
     this.offsets = null
     this.particles = []
     this.creatures = new Creatures(this.world, this.sfx)
@@ -477,7 +516,7 @@ export class Game {
     const p = fresh ? null : this.opts.load(`save.player.${this.seedText}`)
     this.weather.restore(p?.weather)
     this.survival.restore(p?.survival || { mode: entry.mode })
-    if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0 }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
+    if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
     // planted saplings: "x,y,z" -> game time planted
     this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && Number.isFinite(e[1])) : [])
@@ -584,6 +623,12 @@ export class Game {
     if (boxJson !== this.lastSavedContainers) {
       this.lastSavedContainers = boxJson
       this.opts.save(`save.containers.${this.seedText}`, boxes)
+    }
+    const remembered = saveStates(this.states)
+    const memJson = JSON.stringify(remembered)
+    if (memJson !== this.lastSavedStates) {
+      this.lastSavedStates = memJson
+      this.opts.save(`save.states.${this.seedText}`, remembered)
     }
   }
 
@@ -768,8 +813,15 @@ export class Game {
 
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
+    const search = this.paletteEl.querySelector('.vv-psearch')
+    // typing narrows the list to blocks with that in their name
+    search.addEventListener('keydown', (e) => e.stopPropagation())
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase()
+      for (const b of grid.children) b.hidden = !!q && !b.title.toLowerCase().includes(q)
+    })
     BLOCKS.forEach((B, id) => {
-      if (id === AIR || id === WATER || id === BED_HEAD) return // a bed is placed from its foot
+      if (id === AIR || id === WATER || id === BED_HEAD || B.hidden) return // a bed is placed from its foot, a door from its bottom
       const b = document.createElement('button')
       b.className = 'vv-pick'
       b.title = B.name
@@ -825,6 +877,7 @@ export class Game {
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
       : 'Choose a block for this slot'
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
+    this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
     if (villager) { this.talkingTo = villager; this.drawTalk(villager, true) }
     this.paletteOpen = true
@@ -1112,11 +1165,11 @@ export class Game {
     if (!this.survival.on) { this.flash('Dropping things works in Survival'); return }
     const s = this.survival.bag[this.slot]
     if (!s.count) return
-    const id = s.id, n = all ? s.count : 1, wear = s.wear || 0
+    const id = s.id, n = all ? s.count : 1, wear = s.wear || 0, extra = s.extra || null
     s.count -= n
-    if (!s.count) { s.id = AIR; s.wear = 0 }
+    if (!s.count) { s.id = AIR; s.wear = 0; delete s.extra }
     const e = this.eye(), f = this.forward()
-    this.drops.spawn(id, n, e[0] + f[0] * 0.6, e[1] - 0.35, e[2] + f[2] * 0.6, f, 1.5, wear)
+    this.drops.spawn(id, n, e[0] + f[0] * 0.6, e[1] - 0.35, e[2] + f[2] * 0.6, f, 1.5, wear, extra)
     this.sfx.play('place', 'leaf')
     this.swing = 0.6
     this.drawHotbar()
@@ -1396,7 +1449,7 @@ export class Game {
       bar.hidden = !(t && slot?.wear)
       bar.style.width = `${Math.max(6, left * 84)}%`
       bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
-      s.title = id === AIR ? 'Empty' : BLOCKS[id].name + (t && slot ? ` (${t.uses - (slot.wear || 0)} uses left)` : '')
+      s.title = id === AIR ? 'Empty' : displayName(slot, BLOCKS[id].name) + (t && slot ? ` (${t.uses - (slot.wear || 0)} uses left)` : '')
     })
   }
 
@@ -1427,7 +1480,12 @@ export class Game {
     let t = 0
     while (t <= REACH) {
       const id = this.world.get(x, y, z)
-      if (id !== AIR && (water || id !== WATER) && y >= 0) return { x, y, z, px, py, pz, id }
+      if (id !== AIR && (water || id !== WATER) && y >= 0) {
+        if (!shapeOf(id)) return { x, y, z, px, py, pz, id, t }
+        // a shaped block is only hit where its boxes are; a ray that misses them goes on through
+        const at = this.shapeRay(o, d, x, y, z)
+        if (at <= REACH) return { x, y, z, px, py, pz, id, t: at }
+      }
       px = x; py = y; pz = z
       if (tMax[0] < tMax[1] && tMax[0] < tMax[2]) { x += step[0]; t = tMax[0]; tMax[0] += tDelta[0] }
       else if (tMax[1] < tMax[2]) { y += step[1]; t = tMax[1]; tMax[1] += tDelta[1] }
@@ -1436,10 +1494,24 @@ export class Game {
     return null
   }
 
+  /** How far along a ray from `o` along `d` it first meets the shaped block in a cell (Infinity if it misses). */
+  shapeRay(o, d, x, y, z) {
+    let best = Infinity
+    for (const b of this.world.shapeAt(x, y, z) || []) best = Math.min(best, rayBox(o, d, b, x, y, z))
+    return best
+  }
+
   applyChange(changed) {
     if (!changed) return false
     this.editsDirty = true
     this.remesh(changed.now)
+    return true
+  }
+
+  /** Changes what the block at a position remembers (see blockstate.js) and redraws it. True if anything changed. */
+  changeState(x, y, z, patch) {
+    if (!this.states.set(x, y, z, patch)) return false
+    this.applyChange(this.world.touch(x, y, z))
     return true
   }
 
@@ -1541,12 +1613,18 @@ export class Game {
     // lily pads float on water; saplings and other plants need ground under them
     if (id === LILY) { if (w.get(px, py - 1, pz) !== WATER) { this.flash('Lily pads go on water'); return } }
     else if (plant(id) && !solid(w.get(px, py - 1, pz))) return
-    if (solid(id)) {
-      const p = this.player.pos
-      const overlap = px + 1 > p[0] - PW && px < p[0] + PW && py + 1 > p[1] && py < p[1] + PH && pz + 1 > p[2] - PW && pz < p[2] + PW
+    const shape = shapeOf(id)
+    const cells = shape ? this.shapedPlacement(id, shape, hit, px, py, pz) : [[px, py, pz, id, null]]
+    if (!cells) return
+    const p = this.player.pos
+    for (const [cx, cy, cz, cid] of cells) {
+      if (!solid(cid)) continue
+      const overlap = cx + 1 > p[0] - PW && cx < p[0] + PW && cy + 1 > p[1] && cy < p[1] + PH && cz + 1 > p[2] - PW && cz < p[2] + PW
       if (overlap) return
     }
-    if (this.applyChange(w.set(px, py, pz, id))) {
+    let placed = false
+    for (const [cx, cy, cz, cid, st] of cells) if (this.applyChange(w.set(cx, cy, cz, cid, st))) placed = true
+    if (placed) {
       this.sfx.play('place', BLOCKS[id].sound)
       this.swing = 1
       if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
@@ -1554,6 +1632,44 @@ export class Game {
       this.journal.add('builder')
       if (id === SAPLING) { this.saplings.set(`${px},${py},${pz}`, this.time); this.flash('Planted. Give it a few minutes to grow') }
     }
+  }
+
+  /**
+   * The blocks to write to place a shaped block aimed at `hit`, as [x, y, z, id, state] (a door is two
+   * blocks), or null (after saying why) if it can't go there. The facing is the way you're looking.
+   */
+  shapedPlacement(id, shape, hit, px, py, pz) {
+    const w = this.world
+    const f = facingFromYaw(this.player.yaw)
+    const free = (x, y, z) => { const b = w.get(x, y, z); return b === AIR || plant(b) }
+    if (shape === 'door') {
+      if (py + 1 >= H || !free(px, py + 1, pz)) { this.flash('There is no room for a door there'); return null }
+      return [[px, py, pz, id, { f }], [px, py + 1, pz, DOOR_TOP, null]]
+    }
+    if (shape === 'ladder') {
+      // fixed to the wall you aimed at, or failing that to any whole block beside it
+      let face = FACING_VEC.findIndex(([dx, dz]) => px + dx === hit.x && pz + dz === hit.z && py === hit.y)
+      const wall = (i) => occludes(w.get(px + FACING_VEC[i][0], py, pz + FACING_VEC[i][1]))
+      if (face < 0 || !wall(face)) face = [0, 1, 2, 3].find(wall) ?? -1
+      if (face < 0) { this.flash('Ladders need a wall to be fixed to'); return null }
+      return [[px, py, pz, id, { f: face }]]
+    }
+    // slabs and stairs sit in the top half when aimed at from below, or at the upper half of a side
+    let v = 0
+    if (shape === 'slab' || shape === 'stair') {
+      const eye = this.eye(), d = this.forward()
+      const aimY = hit.t == null ? 0 : eye[1] + d[1] * hit.t - py
+      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = 1
+    }
+    return [[px, py, pz, id, { f, v }]]
+  }
+
+  /** Opens or shuts the door at a cell (either half of it). */
+  toggleDoor(hit) {
+    const y = hit.id === DOOR_TOP ? hit.y - 1 : hit.y
+    const open = !(this.states.variant(hit.x, y, hit.z) & 1)
+    this.changeState(hit.x, y, hit.z, { v: open ? 1 : 0 })
+    this.sfx.play('place', BLOCKS[DOOR].sound)
   }
 
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
@@ -1565,6 +1681,7 @@ export class Game {
       return true
     }
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
+    if (shapeOf(hit.id) === 'door') { this.toggleDoor(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -1609,7 +1726,7 @@ export class Game {
     if (this.inv.container === c) this.closePalette(false)
     this.containers.delete(key)
     const [x, y, z] = key.split(',').map(Number)
-    for (const [id, n, wear] of takeAll(c)) this.drops.spawn(id, n, x + 0.5, y + 0.5, z + 0.5, null, 0.35, wear)
+    for (const [id, n, wear, extra] of takeAll(c)) this.drops.spawn(id, n, x + 0.5, y + 0.5, z + 0.5, null, 0.35, wear, extra)
   }
 
   /**
@@ -1630,7 +1747,7 @@ export class Game {
 
   /** Middle click: hold the block you're looking at. In Survival, one deeper in the bag is swapped into your hand. */
   pickBlock(looked) {
-    const id = looked === BED_HEAD ? COT : looked
+    const id = looked === BED_HEAD ? COT : looked === DOOR_TOP ? DOOR : looked
     if (this.survival.on) {
       const bag = this.survival.bag
       const at = bag.findIndex((s) => s.id === id && s.count)
@@ -1678,6 +1795,9 @@ export class Game {
 
   dig(hit, harvest = true) {
     const w = this.world
+    // a door comes apart as a whole, broken from its bottom half
+    if (hit.id === DOOR_TOP) hit = { ...hit, y: hit.y - 1, id: DOOR }
+    if (hit.id === DOOR && w.get(hit.x, hit.y + 1, hit.z) === DOOR_TOP) this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
     // a bed comes apart as a whole
     if (hit.id === COT || hit.id === BED_HEAD) this.breakBed(hit)
     // water flows into a dug hole that touches it
@@ -1800,7 +1920,7 @@ export class Game {
     this.dead = true
     const p = this.player.pos.slice()
     // everything you carried spills out where you fell
-    for (const s of this.survival.bag) if (s.count) { this.drops.spawn(s.id, s.count, p[0], p[1] + 0.8, p[2], null, 0.35, s.wear || 0); s.id = AIR; s.count = 0; s.wear = 0 }
+    for (const s of this.survival.bag) if (s.count) { this.drops.spawn(s.id, s.count, p[0], p[1] + 0.8, p[2], null, 0.35, s.wear || 0, s.extra); s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }
     this.deathPos = p.map((v) => Math.round(v * 10) / 10)
     this.map.mark = this.deathPos
     this.deathCause = this.lastCause || ''
@@ -1876,6 +1996,15 @@ export class Game {
         for (let x = x0; x <= x1; x++) {
           const id = this.world.get(x, y, z)
           if (!solid(id)) continue
+          if (shapeOf(id)) {
+            // a slab, stair, door or the like: only the parts of it that are really there get in the way
+            for (const b of this.world.shapeAt(x, y, z, true)) {
+              if (pos[0] - PW >= x + b[3] || pos[0] + PW <= x + b[0] || pos[2] - PW >= z + b[5] || pos[2] + PW <= z + b[2]) continue
+              const t = y + b[4]
+              if (t > pos[1] && y + b[1] < pos[1] + PH) top = Math.max(top, t)
+            }
+            continue
+          }
           const t = y + heightOf(id)
           if (t > pos[1] && y < pos[1] + PH) top = Math.max(top, t)
         }
@@ -1937,6 +2066,7 @@ export class Game {
     this.climbing = p.fly ? 0 : Math.max(0, (this.climbing || 0) - dt)
     if (inWater && !p.fly && len > 0 && !this.climbing) this.climbOut(wx, wz)
     const swimming = inWater && !this.climbing
+    const onLadder = !p.fly && !swimming && this.onLadder()
     if (p.fly) {
       const speed = sprint ? 22 : shift ? 8 : 12
       v[0] = wx * speed
@@ -1952,6 +2082,10 @@ export class Game {
         v[1] -= 9 * dt
         v[1] *= 1 - Math.min(1, 2.5 * dt)
         if (space) v[1] = Math.min(v[1] + 26 * dt, 3.6)
+      } else if (onLadder) {
+        // on a ladder you hold on: climb with forward or jump, sink slowly otherwise, and stay put with Shift
+        v[1] = space || fwd > 0 ? 3.4 : shift ? 0 : -2.5
+        this.fallTop = null
       } else {
         v[1] = Math.max(v[1] - 28 * dt, -50)
         if (space && p.onGround) { v[1] = 8.6; this.survival.exert(this.sprinting ? 0.1 : 0.05) }
@@ -2023,6 +2157,13 @@ export class Game {
         this.act(repeatDig ? 'dig' : 'place')
       }
     }
+  }
+
+  /** Whether your body is inside a ladder. */
+  onLadder() {
+    const p = this.player.pos
+    for (const dy of [0.2, 1.0]) if (shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))) === 'ladder') return true
+    return false
   }
 
   /** Swimming against a bank you could stand on: jump just high enough to get onto it. */
@@ -2684,41 +2825,114 @@ export class Game {
     const B0 = BLOCKS[id]
     const B = B0.item ? { plant: true, tiles: B0.tiles, glow: B0.glow } : B0
     const [sk, bl0] = this.world.lightAt(...eyeBlock)
-    const bl = Math.max(bl0, 0.3) // what you hold stays readable in the dark
+    // What you hold is lit like a glowing block (shade above 1.5 is flat light, the shader's "glowing" path),
+    // so it never goes near-black at night or in a cave. A little of the surroundings still shows through.
+    const amb = 0.72 + 0.28 * Math.max(sk, bl0)
+    const lit = (face) => (B.glow ? 2 : 1 + Math.max(0.55, amb * face))
     const arr = []
     if (B.plant) {
       const t = tileUV(B.tiles[0])
       const c = [[-0.5, -0.5, 0, 1], [0.5, -0.5, 1, 1], [0.5, 0.5, 1, 0], [-0.5, 0.5, 0, 0]]
-      for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, 1, sk, bl)
+      for (const k of [0, 1, 2, 0, 2, 3]) arr.push(c[k][0], c[k][1], 0, t.u0 + c[k][2] * t.du, t.v0 + c[k][3] * t.dv, lit(1), sk, bl0)
+    } else if (shapeOf(id)) {
+      // a slab, stair, post, pane, door or ladder: the boxes it is made of, centred in the hand, with the
+      // picture laid on by position so it keeps its pixel size (the same as when it is placed)
+      const boxes = boxesFor(shapeOf(id), 0, 0)
+      const lo = [1, 1, 1], hi = [0, 0, 0]
+      for (const b of boxes) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b[i]); hi[i] = Math.max(hi[i], b[i + 3]) }
+      const mid = lo.map((v, i) => (v + hi[i]) / 2)
+      for (const b of boxes) {
+        for (const f of FACES) {
+          const a = f.n[0] ? 0 : f.n[1] ? 1 : 2
+          const t = tileUV(B.tiles[f.slot])
+          for (const k of [0, 1, 2, 0, 2, 3]) {
+            const c = f.corners[k].p
+            const q = [c[0] ? b[3] : b[0], c[1] ? b[4] : b[1], c[2] ? b[5] : b[2]]
+            arr.push(q[0] - mid[0], q[1] - mid[1], q[2] - mid[2],
+              t.u0 + (a === 0 ? q[2] : q[0]) * t.du, t.v0 + (a === 1 ? q[2] : 1 - q[1]) * t.dv, lit(f.light), sk, bl0)
+          }
+        }
+      }
     } else {
       for (const f of FACES) {
         const t = tileUV(B.tiles[f.slot])
         for (const k of [0, 1, 2, 0, 2, 3]) {
           const c = f.corners[k]
-          arr.push(c.p[0] - 0.5, c.p[1] - 0.5, c.p[2] - 0.5, t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, B.glow ? 2 : f.light, sk, bl)
+          arr.push(c.p[0] - 0.5, c.p[1] - 0.5, c.p[2] - 0.5, t.u0 + c.tu * t.du, t.v0 + c.tv * t.dv, lit(f.light), sk, bl0)
         }
       }
     }
+    // Fit the hand to the view: a tool is a flat square seen at an angle, so keep its whole diagonal inside the
+    // screen whatever the panel's shape (a tall narrow panel has little width, a wide short one little height).
+    const halfH = Math.tan((((this.opts.fov || 75) * Math.PI) / 180) / 2)
+    const halfW = halfH * (this.canvas.width / this.canvas.height)
+    const size = B.plant ? 0.4 : 0.2
+    // The hand is placed from the tool's numbers whatever is held, so it is in the same spot with a block too.
+    const toolSize = 0.4
+    // Where the fist is on screen: low and to the right. The fist stays here; a tool is slid along its own handle
+    // so the hand grips it low and most of the tool stands up out of the fist (less stick below the hand).
+    const ax = Math.min(0.38, halfW - (toolSize + 0.05)) + 0.08 // a flatter tool reaches about its own size right of the grip: keep its head on screen
+    const ay = -Math.min(0.5, halfH - toolSize * 0.55 - 0.1) - 0.1
     const bobX = Math.cos(this.walk) * 0.025, bobY = -Math.abs(Math.sin(this.walk)) * 0.035
     const s = this.swing
-    const model = mulAll(
-      translate(0.58 + bobX, -0.55 + bobY - s * 0.12, -1.0 + s * 0.08),
-      rotX(-s * 0.9),
-      rotY(B.plant ? -0.3 : 0.78),
-      rotX(B.plant ? 0 : 0.12),
-      scale(B.plant ? 0.5 : 0.4),
-    )
+    const slide = 0.27 // how far along the handle the fist grips, in sprite units
+    const origin = translate(ax + bobX, ay + bobY - s * 0.07, -1.0 + s * 0.08)
+    const model = B.plant
+      ? mulAll(origin, rotX(-s * 0.9), rotY(-0.3), rotZ(0.4), scale(size), translate(slide, slide, 0)) // lay a tool by turning it about the fist
+      : mulAll(origin, rotX(-s * 0.9), translate(-0.02, 0.19, 0), rotY(0.78), rotX(0.12), scale(size)) // a block sits on top of the fist
+    // The hand: a fist gripping the handle and a sleeved forearm that comes in from the bottom right, close to
+    // you. Two small boxes with the pixel-art textures from Pixel Studio ("VV hand"), tilted in 3D so you see
+    // their top and side. They are lit from the top left on their real orientation, and swing with the item.
+    // The fist sits on the middle of the handle line (pixel 4, 11 of the tool sprite, which every tool shares) and
+    // in the sprite's own plane, so the shaft goes through the hand and comes out on both sides.
+    const grip = [0, 0, 0]
+    const hd = norm3([0.7, -0.62, 0.25]) // from the fist toward the elbow: down, right and toward you
+    const hs = norm3(cross3([0, 1, 0], hd)) // the arm's sideways axis
+    const hv = norm3(cross3(hd, hs)) // and its third axis
+    const toLight = norm3([-0.4, 0.8, 0.45])
+    const hand = []
+    const addLimb = (center, w, len, tile, vFrom = 0, vTo = 1) => {
+      const t = tileUV(tile)
+      for (const f of FACES) {
+        const n = [0, 1, 2].map((i) => hs[i] * f.n[0] + hd[i] * f.n[1] + hv[i] * f.n[2])
+        const lightN = Math.max(0, n[0] * toLight[0] + n[1] * toLight[1] + n[2] * toLight[2])
+        const shade = 1 + Math.max(0.55, amb * (0.62 + 0.38 * lightN))
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const c = f.corners[k]
+          const a = (c.p[0] - 0.5) * w, b = (c.p[1] - 0.5) * len, d = (c.p[2] - 0.5) * w
+          hand.push(
+            center[0] + hs[0] * a + hd[0] * b + hv[0] * d, center[1] + hs[1] * a + hd[1] * b + hv[1] * d, center[2] + hs[2] * a + hd[2] * b + hv[2] * d,
+            t.u0 + c.tu * t.du, t.v0 + (vFrom + c.tv * (vTo - vFrom)) * t.dv, shade, sk, bl0,
+          )
+        }
+      }
+    }
+    // The hand is one size and in one place whatever is held (only the item changes), so it looks the same with a
+    // tool or a block. The sleeve comes in two pieces: the short one with its cuff by the fist, then a plain blue one
+    // that carries on past the edge of the screen, so the arm never ends in mid-air.
+    const hk = 0.4 / 0.6
+    const fistSize = 0.18 * hk, armLen = 0.55 * hk, armW = 0.15 * hk, armTail = 1.4 * hk
+    addLimb(grip, fistSize, fistSize, HAND_TILES.fist)
+    const armAt = fistSize / 2 + armLen / 2 - 0.01
+    addLimb([grip[0] + hd[0] * armAt, grip[1] + hd[1] * armAt, grip[2] + hd[2] * armAt], armW, armLen, HAND_TILES.sleeve)
+    const tailAt = fistSize / 2 + armLen + armTail / 2 - 0.02
+    addLimb([grip[0] + hd[0] * tailAt, grip[1] + hd[1] * tailAt, grip[2] + hd[2] * tailAt], armW, armTail, HAND_TILES.sleeve, 0, 0.7)
+
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.disable(gl.CULL_FACE)
-    gl.uniformMatrix4fv(loc.uMVP, false, mul4(proj, model))
     gl.uniform3f(loc.uEye, 0, 0, 0)
     gl.uniform1f(loc.uFogNear, 1000)
     gl.uniform1f(loc.uFogFar, 1001)
     gl.uniform1f(loc.uAlpha, 1)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynBuf)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STREAM_DRAW)
-    this.bindMesh(loc, this.dynBuf)
-    gl.drawArrays(gl.TRIANGLES, 0, arr.length / FLOATS)
+    // the same turn as the item, so the fist stays on its handle
+    const handModel = mulAll(origin, rotX(-s * 0.9), rotY(-0.3))
+    for (const [m, verts] of [[model, arr], [handModel, hand]]) {
+      gl.uniformMatrix4fv(loc.uMVP, false, mul4(proj, m))
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STREAM_DRAW)
+      this.bindMesh(loc, this.dynBuf)
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / FLOATS)
+    }
   }
 
   // ---------- loop ----------
@@ -2785,7 +2999,7 @@ export class Game {
         const picked = this.drops.update(dt, {
           feet: this.player.pos, canTake: this.survival.on && !this.dead,
           hasRoom: (id) => this.survival.hasRoom(id),
-          take: (id, n, wear) => (toolOf(id) ? (this.survival.add(id, wear) ? 1 : 0) : this.survival.addN(id, n)),
+          take: (id, n, wear, extra) => (toolOf(id) ? (this.survival.add(id, wear, extra) ? 1 : 0) : this.survival.addN(id, n)),
         })
         if (this.deathPos && !this.drops.list.some((d) => Math.hypot(d.pos[0] - this.deathPos[0], d.pos[2] - this.deathPos[2]) < 8)) { this.deathPos = null; this.map.mark = null }
         if (picked) {

@@ -3,6 +3,7 @@
 // blaze and they hiss. A hit during that wind-up knocks them out of it. Lamplight sends them back
 // into the ground, and gloom nests in the old delvings keep breeding more until they're broken.
 import { CS, H, AIR, solid, FACES, tileUV } from './world.js'
+import { bodyBlocked, moveBody } from './mobs.js'
 
 const MAX = 6
 const HALF = 0.42 // half the body's width, for collisions
@@ -31,19 +32,11 @@ export class Crawlers {
   }
 
   blocked(pos) {
-    const w = this.world
-    for (let y = Math.floor(pos[1]); y <= Math.floor(pos[1] + HEIGHT - 1e-7); y++)
-      for (let z = Math.floor(pos[2] - HALF); z <= Math.floor(pos[2] + HALF - 1e-7); z++)
-        for (let x = Math.floor(pos[0] - HALF); x <= Math.floor(pos[0] + HALF - 1e-7); x++) if (solid(w.get(x, y, z))) return true
-    return false
+    return bodyBlocked(this.world, pos, HALF, HEIGHT)
   }
 
   moveAxis(c, axis, amount) {
-    const before = c.pos[axis]
-    c.pos[axis] += amount
-    if (!this.blocked(c.pos)) return false
-    c.pos[axis] = before
-    return true
+    return moveBody(this.world, c.pos, axis, amount, HALF, HEIGHT)
   }
 
   /** A floor cell in the dark near (x, y, z), searching down then up a little. */

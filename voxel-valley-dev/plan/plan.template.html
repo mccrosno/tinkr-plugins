@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--f-bg:#f4f5f8;--f-surface:#fff;--f-text:#1d2330;--f-accent:#4f7cff;--f-ok:#2f9e63;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--f-bg:#141820;--f-surface:#1c212b;--f-text:#e3e7ee;--f-accent:#7ea2ff;--f-ok:#4cc38a}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 var(--tk-font,system-ui,"Segoe UI",sans-serif);background:var(--tk-bg,var(--f-bg));color:var(--tk-text,var(--f-text))}
+:root{--text:var(--tk-text,var(--f-text));--surface:var(--tk-surface,var(--f-surface));--accent:var(--tk-accent,var(--f-accent));--ok:var(--tk-ok,var(--f-ok));
+--line:color-mix(in srgb,var(--text) 14%,transparent);--soft:color-mix(in srgb,var(--text) 6%,transparent);--mute:color-mix(in srgb,var(--text) 58%,transparent)}
+.wrap{max-width:62rem;margin:0 auto;padding:1.2rem 1.2rem 5rem}
+header{display:flex;flex-wrap:wrap;gap:.6rem 1.5rem;align-items:flex-end;justify-content:space-between}
+h1{font-size:1.5rem;margin:0;line-height:1.2}
+.sub{color:var(--mute);font-size:.85rem;margin-top:.2rem}
+.big{font-size:1.9rem;font-weight:700;line-height:1}.big small{font-size:.9rem;font-weight:400;color:var(--mute)}
+.bar{height:.5rem;background:var(--soft);border-radius:1rem;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok);border-radius:1rem;transition:width .25s}
+.overall{margin:.7rem 0 1rem}
+.roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.3rem,1fr));gap:.5rem;margin-bottom:1rem}
+.stagebtn{all:unset;box-sizing:border-box;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:.6rem;padding:.5rem .65rem;display:block}
+.stagebtn:hover{border-color:var(--accent)}.stagebtn.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.stagebtn.cur{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.stagebtn b{display:block;font-size:.82rem}.stagebtn span{font-size:.72rem;color:var(--mute)}.stagebtn .bar{margin-top:.35rem;height:.3rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:.7rem;margin:.6rem 0}
+.next{padding:.8rem 1rem;border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.next h2{margin:0 0 .1rem;font-size:1rem}.next .why{color:var(--mute);font-size:.82rem;margin-bottom:.4rem}
+.next .more{color:var(--mute);font-size:.8rem;margin:.3rem 0 0}
+.tools{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1rem 0 .4rem;position:sticky;top:0;z-index:5;background:var(--tk-bg,var(--f-bg));padding:.5rem 0}
+input[type=search],input[type=text],select{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .6rem}
+input[type=search]{flex:1;min-width:10rem}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:.45rem;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:.35rem .7rem;font-size:.85rem;background:var(--surface)}
+.seg button+button{border-left:1px solid var(--line)}.seg button.on{background:var(--accent);color:#fff}
+button.act{font:inherit;cursor:pointer;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .7rem}
+button.act:hover{border-color:var(--accent)}
+.stagehead{display:flex;align-items:baseline;gap:.7rem;margin:1.8rem 0 .2rem;padding-bottom:.3rem;border-bottom:2px solid var(--line)}
+.stagehead h2{margin:0;font-size:1.15rem}.stagehead .blurb{color:var(--mute);font-size:.82rem;flex:1}.stagehead .cnt{font-size:.82rem;color:var(--mute);white-space:nowrap}
+details.blk>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:.6rem;padding:.55rem .9rem}
+details.blk>summary::-webkit-details-marker{display:none}
+details.blk>summary::before{content:"\25B8";color:var(--mute);transition:transform .15s}
+details.blk[open]>summary::before{transform:rotate(90deg)}
+.blk .t{font-weight:600}.blk .crumb{color:var(--mute);font-size:.78rem}.blk .n{margin-left:auto;font-size:.8rem;color:var(--mute);white-space:nowrap}
+.blk.alldone .t{color:var(--mute)}.blk .body{padding:0 .9rem .7rem 2rem}
+.note{color:var(--mute);font-size:.82rem;margin:0 0 .4rem}
+ul.items{list-style:none;margin:0;padding:0}
+ul.items li{margin:0}
+ul.items label{display:flex;gap:.55rem;align-items:flex-start;padding:.18rem .3rem;border-radius:.35rem;cursor:pointer}
+ul.items label:hover{background:var(--soft)}
+ul.items input{margin-top:.28rem;accent-color:var(--ok);flex:none}
+ul.items li.done span{color:var(--mute);text-decoration:line-through}
+ul.items li.hide{display:none}
+code{background:var(--soft);padding:.05rem .3rem;border-radius:.3rem;font-size:.88em}
+details.tbl{margin-top:.5rem}details.tbl summary{cursor:pointer;color:var(--mute);font-size:.82rem}
+table{border-collapse:collapse;margin:.4rem 0;font-size:.85rem;width:100%}
+th,td{border:1px solid var(--line);padding:.25rem .5rem;text-align:left;vertical-align:top}th{background:var(--soft)}
+.empty{color:var(--mute);padding:2rem;text-align:center}
+.pane{padding:.7rem .9rem;margin:.4rem 0}.pane textarea{width:100%;font:12px/1.4 ui-monospace,Consolas,monospace;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:.4rem}
+.addrow{display:flex;flex-wrap:wrap;gap:.5rem}.addrow input{flex:1;min-width:12rem}
+.pill{display:inline-block;font-size:.7rem;padding:0 .4rem;border-radius:1rem;background:color-mix(in srgb,var(--accent) 18%,transparent);margin-left:.4rem}
+</style>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1 id="title"></h1><div class="sub" id="sub"></div></div>
+    <div class="big" id="big"></div>
+  </header>
+  <div class="bar overall"><i id="allbar"></i></div>
+  <div class="roadmap" id="roadmap"></div>
+  <div id="nextcard"></div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search items, sections, tables...">
+    <span class="seg" id="status"><button data-v="open" class="on">Open</button><button data-v="done">Done</button><button data-v="all">All</button></span>
+    <button class="act" id="addbtn">+ Add idea</button>
+    <button class="act" id="copybtn">Copy changes (0)</button>
+  </div>
+  <div id="addpane" class="card pane" hidden>
+    <div class="addrow"><select id="addblock"></select><input type="text" id="addtext" placeholder="New idea, one line"><button class="act" id="addgo">Add</button></div>
+    <div class="note" style="margin-top:.4rem">New ideas and ticks are kept in this page. "Copy changes" gives lines to paste to Claude, who writes them into the plan file.</div>
+  </div>
+  <div id="copypane" class="card pane" hidden><div class="note">Paste this to Claude:</div><textarea id="copyout" rows="6" readonly></textarea></div>
+  <div id="main"></div>
+</div>
+<script>
+const DATA = __DATA__;
+const KEY = 'vv-plan-v2';
+const orig = {};
+DATA.blocks.forEach(b => b.items.forEach(i => orig[i.id] = i.done));
+let added = [];
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (s) { DATA.blocks.forEach(b => b.items.forEach(i => { if (i.id in s.t) i.done = s.t[i.id]; }));
+    added = s.a || []; }
+} catch (e) {}
+added.forEach(a => { const b = DATA.blocks.find(b => b.id === a.block); if (b) b.items.push({id: a.id, done: !!a.done, text: a.text, isNew: true}); });
+const save = () => { try {
+  const t = {}; DATA.blocks.forEach(b => b.items.forEach(i => { if (!i.isNew && i.done !== orig[i.id]) t[i.id] = i.done; }));
+  const a = []; DATA.blocks.forEach(b => b.items.forEach(i => { if (i.isNew) a.push({id: i.id, block: b.id, text: i.text, done: i.done}); }));
+  localStorage.setItem(KEY, JSON.stringify({t, a})); } catch (e) {} };
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const fmt = s => esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+const $ = id => document.getElementById(id);
+let status = 'open', stageFilter = null, query = '';
+
+const stageItems = id => DATA.blocks.filter(b => b.stage === id).flatMap(b => b.items);
+const cnt = its => [its.filter(i => i.done).length, its.length];
+const pct = (d, t) => t ? Math.round(100 * d / t) : 0;
+const label = b => b.group || b.section;
+const crumb = b => b.group ? b.section : '';
+function currentStage() {
+  const order = DATA.stages.filter(s => s.id !== 'ongoing' && s.id !== 'later');
+  return (order.find(s => { const [d, t] = cnt(stageItems(s.id)); return t && d < t; }) || order[0]).id;
+}
+
+function paintHeader() {
+  $('title').textContent = DATA.title;
+  $('sub').textContent = 'Updated ' + DATA.updated + (DATA.intro ? ' · ' + DATA.intro : '');
+}
+function counts() {
+  const all = DATA.blocks.flatMap(b => b.items), [d, t] = cnt(all);
+  $('big').innerHTML = d + ' <small>of ' + t + ' done (' + pct(d, t) + '%)</small>';
+  $('allbar').style.width = pct(d, t) + '%';
+  const cur = currentStage();
+  $('roadmap').innerHTML = DATA.stages.map(s => { const [sd, st] = cnt(stageItems(s.id));
+    return '<button class="stagebtn' + (stageFilter === s.id ? ' on' : '') + (cur === s.id ? ' cur' : '') + '" data-s="' + s.id + '"><b>' + esc(s.name) + '</b><span>' + sd + ' / ' + st + (cur === s.id ? ' · now' : '') + '</span><div class="bar"><i style="width:' + pct(sd, st) + '%"></i></div></button>'; }).join('');
+  DATA.blocks.forEach(b => { const e = document.querySelector('[data-bn="' + b.id + '"]'); if (!e) return;
+    const [bd, bt] = cnt(b.items); e.textContent = bd + ' / ' + bt; e.closest('.blk').classList.toggle('alldone', bt > 0 && bd === bt); });
+  DATA.stages.forEach(s => { const e = document.querySelector('[data-sn="' + s.id + '"]'); if (e) { const [sd, st] = cnt(stageItems(s.id)); e.textContent = sd + ' / ' + st; } });
+  const n = changes().length; $('copybtn').textContent = 'Copy changes (' + n + ')';
+}
+function nextCard() {
+  const cur = DATA.stages.find(s => s.id === currentStage());
+  const open = []; DATA.blocks.filter(b => b.stage === cur.id).forEach(b => b.items.filter(i => !i.done).forEach(i => open.push([b, i])));
+  const shown = open.slice(0, 8);
+  $('nextcard').innerHTML = '<div class="card next"><h2>Up next: ' + esc(cur.name) + '</h2><div class="why">' + esc(cur.blurb) + ' ' + open.length + ' open.</div><ul class="items">' +
+    shown.map(([b, i]) => itemHtml(i, label(b))).join('') + '</ul>' + (open.length > 8 ? '<p class="more">+ ' + (open.length - 8) + ' more below</p>' : '') + '</div>';
+}
+function itemHtml(i, tag) {
+  return '<li class="' + (i.done ? 'done' : '') + '" data-id="' + i.id + '"><label><input type="checkbox" data-id="' + i.id + '"' + (i.done ? ' checked' : '') + '><span>' + fmt(i.text) +
+    (tag ? ' <small style="color:var(--mute)">· ' + esc(tag) + '</small>' : '') + (i.isNew ? '<span class="pill">new</span>' : '') + '</span></label></li>';
+}
+function tableHtml(t) {
+  return '<table><tr>' + t.headers.map(h => '<th>' + fmt(h) + '</th>').join('') + '</tr>' +
+    t.rows.map(r => '<tr>' + r.map(c => '<td>' + fmt(c) + '</td>').join('') + '</tr>').join('') + '</table>';
+}
+function matches(b, i) { if (!query) return true; const q = query.toLowerCase(); return (i ? i.text : '').toLowerCase().includes(q); }
+function render() {
+  const q = query.toLowerCase(); let html = '';
+  DATA.stages.forEach(s => {
+    if (stageFilter && stageFilter !== s.id) return;
+    let inner = '';
+    DATA.blocks.filter(b => b.stage === s.id).forEach(b => {
+      const blockHit = q && (label(b) + ' ' + b.section + ' ' + b.note).toLowerCase().includes(q);
+      const tableHit = q && JSON.stringify(b.tables).toLowerCase().includes(q);
+      const vis = b.items.filter(i => (status === 'all' || (status === 'open') === !i.done) && (!q || blockHit || i.text.toLowerCase().includes(q)));
+      const showTables = b.tables.length && (status === 'all' || !b.items.length || vis.length) && (!q || blockHit || tableHit || vis.length);
+      if (!vis.length && !(b.tables.length && !b.items.length && status !== 'done' && (!q || blockHit || tableHit))) return;
+      const [bd, bt] = cnt(b.items);
+      const open = q || stageFilter || bd < bt || !bt;
+      inner += '<details class="blk card' + (bt && bd === bt ? ' alldone' : '') + '"' + (open ? ' open' : '') + '><summary><span class="t">' + esc(label(b)) + '</span><span class="crumb">' + esc(crumb(b)) +
+        '</span><span class="n" data-bn="' + b.id + '">' + (bt ? bd + ' / ' + bt : '') + '</span></summary><div class="body">' +
+        (b.note ? '<p class="note">' + fmt(b.note) + '</p>' : '') +
+        (vis.length ? '<ul class="items">' + vis.map(i => itemHtml(i)).join('') + '</ul>' : '') +
+        (showTables ? '<details class="tbl"' + (!b.items.length ? ' open' : '') + '><summary>Reference table' + (b.tables.length > 1 ? 's' : '') + '</summary>' + b.tables.map(tableHtml).join('') + '</details>' : '') +
+        '</div></details>';
+    });
+    if (!inner) return;
+    const [sd, st] = cnt(stageItems(s.id));
+    html += '<div class="stagehead"><h2>' + esc(s.name) + '</h2><span class="blurb">' + esc(s.blurb) + '</span><span class="cnt" data-sn="' + s.id + '">' + sd + ' / ' + st + '</span></div>' + inner;
+  });
+  $('main').innerHTML = html || '<div class="empty">Nothing matches. Try "All" or clear the search.</div>';
+  $('addblock').innerHTML = DATA.stages.map(s => '<optgroup label="' + esc(s.name) + '">' +
+    DATA.blocks.filter(b => b.stage === s.id).map(b => '<option value="' + b.id + '">' + esc((b.group ? b.section + ' › ' : '') + label(b)) + '</option>').join('') + '</optgroup>').join('');
+  nextCard(); counts();
+}
+function changes() {
+  const done = [], reopen = [], add = [];
+  DATA.blocks.forEach(b => b.items.forEach(i => {
+    if (i.isNew) add.push('add ' + b.id + ' | ' + i.text + (i.done ? '\ndone NEW:' + i.text : ''));
+    else if (i.done !== orig[i.id]) (i.done ? done : reopen).push(i.id);
+  }));
+  const out = []; if (done.length) out.push('done ' + done.join(' ')); if (reopen.length) out.push('reopen ' + reopen.join(' '));
+  return out.concat(add);
+}
+document.addEventListener('change', e => {
+  if (e.target.matches('input[type=checkbox][data-id]')) {
+    const id = e.target.dataset.id; let it;
+    DATA.blocks.forEach(b => b.items.forEach(i => { if (i.id === id) it = i; }));
+    it.done = e.target.checked;
+    document.querySelectorAll('li[data-id="' + id + '"]').forEach(li => { li.classList.toggle('done', it.done); li.querySelector('input').checked = it.done; });
+    save(); counts();
+  }
+});
+document.addEventListener('click', e => {
+  const sb = e.target.closest('.stagebtn'); if (sb) { stageFilter = stageFilter === sb.dataset.s ? null : sb.dataset.s; render(); }
+  const sg = e.target.closest('#status button'); if (sg) { status = sg.dataset.v; document.querySelectorAll('#status button').forEach(b => b.classList.toggle('on', b === sg)); render(); }
+});
+$('q').addEventListener('input', e => { query = e.target.value.trim(); render(); });
+$('addbtn').onclick = () => { $('addpane').hidden = !$('addpane').hidden; if (!$('addpane').hidden) $('addtext').focus(); };
+function addIdea() {
+  const text = $('addtext').value.trim(), bid = $('addblock').value; if (!text) return;
+  const b = DATA.blocks.find(b => b.id === bid), n = DATA.blocks.flatMap(b => b.items).filter(i => i.isNew).length + 1;
+  b.items.push({id: 'new-' + Date.now() + '-' + n, done: false, text, isNew: true});
+  $('addtext').value = ''; save(); status = status === 'done' ? 'all' : status; render();
+}
+$('addgo').onclick = addIdea; $('addtext').addEventListener('keydown', e => { if (e.key === 'Enter') addIdea(); });
+$('copybtn').onclick = async () => {
+  const txt = changes().join('\n') || '(no changes yet)'; $('copyout').value = txt; $('copypane').hidden = false;
+  try { await navigator.clipboard.writeText(txt); $('copybtn').textContent = 'Copied'; } catch (e) { $('copyout').select(); }
+};
+paintHeader(); render();
+</script>
+</body>
+</html>

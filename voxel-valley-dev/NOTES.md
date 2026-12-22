@@ -1,6 +1,6 @@
 # Voxel Valley: developer notes
 
-State as of 2026-12-04, version 0.16.2. This folder holds tests and measuring scripts; the plugin
+State as of 2026-12-04, version 0.17.0. This folder holds tests and measuring scripts; the plugin
 itself is in `../voxel-valley/`. The to-do list lives in a separate planning document, which
 replaced `TODO.md` and `ROADMAP.md`.
 
@@ -10,7 +10,7 @@ one, so changes have to be copied across. Files here use CRLF line endings on Wi
 ## Testing and releasing
 
 ```bash
-bun test ./voxel-valley-dev/            # 139 tests
+bun test ./voxel-valley-dev/            # 206 tests
 VV_DIR=<path> bun test ./voxel-valley-dev/   # most files can test another copy
 ```
 
@@ -56,6 +56,11 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 ## Not yet checked by playing
 
 - View distance 24.
+- The Groundwork stage (all written after 0.16.2; stairs, a door and a ladder were walked with vv_panel script in the test world and worked, the rest is untried): slabs, stairs, posts,
+  glass panes, doors and ladders (how they look, collide, are aimed at, placed, and how a door opens and a
+  ladder climbs); the recipe book's search, "Uses" mode and group buttons; a tool's name and charms (stored,
+  but nothing lets you set them yet); creature data in mobs.js. Check each in the game, especially the
+  stair stepping, daylight under slabs, and the new block icons.
 - Whether autosaving during play (added in 0.16.2) ever releases the mouse or stutters.
 - The chest and furnace screens and backup export/import (added in 0.14.0).
 - Climbing out of water (0.14.1; tested in code only).

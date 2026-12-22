@@ -4,7 +4,7 @@ import {
   AIR, MOSS, SOIL, STONE, RUBBLE, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, CRYSTAL, SUNSTONE, SUNORE, SAND, GLASS,
   TINTED, CLAY, BRICK, MOSSY_BRICK, STONE_TILES, BASALT, MUD, GRASS, THATCH, CRATE, SHELF, LAMP, GOURD, GLOWSHROOM,
   GLOWGOURD, SNOW, MIREMOSS, REEDS, GLOOMSILK, FLUFF, CAMPFIRE, COT, CRAFT_TABLE, STICK, ROD, TOOL_IDS,
-  CHEST, FURNACE,
+  CHEST, FURNACE, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, PANE, DOOR, LADDER,
 } from './world.js'
 
 const WOOD = [PLANKS, PALE_PLANKS]
@@ -52,6 +52,14 @@ shapeless('Living', GLOWGOURD, 1, [GOURD, GLOWSHROOM])
 
 // --- building ---
 shaped('Building', STONE, 4, ['RR', 'RR'], { R: [RUBBLE] })
+shaped('Building', SLAB_PLANKS, 6, ['PPP'], { P: WOOD })
+shaped('Building', SLAB_STONE, 6, ['SSS'], { S: [STONE] })
+shaped('Building', STAIRS_PLANKS, 4, ['P  ', 'PP ', 'PPP'], { P: WOOD })
+shaped('Building', STAIRS_STONE, 4, ['S  ', 'SS ', 'SSS'], { S: [STONE] })
+shaped('Building', POST, 3, ['PSP', 'PSP'], { P: WOOD, S: [STICK] })
+shaped('Building', PANE, 8, ['GGG', 'GGG'], { G: [GLASS] })
+shaped('Building', DOOR, 1, ['PP', 'PP', 'PP'], { P: WOOD })
+shaped('Building', LADDER, 3, ['S S', 'SSS', 'S S'], { S: [STICK] })
 shaped('Building', STONE_TILES, 4, ['SS', 'SS'], { S: [STONE] })
 shaped('Building', BRICK, 4, ['CC', 'CC'], { C: [CLAY] })
 shapeless('Building', MOSSY_BRICK, 1, [BRICK, MOSS])
@@ -120,4 +128,38 @@ export function layout(r, size) {
     r.list.forEach((opts, i) => out.push([Math.floor(i / 2) * size + (i % 2), opts]))
   }
   return out
+}
+
+/** Every id a recipe asks for, once each. */
+export function ingredientsOf(r) {
+  const ids = new Set()
+  if (r.shape) for (const opts of Object.values(r.key)) for (const id of opts) ids.add(id)
+  else for (const opts of r.list) for (const id of opts) ids.add(id)
+  return [...ids]
+}
+
+/** The recipe groups, in the order they first appear. */
+export function recipeGroups() {
+  return [...new Set(RECIPES.map((r) => r.group))]
+}
+
+/** Recipes that make `id`. */
+export const recipesFor = (id) => RECIPES.filter((r) => r.out === id)
+
+/** Recipes that use `id` as an ingredient: "what is this good for?". */
+export const usesOf = (id) => RECIPES.filter((r) => ingredientsOf(r).includes(id))
+
+/**
+ * The recipes to show in the book. `names(id)` gives a block's name. `query` is matched anywhere in a
+ * name, ignoring case; `mode` 'makes' looks at what a recipe produces, 'uses' at what it needs;
+ * `group` limits to one group ('' for all).
+ */
+export function searchRecipes({ query = '', mode = 'makes', group = '' }, names) {
+  const q = query.trim().toLowerCase()
+  return RECIPES.filter((r) => {
+    if (group && r.group !== group) return false
+    if (!q) return true
+    const ids = mode === 'uses' ? ingredientsOf(r) : [r.out]
+    return ids.some((id) => names(id).toLowerCase().includes(q))
+  })
 }

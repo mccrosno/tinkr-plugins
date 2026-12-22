@@ -6,12 +6,14 @@
 // without use.
 
 import { Game } from './game.js'
-import { BLOCKS, CS, MOSS } from './world.js'
+import { BLOCKS, CS, MOSS, AIR, DOOR, DOOR_TOP, shapeOf, meshChunk } from './world.js'
 
 const IDLE_MS = 60000
 
-export function registerTools(api) {
+export function registerTools(api, live = { game: null }) {
   let test = null // { game, host, timer }
+  const swingHold = { timer: 0 } // keeps the held-tool swing pose still for a screenshot
+  const checkWorld = { id: null, back: null } // the throwaway world vv_panel makes in the open panel
 
   const store = {}
   const options = () => ({
@@ -180,6 +182,241 @@ export function registerTools(api) {
     run() {
       put_away()
       return { ok: true, message: 'Put away.' }
+    },
+  })
+
+  const CHECK_NAME = 'Claude tool check'
+  /** Runs the steps of vv_panel's script option in the test world, using the game's own placing, breaking and movement code. */
+  const runScript = async (game, script, needCheck) => {
+    needCheck('script')
+    if (!game.playing) throw new Error('script needs the game playing: use play true')
+    const out = []
+    const num = (v) => { const n = Number(v); if (!Number.isFinite(n)) throw new Error(`"${v}" is not a number`); return n }
+    const cell = (a) => a.slice(0, 3).map((v) => Math.floor(num(v)))
+    const KEYS = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', SPACE: 'Space', SHIFT: 'ShiftLeft' }
+    const where = () => { const p = game.player; return `at ${p.pos.map((v) => v.toFixed(2)).join(', ')} ${p.onGround ? 'on the ground' : 'in the air'}` }
+    const step = (seconds, keys = []) => {
+      for (const k of keys) game.keys.add(k)
+      for (let i = 0, n = Math.ceil(seconds * 60); i < n; i++) game.update(1 / 60)
+      for (const k of keys) game.keys.delete(k)
+    }
+    // the hidden panel may not stream land in, so make the chunks a step touches
+    const ensure = (x, z) => { const cx = Math.floor(x / CS), cz = Math.floor(z / CS); if (!game.world.getChunk(cx, cz)) game.world.generate(cx, cz) }
+    const put = (id, x, y, z, state) => {
+      ensure(x, z)
+      game.applyChange(game.world.set(x, y, z, id, state))
+      if (shapeOf(id) === 'door' && id === DOOR) game.applyChange(game.world.set(x, y + 1, z, DOOR_TOP))
+    }
+    for (const raw of String(script).split(';').map((s) => s.trim()).filter(Boolean)) {
+      // a block name may hold spaces: split off the numbers after it
+      const m = raw.match(/^(\w+)\s*(.*)$/)
+      const cmd = m[1].toLowerCase()
+      let rest = m[2]
+      let name = ''
+      if (['build', 'fill', 'select'].includes(cmd)) { const nm = rest.match(/^([^\d-]+)\s*(.*)$/); name = nm ? nm[1].trim() : rest.trim(); rest = nm ? nm[2] : '' }
+      const a = rest.split(/\s+/).filter(Boolean)
+      let note = ''
+      if (cmd === 'build') {
+        const [x, y, z] = cell(a)
+        put(blockId(name), x, y, z, { f: a[3] ? num(a[3]) & 3 : 0, v: a[4] ? num(a[4]) & 255 : 0 })
+      } else if (cmd === 'fill' || cmd === 'clear') {
+        const c = a.map((v) => Math.floor(num(v)))
+        const id = cmd === 'fill' ? blockId(name) : AIR
+        const lo = [0, 1, 2].map((i) => Math.min(c[i], c[i + 3])), hi = [0, 1, 2].map((i) => Math.max(c[i], c[i + 3]))
+        if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 5000) throw new Error('fill and clear are limited to 5000 blocks')
+        for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) for (let x = lo[0]; x <= hi[0]; x++) put(id, x, y, z, null)
+      } else if (cmd === 'tp') {
+        const p = game.player
+        p.pos = [num(a[0]), num(a[1]), num(a[2])]
+        p.vel = [0, 0, 0]
+        p.fly = false
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) ensure(p.pos[0] + dx * CS, p.pos[2] + dz * CS)
+        if (a[3] !== undefined) p.yaw = num(a[3])
+        if (a[4] !== undefined) p.pitch = num(a[4])
+        note = where()
+      } else if (cmd === 'face') {
+        game.player.yaw = num(a[0]); game.player.pitch = a[1] !== undefined ? num(a[1]) : 0
+      } else if (cmd === 'select') {
+        game.hotbar[0] = blockId(name)
+        game.selectSlot(0)
+      } else if (cmd === 'place' || cmd === 'use' || cmd === 'dig') {
+        const hit = game.raycast(false)
+        game.act(cmd === 'dig' ? 'dig' : 'place')
+        note = hit ? `aimed at ${BLOCKS[hit.id].name} ${hit.x},${hit.y},${hit.z}` : 'aimed at nothing'
+      } else if (cmd === 'walk') {
+        const keys = String(a[0] || '').split('+').map((k) => KEYS[k.toUpperCase()] || (() => { throw new Error(`unknown key ${k}`) })())
+        step(Math.min(10, num(a[1] ?? 1)), keys)
+        note = where()
+      } else if (cmd === 'wait') {
+        step(Math.min(10, num(a[0] ?? 1)))
+        note = where()
+      } else if (cmd === 'block') {
+        const [x, y, z] = cell(a)
+        const id = game.world.get(x, y, z)
+        note = `${BLOCKS[id]?.name || id} (facing ${game.states.facing(x, y, z)}, variant ${game.states.variant(x, y, z)})`
+      } else if (cmd === 'light') {
+        // daylight and lamp light at a cell, 0 to 1, after the light there is brought up to date
+        const [x, y, z] = cell(a)
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const c = game.world.getChunk(Math.floor(x / CS) + dx, Math.floor(z / CS) + dz); if (c) meshChunk(game.world, c) }
+        const [sky, blk] = game.world.lightAt(x, y, z)
+        note = `sky ${sky.toFixed(2)}, lamp ${blk.toFixed(2)}`
+      } else if (cmd === 'report') {
+        const hit = game.raycast(false)
+        note = `${where()}, yaw ${game.player.yaw.toFixed(2)}, looking at ${hit ? `${BLOCKS[hit.id].name} ${hit.x},${hit.y},${hit.z} (facing ${game.states.facing(hit.x, hit.y, hit.z)})` : 'nothing'}`
+      } else throw new Error(`unknown step "${raw}"`)
+      out.push(note ? `${raw} -> ${note}` : raw)
+    }
+    return out.join('\n')
+  }
+
+  const names = (text) => String(text || '').split(',').map((s) => s.trim()).filter(Boolean)
+
+  api.agent.registerTool({
+    name: 'vv_panel',
+    description:
+      'Voxel Valley: drive the game in the OPEN, docked Voxel Valley panel (the one the user sees), then take a picture of it with the screenshot tool (panel "voxel-valley.panel"). ' +
+      'It never grabs the mouse. Everything that changes the world happens in a throwaway Creative world called "Claude tool check", never in the player\'s own worlds. ' +
+      'Inputs, all optional, applied in this order: world "test" makes that world and switches to it, "back" switches to the player\'s world and deletes the test world; ' +
+      'mode "creative" or "survival" (test world only); play true presses Play (hides the menu), false goes back to the menu; ' +
+      'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
+      'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5). ' +
+      'recipes "open" | "makes NAME" | "uses NAME" | "group NAME" | "close" shows the recipe book beside the Survival inventory; script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
+      'block x y z (what is there), light x y z (sky and lamp light there), tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
+    readOnly: false,
+    timeoutMs: 60000,
+    input: {
+      world: { type: 'string', description: '"test" or "back"', optional: true },
+      mode: { type: 'string', description: '"creative" or "survival" (test world only)', optional: true },
+      play: { type: 'boolean', description: 'true: press Play. false: back to the menu', optional: true },
+      hotbar: { type: 'string', description: 'Comma separated item names for slots 1 to 9 (test world only)', optional: true },
+      give: { type: 'string', description: 'Comma separated item names to add to the bag (test world, Survival)', optional: true },
+      open: { type: 'string', description: '"inventory", "palette" or "close"', optional: true },
+      show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
+      wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
+      swing: { type: 'number', description: 'Hold the held-tool swing pose at 0 to 1 (about 0.7 is a real dig) while playing; 0 lets go', optional: true },
+      recipes: { type: 'string', description: 'With the inventory open: "open", "close", "makes NAME", "uses NAME" or "group NAME" for the recipe book', optional: true },
+      script: { type: 'string', description: 'Steps separated by semicolons: build, fill, clear, tp, face, select, place, dig, use, walk, wait, report (test world, playing)', optional: true },
+      lock_test: { type: 'boolean', description: 'true: really ask for the mouse for about a second (test world only), report if it was granted, then release it', optional: true },
+    },
+    async run(input) {
+      const game = live.game
+      if (!game) throw new Error('The Voxel Valley panel is not open. Open it first (docked), then try again.')
+      const inCheck = () => checkWorld.id && game.worldId === checkWorld.id
+      const needCheck = (what) => { if (!inCheck()) throw new Error(`${what} only works in the test world: use world "test" first. The player's own worlds are never changed.`) }
+
+      if (input.world === 'test') {
+        if (!inCheck()) {
+          const existing = game.worlds.find((w) => w.name === CHECK_NAME)
+          if (existing) { checkWorld.id = existing.id; if (game.worldId !== existing.id) { checkWorld.back = game.worldId; game.switchWorld(existing.id) } }
+          else { checkWorld.back = game.worldId; game.createWorld({ name: CHECK_NAME, seed: 'claude-check', mode: 'creative' }); checkWorld.id = game.worldId }
+        }
+      } else if (input.world === 'back') {
+        const entry = game.worlds.find((w) => w.id === checkWorld.id)
+        if (game.playing) game.end('tool check finished')
+        if (entry && entry.name === CHECK_NAME) {
+          const target = game.worlds.some((w) => w.id === checkWorld.back) ? checkWorld.back : game.worlds.find((w) => w.id !== entry.id)?.id
+          if (target && game.worldId === entry.id) game.switchWorld(target)
+          game.deleteWorld(entry.id)
+        }
+        checkWorld.id = null
+        checkWorld.back = null
+      } else if (input.world) throw new Error('world must be "test" or "back"')
+
+      if (input.mode) {
+        needCheck('mode')
+        if (input.mode !== 'creative' && input.mode !== 'survival') throw new Error('mode must be "creative" or "survival"')
+        game.setMode(input.mode)
+      }
+      if (input.play === true && !game.playing) {
+        // press Play without taking the user's mouse, and without pulling keyboard focus out of what they are typing in
+        game.lockPointer = () => {}
+        game.root.focus = () => {}
+        try { game.begin() } finally { delete game.lockPointer; delete game.root.focus }
+      } else if (input.play === false && game.playing) game.end('asked to stop')
+
+      if (input.swing !== undefined) {
+        // hold the held-tool swing pose still so a screenshot can catch it (0 lets go); the game's own frame loop would let it fade in a fraction of a second
+        clearInterval(swingHold.timer)
+        swingHold.timer = 0
+        const amount = Math.max(0, Math.min(1, Number(input.swing) || 0))
+        if (amount > 0) {
+          swingHold.timer = setInterval(() => {
+            if (!game.playing || (checkWorld.id && game.worldId !== checkWorld.id)) { clearInterval(swingHold.timer); swingHold.timer = 0; return }
+            game.swing = amount
+          }, 16)
+        }
+      }
+      if (input.play === false || input.world === 'back') { clearInterval(swingHold.timer); swingHold.timer = 0 }
+
+      if (input.hotbar) {
+        needCheck('hotbar')
+        names(input.hotbar).slice(0, 9).forEach((n, i) => { game.hotbar[i] = blockId(n) })
+        game.drawHotbar()
+      }
+      if (input.give) {
+        needCheck('give')
+        if (!game.survival.on) throw new Error('give needs Survival: set mode "survival" first')
+        const got = names(input.give).map((n) => [blockId(n), 1])
+        game.give(got)
+        game.drawHotbar()
+      }
+      if (input.open === 'inventory') game.openInventory(2)
+      else if (input.open === 'palette') {
+        if (game.survival.on) throw new Error('The palette is for Creative: use open "inventory" in Survival')
+        game.openPalette()
+      } else if (input.open === 'close') game.closePalette(false)
+      else if (input.open) throw new Error('open must be "inventory", "palette" or "close"')
+      if (input.recipes) {
+        if (!game.survival.on) throw new Error('The recipe book is in the Survival inventory: set mode "survival" and open "inventory"')
+        if (!game.inv.show) throw new Error('no inventory')
+        const [what, ...restWords] = String(input.recipes).trim().split(/\s+/)
+        const text = restWords.join(' ')
+        const find = game.inv.find || (game.inv.find = { query: '', mode: 'makes', group: '' })
+        if (what === 'close') game.inv.book = false
+        else {
+          game.inv.book = true
+          if (what === 'makes' || what === 'uses') Object.assign(find, { mode: what, query: text, group: '' })
+          else if (what === 'group') Object.assign(find, { group: text, query: '' })
+          else if (what !== 'open') throw new Error('recipes must be open, close, makes NAME, uses NAME or group NAME')
+        }
+        if (!game.paletteOpen) game.openInventory(2)
+        game.inv.render()
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(20, input.wait ?? 1.5)) * 1000))
+      if (input.show) {
+        const root = game.root
+        const spot = [...root.querySelectorAll('[title]')].find((e) => e.title && e.title.toLowerCase().startsWith(String(input.show).toLowerCase()))
+        spot?.scrollIntoView({ block: 'center' })
+        // the palette card is zoomed and scrolls inside itself, which scrollIntoView can miss: move it by hand too
+        const card = spot?.closest('.vv-card')
+        if (spot && card) card.scrollTop = Math.max(0, spot.offsetTop - card.clientHeight / 2 + spot.offsetHeight / 2)
+      }
+      let lockNote = ''
+      if (input.script) lockNote = (await runScript(game, input.script, needCheck)) + '\n'
+      if (input.lock_test) {
+        // The one place a real mouse grab is made, only when asked: press Play for real, see whether the lock was granted, then let go.
+        needCheck('lock_test')
+        if (game.playing) game.end('lock test')
+        game.begin()
+        // ask once more directly, only to read why the browser says no
+        let why = ''
+        const onErr = () => { why += ' [pointerlockerror event]' }
+        document.addEventListener('pointerlockerror', onErr)
+        const state = `user activation: ${navigator.userActivation?.isActive}, document focused: ${document.hasFocus()}, canvas connected: ${game.canvas.isConnected}`
+        try { await game.canvas.requestPointerLock() } catch (e) { why += ` [${e?.name}: ${e?.message}]` }
+        why += ` (${state})`
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        const held = document.pointerLockElement === game.canvas
+        document.removeEventListener('pointerlockerror', onErr)
+        lockNote = `Mouse lock test: ${held ? 'the mouse WAS held (pointer lock granted)' : 'the mouse was NOT held (pointer lock refused' + (game.fallbackLook ? ', fallback look on' : '') + ')'}${why}; released again. `
+        game.end('lock test finished')
+      }
+      return {
+        ok: true,
+        message: lockNote + `World "${game.worldEntry().name}" (${game.survival.on ? 'Survival' : 'Creative'}), ${game.playing ? 'playing' : 'on the menu'}, ${game.paletteOpen ? 'inventory or palette open' : 'no inventory open'}. ` +
+          `The test world is ${inCheck() ? 'active' : 'not active'}. Now take a screenshot of the panel "voxel-valley.panel".`,
+      }
     },
   })
 

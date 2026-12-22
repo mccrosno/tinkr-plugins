@@ -1,6 +1,7 @@
 // Voxel Valley: items lying in the world — what you dig, what monsters leave, what you throw away.
 // They pop out, fall, bob and spin, and fly to you when you walk close (if your bag has room).
 import { BLOCKS, CS, WATER, solid, FACES, tileUV } from './world.js'
+import { cleanExtra } from './itemextra.js'
 
 const LIFE = 600 // seconds before a dropped item crumbles away
 const PICKUP = 2.4 // how close you must be for it to fly to you
@@ -22,14 +23,14 @@ export class Drops {
    * something yourself), otherwise it pops out in a random direction. `wait` is how long
    * before it can be picked up.
    */
-  spawn(id, count, x, y, z, toss = null, wait = 0.35, wear = 0) {
+  spawn(id, count, x, y, z, toss = null, wait = 0.35, wear = 0, extra = null) {
     if (!id || count <= 0 || !BLOCKS[id]) return
     // merge with a matching pile close by instead of making another (tools never pile up)
     const near = !BLOCKS[id].tool && this.list.find((d) => d.id === id && !d.fixed && d.count < 64 && Math.hypot(d.pos[0] - x, d.pos[1] - y, d.pos[2] - z) < 0.8)
     if (near && !toss) { near.count += count; near.age = 0; return }
     const a = Math.random() * Math.PI * 2
     const vel = toss ? [toss[0] * 5, toss[1] * 5 + 2.5, toss[2] * 5] : [Math.cos(a) * 1.8, 3.5 + Math.random() * 1.5, Math.sin(a) * 1.8]
-    this.list.push({ id, count, pos: [x, y, z], vel, age: 0, wait, spin: Math.random() * 6, onGround: false, wear })
+    this.list.push({ id, count, pos: [x, y, z], vel, age: 0, wait, spin: Math.random() * 6, onGround: false, wear, ...(extra ? { extra } : {}) })
     if (this.list.length > MAX) this.list.splice(0, this.list.length - MAX)
   }
 
@@ -56,7 +57,7 @@ export class Drops {
       const dist = Math.hypot(dx, dy, dz)
       if (ctx.canTake && d.wait <= 0 && dist < PICKUP) {
         if (dist < 0.7) {
-          const took = ctx.take(d.id, d.count, d.wear || 0)
+          const took = ctx.take(d.id, d.count, d.wear || 0, d.extra || null)
           if (took > 0) { d.count -= took; picked += took }
           if (d.count <= 0) { d.gone = true; continue }
         } else if (ctx.hasRoom(d.id)) {
@@ -95,7 +96,7 @@ export class Drops {
   /** What to save: piles that are still around. */
   state() {
     // food resting on a fire is saved with the cooking, not here, or it would come back twice
-    return this.list.filter((d) => !d.fixed).slice(-200).map((d) => [d.id, d.count, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age), d.wear || 0])
+    return this.list.filter((d) => !d.fixed).slice(-200).map((d) => [d.id, d.count, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age), d.wear || 0, ...(d.extra ? [d.extra] : [])])
   }
 
   restore(s) {
@@ -103,7 +104,7 @@ export class Drops {
     if (!Array.isArray(s)) return
     for (const e of s) {
       if (!Array.isArray(e) || e.length < 5 || !Number.isInteger(e[0]) || !BLOCKS[e[0]] || !(e[1] > 0) || !e.slice(2, 5).every(Number.isFinite)) continue
-      this.list.push({ id: e[0], count: Math.min(999, e[1] | 0), pos: [e[2], e[3], e[4]], vel: [0, 0, 0], age: +e[5] || 0, wait: 0, spin: Math.random() * 6, onGround: false, wear: +e[6] || 0 })
+      this.list.push({ id: e[0], count: Math.min(999, e[1] | 0), pos: [e[2], e[3], e[4]], vel: [0, 0, 0], age: +e[5] || 0, wait: 0, spin: Math.random() * 6, onGround: false, wear: +e[6] || 0, ...(BLOCKS[e[0]]?.tool && cleanExtra(e[7]) ? { extra: cleanExtra(e[7]) } : {}) })
     }
   }
 

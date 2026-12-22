@@ -1,121 +1,26 @@
-// Voxel Valley: blocks, procedural textures, terrain generation, lighting and chunk meshing.
+// Voxel Valley: terrain generation, lighting, chunk meshing and the procedural textures. The kinds of block are in blocks.js.
+
+import {
+  AIR, MOSS, SOIL, STONE, SAND, WATER, TIMBER, CANOPY, PLANKS, BRICK, GLASS, SNOW, LAMP, RUBBLE, CLAY, CRYSTAL,
+  GRASS, EMBERBLOOM, SKYBELL, NEEDLES, SPINEPLANT, PALE, COT, CAP, STALK, BLOSSOM, GLOWMOSS, BASALT, ASH, EMBER,
+  CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
+  GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
+  GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
+  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS
+} from './blocks.js'
+import { boxesFor, FACING_VEC } from './shapes.js'
+export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
 export const H = 64 // world height
 export const SEA = 24
 
-export const AIR = 0, MOSS = 1, SOIL = 2, STONE = 3, SAND = 4, WATER = 5, TIMBER = 6, CANOPY = 7,
-  PLANKS = 8, BRICK = 9, GLASS = 10, SNOW = 11, LAMP = 12, RUBBLE = 13, CLAY = 14, CRYSTAL = 15,
-  GRASS = 16, EMBERBLOOM = 17, SKYBELL = 18, NEEDLES = 19, SPINEPLANT = 20, PALE = 21,
-  COT = 22, CAP = 23, STALK = 24, BLOSSOM = 25, GLOWMOSS = 26,
-  BASALT = 27, ASH = 28, EMBER = 29, CHARWOOD = 30, MUD = 31, MIREMOSS = 32, REEDS = 33, LILY = 34, ICE = 35,
-  STONE_TILES = 36, MOSSY_BRICK = 37, THATCH = 38, PALE_PLANKS = 39, SUNORE = 40, SUNSTONE = 41, GLOWSHROOM = 42,
-  GOURD = 43, GLOWGOURD = 44, CRATE = 45, SHELF = 46, TINTED = 47, CACHE = 48, SAPLING = 49,
-  GOLDGRAIN = 50, SWEETBERRY = 51, EMBERHEART = 52, FARMLAND = 53,
-  GLOOMSILK = 54, TROUT = 55, GLOWFIN = 56, EEL = 57, NEST = 58,
-  VENISON = 59, ROAST = 60, GRILLED = 61, FLUFF = 62, CAMPFIRE = 63,
-  BED_HEAD = 64, CRAFT_TABLE = 65, STICK = 66, ROD = 83,
-  CHEST = 84, FURNACE = 85, COAL_ORE = 86, COAL = 87
-/** Tools: [pick, axe, shovel, blade] ids for each tier (1 wood, 2 stone, 3 crystal, 4 sunstone). */
-export const TOOL_IDS = [null, [67, 68, 69, 70], [71, 72, 73, 74], [75, 76, 77, 78], [79, 80, 81, 82]]
-export const BED = COT
-
-// tiles: [top, side, bottom] indexes into the texture atlas
-// sound: which noise digging and walking on it makes
-export const BLOCKS = [
-  { name: 'Air' },
-  { name: 'Moss', tiles: [0, 1, 2], sound: 'soft' },
-  { name: 'Soil', tiles: [2, 2, 2], sound: 'soft' },
-  { name: 'Stone', tiles: [3, 3, 3], sound: 'hard' },
-  { name: 'Sand', tiles: [4, 4, 4], sound: 'sand' },
-  { name: 'Water', tiles: [5, 5, 5], clear: true, sound: 'water' },
-  { name: 'Timber', tiles: [7, 6, 7], sound: 'wood' },
-  { name: 'Canopy', tiles: [8, 8, 8], clear: true, sound: 'leaf' },
-  { name: 'Planks', tiles: [9, 9, 9], sound: 'wood' },
-  { name: 'Brick', tiles: [10, 10, 10], sound: 'hard' },
-  { name: 'Glass', tiles: [11, 11, 11], clear: true, sound: 'glass' },
-  { name: 'Snow', tiles: [12, 12, 12], sound: 'snow' },
-  { name: 'Lamp', tiles: [13, 13, 13], glow: 15, sound: 'glass' },
-  { name: 'Rubble', tiles: [14, 14, 14], sound: 'hard' },
-  { name: 'Clay', tiles: [15, 15, 15], sound: 'soft' },
-  { name: 'Crystal', tiles: [16, 16, 16], glow: 9, sound: 'glass' },
-  { name: 'Tall grass', tiles: [17, 17, 17], plant: true, sound: 'leaf' },
-  { name: 'Emberbloom', tiles: [18, 18, 18], plant: true, sound: 'leaf' },
-  { name: 'Skybell', tiles: [19, 19, 19], plant: true, sound: 'leaf' },
-  { name: 'Pine needles', tiles: [20, 20, 20], clear: true, sound: 'leaf' },
-  { name: 'Spineplant', tiles: [22, 21, 22], sound: 'leaf' },
-  { name: 'Pale timber', tiles: [24, 23, 24], sound: 'wood' },
-  { name: 'Bed', tiles: [130, 129, 9], ht: 0.5625, clear: true, sound: 'wood' },
-  { name: 'Glowcap', tiles: [34, 34, 36], glow: 11, sound: 'soft' },
-  { name: 'Mushroom stalk', tiles: [36, 35, 36], sound: 'soft' },
-  { name: 'Blossom', tiles: [37, 37, 37], clear: true, sound: 'leaf' },
-  { name: 'Glowmoss', tiles: [41, 42, 2], sound: 'soft' },
-  { name: 'Basalt', tiles: [45, 45, 45], sound: 'hard' },
-  { name: 'Ash', tiles: [46, 46, 46], sound: 'sand' },
-  { name: 'Ember stone', tiles: [47, 47, 47], glow: 12, sound: 'hard' },
-  { name: 'Charwood', tiles: [49, 48, 49], sound: 'wood' },
-  { name: 'Mud', tiles: [50, 50, 50], sound: 'soft' },
-  { name: 'Mire moss', tiles: [51, 52, 50], sound: 'soft' },
-  { name: 'Reeds', tiles: [53, 53, 53], plant: true, sound: 'leaf' },
-  { name: 'Lily pad', tiles: [54, 54, 54], plant: true, flat: true, sound: 'leaf' },
-  { name: 'Ice', tiles: [55, 55, 55], sound: 'glass' },
-  { name: 'Stone tiles', tiles: [56, 56, 56], sound: 'hard' },
-  { name: 'Mossy brick', tiles: [57, 57, 57], sound: 'hard' },
-  { name: 'Thatch', tiles: [58, 58, 58], sound: 'leaf' },
-  { name: 'Pale planks', tiles: [59, 59, 59], sound: 'wood' },
-  { name: 'Sunstone ore', tiles: [60, 60, 60], sound: 'hard' },
-  { name: 'Sunstone', tiles: [61, 61, 61], glow: 14, sound: 'glass' },
-  { name: 'Glowshroom', tiles: [62, 62, 62], plant: true, glow: 7, sound: 'leaf' },
-  { name: 'Gourd', tiles: [64, 63, 64], sound: 'soft', food: 5 },
-  { name: 'Glowgourd', tiles: [64, 65, 64], glow: 13, sound: 'soft' },
-  { name: 'Crate', tiles: [66, 66, 66], sound: 'wood' },
-  { name: 'Scroll shelf', tiles: [59, 67, 59], sound: 'wood' },
-  { name: 'Tinted glass', tiles: [68, 68, 68], clear: true, sound: 'glass' },
-  { name: 'Treasure cache', tiles: [69, 70, 70], sound: 'wood' },
-  { name: 'Sapling', tiles: [71, 71, 71], plant: true, sound: 'leaf' },
-  { name: 'Goldgrain', tiles: [87, 87, 87], plant: true, sound: 'leaf', food: 1 },
-  { name: 'Sweetberry bush', tiles: [88, 88, 88], plant: true, sound: 'leaf', food: 3 },
-  { name: 'Ember heart', tiles: [91, 91, 91], glow: 15, sound: 'glass' },
-  { name: 'Farmland', tiles: [92, 2, 2], sound: 'soft' },
-  // items: carried and used, never placed (they draw flat, like plants)
-  { name: 'Gloom silk', tiles: [100, 100, 100], item: true, sound: 'leaf' },
-  { name: 'Valley trout', tiles: [101, 101, 101], item: true, sound: 'soft', food: 4 },
-  { name: 'Glowfin', tiles: [102, 102, 102], item: true, sound: 'soft', food: 8 },
-  { name: 'Mire eel', tiles: [103, 103, 103], item: true, sound: 'soft', food: 6 },
-  { name: 'Gloom nest', tiles: [104, 104, 104], glow: 6, sound: 'leaf' },
-  { name: 'Raw venison', tiles: [110, 110, 110], item: true, sound: 'soft', food: 3 },
-  { name: 'Roast venison', tiles: [111, 111, 111], item: true, sound: 'soft', food: 9 },
-  { name: 'Grilled fish', tiles: [112, 112, 112], item: true, sound: 'soft', food: 8 },
-  { name: 'Fluff', tiles: [109, 109, 109], sound: 'snow' },
-  { name: 'Campfire', tiles: [113, 114, 114], glow: 14, clear: true, sound: 'wood' },
-  { name: 'Bed', tiles: [128, 129, 9], ht: 0.5625, clear: true, sound: 'wood', drop: COT }, // the head end
-  { name: 'Crafting table', tiles: [126, 127, 9], sound: 'wood' },
-  { name: 'Stick', tiles: [115, 115, 115], item: true, sound: 'wood' },
-  { name: 'Wooden pick', tiles: [116, 116, 116], item: true, sound: 'wood', tool: { kind: 'pick', tier: 1, uses: 60 } },
-  { name: 'Wooden axe', tiles: [117, 117, 117], item: true, sound: 'wood', tool: { kind: 'axe', tier: 1, uses: 60 } },
-  { name: 'Wooden shovel', tiles: [121, 121, 121], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 1, uses: 60 } },
-  { name: 'Wooden blade', tiles: [125, 125, 125], item: true, sound: 'wood', tool: { kind: 'blade', tier: 1, uses: 60 } },
-  { name: 'Stone pick', tiles: [39, 39, 39], item: true, sound: 'wood', tool: { kind: 'pick', tier: 2, uses: 132 } },
-  { name: 'Stone axe', tiles: [118, 118, 118], item: true, sound: 'wood', tool: { kind: 'axe', tier: 2, uses: 132 } },
-  { name: 'Stone shovel', tiles: [122, 122, 122], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 2, uses: 132 } },
-  { name: 'Stone blade', tiles: [97, 97, 97], item: true, sound: 'wood', tool: { kind: 'blade', tier: 2, uses: 132 } },
-  { name: 'Crystal pick', tiles: [40, 40, 40], item: true, sound: 'wood', tool: { kind: 'pick', tier: 3, uses: 260 } },
-  { name: 'Crystal axe', tiles: [119, 119, 119], item: true, sound: 'wood', tool: { kind: 'axe', tier: 3, uses: 260 } },
-  { name: 'Crystal shovel', tiles: [123, 123, 123], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 3, uses: 260 } },
-  { name: 'Crystal blade', tiles: [98, 98, 98], item: true, sound: 'wood', tool: { kind: 'blade', tier: 3, uses: 260 } },
-  { name: 'Sunstone pick', tiles: [72, 72, 72], item: true, sound: 'wood', tool: { kind: 'pick', tier: 4, uses: 900 } },
-  { name: 'Sunstone axe', tiles: [120, 120, 120], item: true, sound: 'wood', tool: { kind: 'axe', tier: 4, uses: 900 } },
-  { name: 'Sunstone shovel', tiles: [124, 124, 124], item: true, sound: 'wood', tool: { kind: 'shovel', tier: 4, uses: 900 } },
-  { name: 'Sunstone blade', tiles: [99, 99, 99], item: true, sound: 'wood', tool: { kind: 'blade', tier: 4, uses: 900 } },
-  { name: 'Fishing rod', tiles: [106, 106, 106], item: true, sound: 'wood', tool: { kind: 'rod', tier: 1, uses: 64 } },
-  // containers: right-click to open (their contents live in the game's container store, not the block)
-  { name: 'Chest', tiles: [131, 132, 131], sound: 'wood' },
-  { name: 'Furnace', tiles: [133, 134, 133], sound: 'hard' },
-  { name: 'Coal ore', tiles: [135, 135, 135], sound: 'hard' },
-  { name: 'Coal', tiles: [136, 136, 136], item: true, sound: 'hard' },
-]
-
 const isPlant = new Uint8Array(BLOCKS.length)
+/** For a shaped block, its shape's name (see shapes.js); null for everything else. */
+const SHAPE_OF = new Array(BLOCKS.length).fill(null)
+/** 1 for blocks that stop light without hiding the faces beside them (slabs, stairs, doors). */
+const STOPS = new Uint8Array(BLOCKS.length)
+const SHAPED = new Uint8Array(BLOCKS.length)
 const OCC = new Uint8Array(BLOCKS.length)
 const SOLID = new Uint8Array(BLOCKS.length)
 /** How much light drops passing into a block; 255 = it stops light. */
@@ -123,8 +28,11 @@ const ATTEN = new Uint8Array(BLOCKS.length)
 BLOCKS.forEach((b, id) => {
   isPlant[id] = b.plant ? 1 : 0
   OCC[id] = id !== AIR && !b.clear && !b.plant ? 1 : 0
-  SOLID[id] = id !== AIR && id !== WATER && !b.plant ? 1 : 0
-  ATTEN[id] = OCC[id] ? 255 : id === WATER ? 3 : b.clear && id !== GLASS ? 2 : 1
+  SOLID[id] = id !== AIR && id !== WATER && !b.plant && !b.passable ? 1 : 0
+  ATTEN[id] = OCC[id] || b.stopsLight ? 255 : id === WATER ? 3 : b.clear && id !== GLASS ? 2 : 1
+  SHAPE_OF[id] = b.shape || null
+  SHAPED[id] = b.shape ? 1 : 0
+  STOPS[id] = b.stopsLight ? 1 : 0
 })
 /** How tall a block is (beds are lower than a full block). */
 const HT = new Float32Array(BLOCKS.length)
@@ -133,6 +41,12 @@ export const heightOf = (id) => HT[id]
 export const occludes = (id) => OCC[id] === 1
 export const solid = (id) => SOLID[id] === 1
 export const plant = (id) => isPlant[id] === 1
+/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder'), or null. */
+export const shapeOf = (id) => SHAPE_OF[id]
+/** Whether a post or pane reaches out to the block beside it: its own kind, or anything whole and solid. */
+function joinsOn(kind, nid) {
+  return OCC[nid] === 1 || SHAPE_OF[nid] === kind || (kind === 'pane' && (nid === GLASS || nid === TINTED))
+}
 
 // ---------- noise ----------
 
@@ -496,6 +410,8 @@ export class World {
     this.chunks = new Map()
     /** chunkKey -> Map(localIndex -> blockId) */
     this.edits = new Map()
+    /** What single blocks remember (facing, open or shut, text...): a BlockStates the game attaches. See blockstate.js. */
+    this.states = null
     if (savedEdits && typeof savedEdits === 'object') {
       for (const [k, list] of Object.entries(savedEdits)) {
         if (!Array.isArray(list)) continue
@@ -596,9 +512,10 @@ export class World {
 
   /**
    * Returns { now, later }: the chunk to remesh at once, and its neighbours, whose
-   * light may have changed. null if nothing changed.
+   * light may have changed. null if nothing changed. `state` is what the new block starts out
+   * remembering (see blockstate.js), such as `{ f: 2 }` for a stair that faces south.
    */
-  set(x, y, z, id) {
+  set(x, y, z, id, state = null) {
     if (y < 0 || y >= H) return null
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS)
     const key = chunkKey(cx, cz)
@@ -607,9 +524,51 @@ export class World {
     const i = idx(x - cx * CS, y, z - cz * CS)
     if (c.data[i] === id) return null
     c.data[i] = id
+    // what a block remembered goes with it, and a new block can start with something to remember
+    if (this.states) {
+      if (this.states.size) this.states.delete(x, y, z)
+      if (state) this.states.set(x, y, z, state)
+    }
     let m = this.edits.get(key)
     if (!m) this.edits.set(key, (m = new Map()))
     m.set(i, id)
+    const later = []
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue
+        const n = this.getChunk(cx + dx, cz + dz)
+        if (n) { n.dirty = true; later.push(n) }
+      }
+    c.dirty = true
+    return { now: c, later }
+  }
+
+  /**
+   * The boxes (in the block's own 0 to 1 space) filling the shaped block at a position, or null if it
+   * isn't one. A door's top reads what its bottom remembers; posts and panes join on to what's beside them.
+   * With `collision`, the boxes that stop you instead of the ones that are drawn.
+   */
+  shapeAt(x, y, z, collision = false) {
+    const id = this.get(x, y, z)
+    const kind = SHAPE_OF[id]
+    if (!kind) return null
+    const st = this.states
+    const sy = kind === 'door' && id === DOOR_TOP ? y - 1 : y
+    const f = st ? st.facing(x, sy, z) : 0, v = st ? st.variant(x, sy, z) : 0
+    let near = null
+    if (kind === 'post' || kind === 'pane') near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
+    return boxesFor(kind, f, v, near, collision)
+  }
+
+  /**
+   * Marks the chunk holding a block (and its neighbours, for light) to be meshed again, as set() does,
+   * for when only what the block remembers changed. Returns { now, later } or null if that land isn't loaded.
+   */
+  touch(x, y, z) {
+    if (y < 0 || y >= H) return null
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS)
+    const c = this.chunks.get(chunkKey(cx, cz))
+    if (!c) return null
     const later = []
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++) {
@@ -998,6 +957,9 @@ const regAtt = new Uint8Array(RCELLS)
 const colTop = new Int32Array(LAYER)
 /** The glowing cells found while filling the region, in index order. */
 const glowCells = new Int32Array(RCELLS)
+/** The cells of blocks that stop light without hiding what's beside them (slabs, stairs, doors), and the light they are given. */
+const stopCells = new Int32Array(RCELLS)
+const stopLight = new Uint8Array(RCELLS * 2)
 const ridx = (rx, y, rz) => (y * RZ + rz) * RX + rx
 const GLOW = new Uint8Array(BLOCKS.length)
 /** 1 where sunlight falls straight through a block at full strength. */
@@ -1034,7 +996,7 @@ function computeLight(nb) {
   const ids = regIds, att = regAtt, sky = regSky, blk = regBlk, q = queue
   // copy the blocks in, a row of x at a time (missing neighbours count as stone), noting what glows
   sky.fill(0)
-  let glowing = 0, ri = 0
+  let glowing = 0, stopping = 0, ri = 0
   for (let y = 0; y < H; y++)
     for (let rz = 0; rz < RZ; rz++) {
       const oz = rz < M ? -1 : rz < M + CS ? 0 : 1, lz = rz - M - oz * CS
@@ -1053,6 +1015,7 @@ function computeLight(nb) {
           const g = GLOW[id]
           blk[ri] = g
           if (g) glowCells[glowing++] = ri
+          if (STOPS[id]) stopCells[stopping++] = ri
         }
       }
     }
@@ -1079,6 +1042,31 @@ function computeLight(nb) {
   propagate(sky, 0, tail)
   for (let k = 0; k < glowing; k++) q[k] = glowCells[k]
   propagate(blk, 0, glowing)
+  if (stopping) lightStoppers(stopping)
+}
+
+/**
+ * Light doesn't get into a block that stops it, so its own cell would stay dark and darken the faces of
+ * whatever stands beside it. Each such cell takes the brightest light among the cells around it instead
+ * (worked out for all of them first, so the order doesn't matter). Nothing spreads on from it.
+ */
+function lightStoppers(count) {
+  const sky = regSky, blk = regBlk
+  for (let k = 0; k < count; k++) {
+    const i = stopCells[k]
+    const rx = i & (RX - 1), rz = (i >> XBITS) & (RZ - 1)
+    let s = 0, b = 0
+    const look = (n) => { if (!STOPS[regIds[n]]) { if (sky[n] > s) s = sky[n]; if (blk[n] > b) b = blk[n] } }
+    if (rx !== RX - 1) look(i + 1)
+    if (rx !== 0) look(i - 1)
+    if (rz !== RZ - 1) look(i + RX)
+    if (rz !== 0) look(i - RX)
+    if (i < RCELLS - LAYER) look(i + LAYER)
+    if (i >= LAYER) look(i - LAYER)
+    stopLight[k * 2] = s
+    stopLight[k * 2 + 1] = b
+  }
+  for (let k = 0; k < count; k++) { sky[stopCells[k]] = stopLight[k * 2]; blk[stopCells[k]] = stopLight[k * 2 + 1] }
 }
 
 // ---------- meshing ----------
@@ -1197,6 +1185,47 @@ function grow(a) {
   return b
 }
 
+/** Room for the most floats one shaped block can write: ten boxes of six faces. */
+const SHAPED_FLOATS = 10 * 6 * 6 * FLOATS
+const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
+
+/**
+ * Writes the faces of the shaped block at (wx, wy, wz), whose cell in the light region is `ri`, from
+ * `n` on in `out`; returns where the next vertex goes. Each box face is flat shaded with the brightest
+ * light of its own cell and the one it looks into, and its picture is laid on by where the face is in
+ * the cell, so a slab's side shows half a plank and a door's edge a thin strip of its picture.
+ */
+function meshShaped(out, n, world, wx, wy, wz, id, ri) {
+  const boxes = world.shapeAt(wx, wy, wz)
+  if (!boxes) return n
+  const ids = regIds, sky = regSky, blk = regBlk
+  for (const b of boxes) {
+    for (let f = 0; f < 6; f++) {
+      const dir = DIRS[f], a = FACE_AXIS[f]
+      const plane = dir[a] > 0 ? b[a + 3] : b[a]
+      const ny = wy + dir[1], fi = ri + FACE_OFF[f]
+      // a face lying on the edge of the cell is hidden by an opaque block just past it
+      if ((dir[a] > 0 ? plane >= 1 : plane <= 0) && (ny < 0 || (ny < H && OCC[ids[fi]]))) continue
+      let s = sky[ri], l = blk[ri]
+      if (ny >= H) s = 15
+      else if (ny >= 0) { if (sky[fi] > s) s = sky[fi]; if (blk[fi] > l) l = blk[fi] }
+      const tile = BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+      const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
+      const corners = FACES[f].corners
+      for (let m = 0; m < 6; m++) {
+        const c = corners[SPLIT[m]].p
+        const qx = c[0] ? b[3] : b[0], qy = c[1] ? b[4] : b[1], qz = c[2] ? b[5] : b[2]
+        out[n] = wx + qx; out[n + 1] = wy + qy; out[n + 2] = wz + qz
+        out[n + 3] = u0 + (a === 0 ? qz : qx) * du
+        out[n + 4] = v0 + (a === 1 ? qz : 1 - qy) * dv
+        out[n + 5] = SHADE[f * 4 + 3]; out[n + 6] = s / 15; out[n + 7] = l / 15
+        n += 8
+      }
+    }
+  }
+  return n
+}
+
 /** Builds { opaque, water } Float32Arrays of FLOATS per vertex. */
 export function meshChunk(world, chunk) {
   const { cx, cz, data } = chunk
@@ -1252,6 +1281,12 @@ export function meshChunk(world, chunk) {
               opaque[on + 5] = GLOW[id] ? 1.75 : p[1] ? 0.921 : 0.92; opaque[on + 6] = sk; opaque[on + 7] = bl
               on += 8
             }
+          continue
+        }
+
+        if (SHAPED[id]) {
+          while (on + SHAPED_FLOATS > opaque.length) opaque = scratchOpaque = grow(opaque)
+          on = meshShaped(opaque, on, world, x0 + x, y, z0 + z, id, ri)
           continue
         }
 
@@ -1396,6 +1431,38 @@ function rng(seed) {
 
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k, c[3] ?? 255]
 const NONE = [0, 0, 0, 0]
+
+/**
+ * The hand tools are drawn pixel by pixel in Pixel Studio (kit "VV tools") and every one fills the same
+ * diagonal, handle end at the bottom left, head or tip at the top right. In the grids: i is the outline,
+ * a-d the wooden handle (dark to light) and e-h the head (dark to light). `head` is the tier's colour.
+ */
+const TOOL_GRIDS = {
+  shovel: [
+    '................', '..........iiii..', '.........ihggfi.', '........ihggffi.', '.......ihggfffi.', '......iiggfffei.',
+    '........ifffei..', '.......iaifei...', '......ici.ii....', '.....ici..i.....', '....ici.........', '...ici..........',
+    '..ici...........', '.ici............', 'ici.............', '.i..............',
+  ],
+  pick: [
+    '................', '................', '....iiiiii......', '...ihhggggii....', '....iiiiggggi...', '........iiffi...',
+    '........iciffi..', '.......iciiffi..', '......ici..ifi..', '.....ici...ifi..', '....ici....iei..', '...ici.....iei..',
+    '..ici.......i...', '.ici............', 'ici.............', '.i..............',
+  ],
+  axe: [
+    '........i.......', '.......ihi......', '......ihggi.....', '.....ihggfi.....', '....ihggfffi....', '.....igfffei....',
+    '......iifeeei...', '.......iceei....', '......iciii.....', '.....ici........', '....ici.........', '...ici..........',
+    '..ici...........', '.ici............', 'ici.............', '.i..............',
+  ],
+  sword: [
+    '................', '................', '...........iii..', '..........ihgi..', '.........ihgfi..', '........ihgfi...',
+    '.......ihgfi....', '......ihgfi.....', '..i..ihgfi......', '.iciihgfi.......', '..icigfi........', '...icii.........',
+    '..icici.........', '.ici.ici........', 'ici...i.........', '.i..............',
+  ],
+}
+
+const HANDLE_TONES = { a: [74, 48, 28], b: [110, 74, 42], c: [150, 104, 60], d: [184, 134, 80] }
+const HEAD_TONES = { e: 0.62, f: 0.86, g: 1.12, h: 1.4 }
+
 
 // stem shapes for plants: true where a pixel is part of the stalk
 const grassBlade = (x, y, t) => t.blades.some(([bx, h, lean]) => y >= 16 - h && Math.round(bx + (16 - y) * lean) === x)
@@ -1877,8 +1944,10 @@ const PAINTERS = [
   // 115 stick
   (x, y, r) => {
     const s2 = x + y
-    if (s2 === 16 && y >= 2 && y <= 13) return mul(x > 8 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
-    if (s2 === 17 && y >= 3 && y <= 13) return [80, 54, 32, 255]
+    // two pixels thick, like the handles of the tools, with a dark edge
+    if ((s2 === 15 || s2 === 16) && y >= 2 && y <= 13) return mul(s2 === 15 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
+    if (s2 === 17 && y >= 3 && y <= 14) return [80, 54, 32, 255]
+    if (s2 === 14 && y >= 1 && y <= 12) return [80, 54, 32, 255]
     return NONE
   },
   // 116 wooden pick
@@ -1959,49 +2028,89 @@ const PAINTERS = [
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inLump(x + dx, y + dy)) return [16, 14, 18, 255]
     return NONE
   },
+  // 137 wooden door, lower half: a dark frame round boards, an inset panel and a brass knob
+  (x, y, r) => {
+    if (x >= 11 && x <= 12 && y >= 2 && y <= 3) return mul([222, 182, 70], y === 2 ? 1.1 : 0.85)
+    if (x <= 1 || x >= 14 || y >= 14) return mul([108, 72, 42], 0.9 + r() * 0.15)
+    const inset = x >= 3 && x <= 12 && y >= 4 && y <= 12
+    if (inset && (x === 3 || y === 4)) return mul([112, 76, 46], 1)
+    if (inset && (x === 12 || y === 12)) return mul([214, 166, 108], 1)
+    return mul(inset ? [168, 120, 72] : [184, 134, 82], 0.9 + r() * 0.14 + (x % 4 === 0 ? -0.08 : 0))
+  },
+  // 138 wooden door, upper half: the same frame round four small panes of glass and a panel below
+  (x, y, r) => {
+    if (x <= 1 || x >= 14 || y <= 1) return mul([108, 72, 42], 0.9 + r() * 0.15)
+    const window = x >= 3 && x <= 12 && y >= 3 && y <= 8
+    if (window) {
+      if (x === 7 || x === 8 || y === 5) return mul([108, 72, 42], 1)
+      return mul([156, 204, 224], 0.9 + r() * 0.12 + ((x + y) % 5 === 0 ? 0.18 : 0))
+    }
+    const inset = x >= 3 && x <= 12 && y >= 10
+    if (inset && (x === 3 || y === 10)) return mul([112, 76, 46], 1)
+    return mul(inset ? [168, 120, 72] : [184, 134, 82], 0.9 + r() * 0.14)
+  },
+  // 139 ladder: two rails and three rungs, with the wall showing through (see-through pixels are cut out)
+  (x, y, r) => {
+    const rail = (x >= 1 && x <= 2) || (x >= 13 && x <= 14)
+    const rung = x >= 3 && x <= 12 && (y === 2 || y === 3 || y === 7 || y === 8 || y === 12 || y === 13)
+    if (rail) return mul([152, 106, 62], (x === 1 || x === 13 ? 1.12 : 0.88) + r() * 0.1)
+    if (rung) return mul([194, 144, 88], (y === 2 || y === 7 || y === 12 ? 1.1 : 0.85) + r() * 0.1)
+    return NONE
+  },
+  // 140 glass pane: a pale frame round clear glass with a few glints (the clear pixels are cut out)
+  (x, y, r) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return mul([186, 222, 236], 0.92 + r() * 0.1)
+    if ((x + y) % 8 === 3 && x >= 2 && x <= 13 && y >= 2 && y <= 13) return [232, 246, 252, 255]
+    return NONE
+  },
 ]
 
-/** An axe or shovel, handle from the bottom left, head at the top right. */
-function toolSprite(kind, head) {
-  const handle = (x, y) => (x + y === 13 || x + y === 14) && y >= 5 && y <= 14 && x >= 0
-  const atHead = kind === 'axe'
-    ? (x, y) => {
-        // a wedge sticking out from the top of the handle, widening to its cutting edge
-        const dp = (x - 9.5 + (y - 4.5)) / Math.SQRT2, dh = (x - 9.5 - (y - 4.5)) / Math.SQRT2
-        return (dp >= 0 && dp <= 4.6 && Math.abs(dh) <= 1.1 + dp * 0.5) || (dp < 0 && dp >= -1.6 && Math.abs(dh) <= 0.9)
-      }
-    : (x, y) => Math.abs(x - 11.5) + Math.abs(y - 3.5) <= 2.8
-  const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (handle(x, y) || atHead(x, y))
+/**
+ * The first-person hand, drawn in Pixel Studio (kit "VV hand"): the back of a fist and a sleeve with a leather
+ * cuff. They go on the faces of two small boxes in `renderHand`. Letters: a-d skin, e-h sleeve, i-k cuff.
+ */
+const HAND_GRIDS = {
+  fist: [
+    'ddccccccccccccbb', 'dcccccccccccccbb', 'cccccccccccccbbb', 'cccccccccccccbbb',
+    'cccccccccccbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'ccccccccccbbbbbb',
+    'ccccccccccbbbbbb', 'ccccccccccbbbbbb', 'cccccccccbbbbbbb', 'ccccccbbbbbbbbbb',
+    'bbbbbbbbbbbbbbbb', 'bbbbbbbbbbbbbbba', 'bbbbbbbbbbbbbaaa', 'bbbbbbbbbaaaaaaa',
+  ],
+  sleeve: [
+    'ggfffeeffggfffee', 'hgfffeeffhgfffee', 'ggfffeeffggfffee', 'ggfffeeffggfffee',
+    'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe', 'eggfffeeffggfffe',
+    'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff', 'eeggfffeeffggfff',
+    'eeeeeeeeeeeeeeee', 'kkkkkkkkkkkkkkkk', 'jjjjjjjjjjjjjjjj', 'iiiiiiiiiiiiiiii',
+  ],
+}
+const HAND_COLORS = {
+  a: [138, 74, 52], b: [184, 105, 74], c: [220, 148, 104], d: [248, 196, 150],
+  e: [34, 47, 85], f: [52, 80, 140], g: [79, 122, 192], h: [134, 174, 228],
+  i: [107, 74, 42], j: [150, 104, 60], k: [196, 154, 100],
+}
+const handPainter = (rows) => (x, y) => [...HAND_COLORS[rows[y][x]], 255]
+/** The two hand tiles, added after every other tile so no existing tile number moves. */
+export const HAND_TILES = { fist: PAINTERS.length, sleeve: PAINTERS.length + 1 }
+PAINTERS.push(handPainter(HAND_GRIDS.fist), handPainter(HAND_GRIDS.sleeve))
+
+function gridPainter(rows, head) {
   return (x, y, r) => {
-    if (atHead(x, y)) return mul(head, (atHead(x - 1, y - 1) ? 0.85 : 1.2) + r() * 0.1)
-    if (handle(x, y)) return mul((x + y) === 13 ? [150, 104, 60] : [110, 74, 42], 0.9 + r() * 0.15)
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (filled(x + dx, y + dy)) return [24, 20, 26, 255]
-    return NONE
+    const c = rows[y][x]
+    if (c === '.') return NONE
+    if (c === 'i') return [24, 20, 26, 255]
+    if (HEAD_TONES[c]) return mul(head, HEAD_TONES[c] + r() * 0.06)
+    return mul(HANDLE_TONES[c], 0.95 + r() * 0.1)
   }
 }
 
-/** A short sword, tip at the top right: blade, a bright edge, a brass guard, a wrapped grip. */
+/** An axe or shovel, handle from the bottom left, head at the top right. */
+function toolSprite(kind, head) {
+  return gridPainter(TOOL_GRIDS[kind], head)
+}
+
+/** A short sword, tip at the top right, with a brass-coloured guard. */
 function blade(metal) {
-  const kind = (x, y) => {
-    if (x < 0 || y < 0 || x > 15 || y > 15) return null
-    const s = x + y, d = x - y
-    if (y >= 1 && y <= 9 && (s === 15 || s === 16) && x <= 14) return 'B'
-    if (y >= 1 && y <= 9 && s === 14 && x >= 5) return 'L'
-    if (d === -5 && x >= 3 && x <= 7) return 'G'
-    if (s === 15 && y >= 11 && y <= 13) return 'H'
-    if ((x === 1 && (y === 13 || y === 14)) || (x === 2 && y === 14)) return 'P'
-    return null
-  }
-  return (x, y, r) => {
-    const k = kind(x, y)
-    if (k === 'B') return mul(metal, 0.85 + r() * 0.1)
-    if (k === 'L') return mul(metal, 1.25)
-    if (k === 'G') return mul([206, 164, 72], 0.9 + r() * 0.15)
-    if (k === 'H') return mul(y % 2 ? [120, 70, 40] : [80, 46, 30], 1)
-    if (k === 'P') return mul(metal, 0.75)
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (kind(x + dx, y + dy)) return [24, 20, 26, 255]
-    return NONE
-  }
+  return gridPainter(TOOL_GRIDS.sword, metal)
 }
 
 /** A steak with a little bone sticking out: meat and a paler marbling. */
@@ -2047,32 +2156,7 @@ function robe(c) {
 }
 
 function pick(head) {
-  // Measured from where the head meets the handle (11, 5): `a` runs along the head (towards
-  // bottom-right), `b` along the handle (positive towards the top-right).
-  const at = (x, y) => {
-    const dx = x + 0.5 - 11, dy = y + 0.5 - 5
-    return [(dx + dy) / Math.SQRT2, (dx - dy) / Math.SQRT2]
-  }
-  const isHead = (x, y) => {
-    const [a, b] = at(x, y)
-    const mid = 0.6 - a * a * 0.07 // curves back towards the handle at both tips
-    return Math.abs(a) <= 6.3 && Math.abs(b - mid) <= 1.35 * (1 - Math.abs(a) / 10)
-  }
-  const isHandle = (x, y) => {
-    const [a, b] = at(x, y)
-    return b <= -0.4 && b >= -10.5 && Math.abs(a) <= 0.85
-  }
-  const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (isHead(x, y) || isHandle(x, y))
-  return (x, y, r) => {
-    if (isHead(x, y)) {
-      const [, b] = at(x, y)
-      return mul(head, 0.8 + (b > 0.6 ? 0.3 : 0) + r() * 0.12) // lighter along the top edge
-    }
-    if (isHandle(x, y)) return mul([138, 94, 56], 0.85 + r() * 0.2)
-    // a dark outline so it reads clearly when small
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (filled(x + dx, y + dy)) return [28, 22, 26, 255]
-    return NONE
-  }
+  return gridPainter(TOOL_GRIDS.pick, head)
 }
 
 function fur(base, tuft, stripes) {

@@ -9,8 +9,9 @@
 // and work the same way, with Shift+click moving things between it and your bag.
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
-import { RECIPES, matchRecipe, recipeSize, layout } from './recipes.js'
+import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
 import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
+import { displayName } from './itemextra.js'
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag)
@@ -24,7 +25,7 @@ const isEmpty = (s) => !s || !s.count || s.id === AIR
 export class Inventory {
   /**
    * @param {HTMLElement} root the game's root element
-   * @param {{ survival: any, icon(canvas: HTMLCanvasElement, id: number): void, dropAtFeet(id: number, n: number, wear: number): void,
+   * @param {{ survival: any, icon(canvas: HTMLCanvasElement, id: number): void, dropAtFeet(id: number, n: number, wear: number, extra?: object): void,
    *   crafted(id: number): void, sound(kind: string, mat?: string): void, changed(): void, slot(): number }} host
    */
   constructor(root, host) {
@@ -45,6 +46,8 @@ export class Inventory {
     this.cursorEl.firstChild.width = this.cursorEl.firstChild.height = 32
     this.el.append(this.bookEl, this.card, this.cursorEl)
     root.append(this.el)
+    // the window or the panel changed size: the book may or may not fit beside the card now
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.el)
     this.el.addEventListener('contextmenu', (e) => e.preventDefault())
     this.el.addEventListener('mousemove', (e) => this.follow(e))
     this.el.addEventListener('mousedown', (e) => {
@@ -53,7 +56,7 @@ export class Inventory {
       e.preventDefault()
       if (!this.cursor) return
       const n = e.button === 2 ? 1 : this.cursor.count
-      this.host.dropAtFeet(this.cursor.id, n, this.cursor.wear)
+      this.host.dropAtFeet(this.cursor.id, n, this.cursor.wear, this.cursor.extra)
       this.cursor.count -= n
       if (!this.cursor.count) this.cursor = null
       this.render()
@@ -129,8 +132,8 @@ export class Inventory {
 
   giveBack(s) {
     let left = s.count
-    while (left > 0 && this.host.survival.add(s.id, s.wear || 0)) left--
-    if (left > 0) this.host.dropAtFeet(s.id, left, s.wear || 0)
+    while (left > 0 && this.host.survival.add(s.id, s.wear || 0, s.extra)) left--
+    if (left > 0) this.host.dropAtFeet(s.id, left, s.wear || 0, s.extra)
   }
 
   follow(e) {
@@ -184,10 +187,10 @@ export class Inventory {
       if (!c) {
         if (isEmpty(s)) return
         const k = Math.ceil(s.count / 2)
-        this.cursor = { id: s.id, count: k, wear: s.wear || 0 }
+        this.cursor = { id: s.id, count: k, wear: s.wear || 0, ...(s.extra ? { extra: s.extra } : {}) }
         s.count -= k
         if (!s.count) arr[i] = empty()
-      } else if (isEmpty(s)) { arr[i] = { id: c.id, count: 1, wear: c.wear || 0 }; if (!--c.count) this.cursor = null }
+      } else if (isEmpty(s)) { arr[i] = { id: c.id, count: 1, wear: c.wear || 0, ...(c.extra ? { extra: c.extra } : {}) }; if (!--c.count) this.cursor = null }
       else if (s.id === c.id && s.count < stackOf(s.id)) { s.count++; if (!--c.count) this.cursor = null }
     }
     this.after()
@@ -321,7 +324,7 @@ export class Inventory {
         bar.style.background = left > 0.5 ? '#6fd16f' : left > 0.2 ? '#e8c44a' : '#e0584a'
         b.append(bar)
       }
-      b.title = BLOCKS[s.id].name + (t ? ` (${t.uses - (s.wear || 0)} uses left)` : '')
+      b.title = displayName(s, BLOCKS[s.id].name) + (t ? ` (${t.uses - (s.wear || 0)} uses left)` : '')
     }
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.clickSlot(arr, i, e) })
     b.addEventListener('mouseenter', () => { this.hover = { arr, i } })
@@ -348,6 +351,27 @@ export class Inventory {
     // the recipe book
     this.bookEl.hidden = !this.book || !!this.container
     if (!this.bookEl.hidden) this.renderBook()
+    this.fit()
+  }
+
+  /**
+   * Makes the window fit the panel. The recipe book sits beside the crafting window when there is room for both;
+   * in a narrow panel it would be squeezed until its names were cut off, so it becomes a sheet over the lower part
+   * (the crafting grid stays in view above it). And if the window itself is bigger than the panel, it is shrunk
+   * to fit (--fit, never below a third of the size) instead of being cut off.
+   */
+  fit() {
+    if (!this.open) return
+    const el = this.el
+    el.style.setProperty('--fit', '1') // measure at full size, side by side, whatever the last answer was
+    el.classList.remove('vv-stack')
+    const gap = 10, pad = 16 // .vv-inv's gap and its padding on both sides
+    const card = this.card.getBoundingClientRect()
+    const book = this.bookEl.hidden ? null : this.bookEl.getBoundingClientRect()
+    const stack = !!book && el.clientWidth < card.width + book.width + gap + pad
+    el.classList.toggle('vv-stack', stack)
+    const fit = Math.min(1, (el.clientWidth - pad) / card.width, (el.clientHeight - pad) / card.height)
+    el.style.setProperty('--fit', String(Number.isFinite(fit) && fit > 0 ? Math.max(0.35, fit) : 1))
   }
 
   /** A chest's slots, or a furnace's three with its fire and progress. */
@@ -411,8 +435,39 @@ export class Inventory {
 
   renderBook() {
     const list = el('div', 'vv-blist')
+    const find = this.find || (this.find = { query: '', mode: 'makes', group: '' })
+    // search, "makes" or "uses", and a button for each group of recipes
+    const bar = el('div', 'vv-bsearch')
+    const input = el('input')
+    input.type = 'text'
+    input.placeholder = find.mode === 'uses' ? 'What uses…' : 'Search recipes…'
+    input.value = find.query
+    input.addEventListener('mousedown', (e) => e.stopPropagation())
+    input.addEventListener('keydown', (e) => e.stopPropagation())
+    input.addEventListener('input', () => { find.query = input.value; this.fillBook(list, find) })
+    const chips = el('div', 'vv-bchips')
+    const chip = (text, on, click, title) => {
+      const b = el('button', 'vv-btn vv-small' + (on ? ' vv-on' : ''), text)
+      if (title) b.title = title
+      b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); click(); this.renderBook() })
+      chips.append(b)
+    }
+    chip('Makes', find.mode === 'makes', () => { find.mode = 'makes' }, 'Search by what a recipe makes')
+    chip('Uses', find.mode === 'uses', () => { find.mode = 'uses' }, 'Search by what a recipe needs')
+    chip('All', !find.group, () => { find.group = '' })
+    for (const g of recipeGroups()) chip(g, find.group === g, () => { find.group = g })
+    bar.append(input, chips)
+    this.fillBook(list, find)
+    this.bookEl.replaceChildren(el('div', 'vv-invhead', 'Recipe book'), bar, list)
+  }
+
+  /** Fills the recipe list for the current search, what you can make first within each group. */
+  fillBook(list, find) {
+    list.replaceChildren()
     let group = ''
-    const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
+    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name))
+    const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).filter((x) => shown.has(x.r)).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
+    if (!sorted.length) list.append(el('div', 'vv-invnote', 'No recipe matches that.'))
     for (const { r, ok } of sorted) {
       if (r.group !== group) { group = r.group; list.append(el('div', 'vv-cgroup', group)) }
       const big = recipeSize(r) > this.size
@@ -437,6 +492,5 @@ export class Inventory {
       row.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); if (ok) this.fill(r) })
       list.append(row)
     }
-    this.bookEl.replaceChildren(el('div', 'vv-invhead', 'Recipe book'), list)
   }
 }

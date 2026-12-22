@@ -175,9 +175,11 @@ export const CSS = `
 .vv-palette { position: absolute; inset: 0; display: flex; overflow: auto; background: rgb(8 12 20 / 0.6); z-index: 4; }
 .vv-palette[hidden] { display: none; }
 .vv-palette .vv-card { background: rgb(18 24 36 / 0.92); border: 1px solid rgb(255 255 255 / 0.12); border-radius: 10px;
-  max-width: min(560px, calc(100% - 16px)); }
-.vv-ptitle { font-weight: 600; margin-bottom: 10px; color: #ffe08a; }
-.vv-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+  width: min(560px, calc(100% - 16px)); max-width: none; }
+.vv-ptitle { font-weight: 600; margin-bottom: 8px; color: #ffe08a; }
+.vv-psearch { width: 100%; box-sizing: border-box; margin-bottom: 10px; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 6px 10px; font: inherit; }
+.vv-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.vv-pick[hidden] { display: none; }
 .vv-pick { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; cursor: pointer;
   background: rgb(255 255 255 / 0.05); border: 1px solid rgb(255 255 255 / 0.08); border-radius: 6px; color: #fff; font: inherit; font-size: 11px; }
 .vv-pick:hover { background: rgb(255 224 138 / 0.18); border-color: #ffe08a; }
@@ -226,13 +228,19 @@ export const CSS = `
 .vv-inv { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 10px;
   padding: 8px; box-sizing: border-box; overflow: auto; background: rgb(6 9 16 / 0.55); }
 .vv-inv[hidden] { display: none; }
-.vv-invcard, .vv-book { zoom: var(--sc); background: rgb(22 28 40 / 0.96); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 10px;
+.vv-invcard, .vv-book { zoom: calc(var(--sc) * var(--fit, 1)); background: rgb(22 28 40 / 0.96); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 10px;
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.5); padding: 12px; }
-.vv-invcard { display: flex; flex-direction: column; gap: 6px; }
-.vv-book { width: 260px; max-height: calc(100cqh / var(--sc) - 40px); overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.vv-invcard { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.vv-book { width: 260px; max-height: calc(100cqh / (var(--sc) * var(--fit, 1)) - 40px); overflow: auto; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+/* a panel too narrow for the book beside the card (see Inventory.fitBook): a sheet over the lower part, the crafting grid still in view above */
+.vv-inv.vv-stack { align-items: flex-start; }
+.vv-inv.vv-stack .vv-book { position: absolute; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: calc(54cqh / (var(--sc) * var(--fit, 1))); z-index: 3; }
 .vv-book[hidden] { display: none; }
+.vv-bsearch { display: flex; flex-direction: column; gap: 6px; }
+.vv-bsearch input { background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: inherit; padding: 4px 8px; font: inherit; }
+.vv-bchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .vv-invhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: #ffe08a; font-size: 13px; }
-.vv-invhead .vv-on { border-color: #ffe08a; }
+.vv-invhead .vv-on, .vv-bchips .vv-on { border-color: #ffe08a; }
 .vv-invtop { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
 .vv-craftrow { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .vv-cgrid { display: grid; gap: 3px; }
@@ -254,7 +262,7 @@ export const CSS = `
 .vv-islot i, .vv-slot i { position: absolute; left: 8%; bottom: 3px; height: 3px; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); }
 .vv-slot i[hidden] { display: none; }
 .vv-invhelp { font-size: 10.5px; opacity: 0.5; text-align: center; max-width: 380px; margin: 2px auto 0; }
-.vv-icursor { position: absolute; width: 40px; height: 40px; translate: -50% -50%; pointer-events: none; zoom: var(--sc); z-index: 2; }
+.vv-icursor { position: absolute; width: 40px; height: 40px; translate: -50% -50%; pointer-events: none; zoom: calc(var(--sc) * var(--fit, 1)); z-index: 2; }
 .vv-icursor[hidden] { display: none; }
 .vv-icursor canvas { width: 100%; height: 100%; image-rendering: pixelated; filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.6)); }
 .vv-blist { display: flex; flex-direction: column; gap: 4px; }

@@ -3,16 +3,9 @@ import {
   CS, H, WATER, MOSS, SAND, SNOW, GLOWMOSS, MIREMOSS, MUD, ASH, BASALT, DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, BLOSSOMS,
   ASHLANDS, MIRE, solid, FACES, tileUV, SWEETBERRY, GLOWSHROOM, GOLDGRAIN, LILY, CHARWOOD, VENISON, FLUFF, REEDS,
 } from './world.js'
+import { SPECIES, bodyBlocked, moveBody } from './mobs.js'
 
-export const SPECIES = [
-  { name: 'Puffkin', hp: 6, drops: [[FLUFF, 1, 2]], food: SWEETBERRY, fur: 25, face: 26, biomes: [FOREST, MEADOW, BLOSSOMS], ground: [MOSS], size: 0.62, speed: 2.0, voice: 1 },
-  { name: 'Glimmerkit', hp: 6, drops: [[FLUFF, 1, 1], [GLOWSHROOM, 0, 1]], food: GLOWSHROOM, fur: 43, face: 44, biomes: [GLOWCAP], ground: [GLOWMOSS], size: 0.5, speed: 2.6, voice: 1.2 },
-  { name: 'Snowmote', hp: 6, drops: [[FLUFF, 1, 2]], food: SWEETBERRY, fur: 27, face: 28, biomes: [TUNDRA], ground: [SNOW], size: 0.52, speed: 2.4, voice: 1.35 },
-  { name: 'Dunehopper', hp: 8, drops: [[VENISON, 1, 1]], food: GOLDGRAIN, fur: 29, face: 30, biomes: [DESERT], ground: [SAND], size: 0.58, speed: 2.8, voice: 0.8 },
-  { name: 'Mirefrog', hp: 3, drops: [[REEDS, 1, 2]], food: LILY, model: 'frog', fur: 73, face: 74, biomes: [MIRE], ground: [MIREMOSS, MUD], size: 0.5, height: 0.36, speed: 2.4, hop: 6, voice: 1, call: 'croak' },
-  { name: 'Cinderbeetle', hp: 10, drops: [[CHARWOOD, 1, 2]], food: CHARWOOD, model: 'beetle', fur: 75, face: 76, biomes: [ASHLANDS], ground: [ASH, BASALT], size: 0.55, height: 0.34, speed: 1.6, hop: 0, voice: 1, call: 'click' },
-  { name: 'Lopehorn', hp: 12, drops: [[VENISON, 1, 3]], food: GOLDGRAIN, model: 'deer', fur: 77, face: 78, biomes: [FOREST, MEADOW, TUNDRA], ground: [MOSS, SNOW], size: 0.85, height: 1.3, speed: 3.1, hop: 0, flee: 7, voice: 0.7, call: 'snort', rare: 0.35 },
-]
+export { SPECIES }
 
 const MAX = 22
 const PET_NAMES = ['Pip', 'Bramble', 'Moss', 'Tuft', 'Fig', 'Clover', 'Nib', 'Pebble', 'Sorrel', 'Wick', 'Biscuit', 'Juniper', 'Tansy', 'Burr']
@@ -34,22 +27,11 @@ export class Creatures {
   // ---------- physics ----------
 
   blocked(c, pos) {
-    const hw = c.sp.size * 0.45, h = c.sp.height ?? c.sp.size * 0.9
-    const x0 = Math.floor(pos[0] - hw), x1 = Math.floor(pos[0] + hw - 1e-7)
-    const y0 = Math.floor(pos[1]), y1 = Math.floor(pos[1] + h - 1e-7)
-    const z0 = Math.floor(pos[2] - hw), z1 = Math.floor(pos[2] + hw - 1e-7)
-    for (let y = y0; y <= y1; y++)
-      for (let z = z0; z <= z1; z++)
-        for (let x = x0; x <= x1; x++) if (solid(this.world.get(x, y, z))) return true
-    return false
+    return bodyBlocked(this.world, pos, c.sp.size * 0.45, c.sp.height ?? c.sp.size * 0.9)
   }
 
   moveAxis(c, axis, amount) {
-    const before = c.pos[axis]
-    c.pos[axis] += amount
-    if (!this.blocked(c, c.pos)) return false
-    c.pos[axis] = before
-    return true
+    return moveBody(this.world, c.pos, axis, amount, c.sp.size * 0.45, c.sp.height ?? c.sp.size * 0.9)
   }
 
   // ---------- life ----------

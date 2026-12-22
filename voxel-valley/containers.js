@@ -10,6 +10,7 @@ import {
   VENISON, ROAST, TROUT, EEL, GRILLED, SAND, GLASS, RUBBLE, STONE, CLAY, BRICK, MUD,
 } from './world.js'
 import { stackOf } from './survival.js'
+import { cleanExtra, saveSlot } from './itemextra.js'
 
 export const CHEST_SLOTS = 27
 /** A furnace's slots: what it's smelting, what it burns, and what it made. */
@@ -111,12 +112,12 @@ export function furnaceLevels(f) {
   return { fire: f.burn > 0 && f.burnMax > 0 ? Math.min(1, f.burn / f.burnMax) : 0, done: Math.min(1, f.progress / SMELT_TIME) }
 }
 
-/** Empties a container, returning what was in it as [id, count, wear] (for spilling into the world). */
+/** Empties a container, returning what was in it as [id, count, wear, extra] (for spilling into the world). */
 export function takeAll(c) {
   const out = []
   for (let i = 0; i < c.slots.length; i++) {
     const s = c.slots[i]
-    if (!isEmpty(s)) out.push([s.id, s.count, s.wear || 0])
+    if (!isEmpty(s)) out.push(s.extra ? [s.id, s.count, s.wear || 0, s.extra] : [s.id, s.count, s.wear || 0])
     c.slots[i] = empty()
   }
   if (c.kind === 'furnace') Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
@@ -131,7 +132,7 @@ const round = (v) => Math.round(v * 100) / 100
 export function saveContainers(map) {
   const out = {}
   for (const [key, c] of map) {
-    const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : s.wear ? [s.id, s.count, s.wear] : [s.id, s.count])) }
+    const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : saveSlot(s))) }
     // an empty chest needs no saving: it is made again when opened
     if (c.kind === 'furnace') Object.assign(o, { burn: round(c.burn), burnMax: round(c.burnMax), progress: round(c.progress) })
     else if (o.slots.every((s) => s === null)) continue
@@ -144,15 +145,18 @@ const KEY = /^-?\d{1,9},-?\d{1,3},-?\d{1,9}$/
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo)
 
-/** One saved slot back as { id, count, wear }, or null if it isn't a real stack. */
-function loadSlot(v) {
+export { saveSlot }
+
+/** One saved slot back as { id, count, wear }, an empty stack for nothing, or null if it isn't a real stack. */
+export function loadSlot(v) {
   if (v === null || v === undefined || v === 0) return empty()
-  if (!Array.isArray(v) || v.length < 2 || v.length > 3) return null
-  const [id, count, wear = 0] = v
+  if (!Array.isArray(v) || v.length < 2 || v.length > 4) return null
+  const [id, count, wear = 0, extra = null] = v
   if (!Number.isInteger(id) || id <= AIR || !BLOCKS[id] || !Number.isInteger(count) || count < 1 || count > stackOf(id)) return null
   const t = BLOCKS[id].tool
   if (!Number.isInteger(wear) || wear < 0 || (t ? wear >= t.uses : wear !== 0)) return null
-  return { id, count, wear }
+  if (extra !== null && (!t || count !== 1 || !cleanExtra(extra))) return null
+  return extra ? { id, count, wear, extra: cleanExtra(extra) } : { id, count, wear }
 }
 
 /**
