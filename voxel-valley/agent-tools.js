@@ -250,6 +250,10 @@ export function registerTools(api, live = { game: null }) {
       } else if (cmd === 'wait') {
         step(Math.min(10, num(a[0] ?? 1)))
         note = where()
+      } else if (cmd === 'block') {
+        const [x, y, z] = cell(a)
+        const id = game.world.get(x, y, z)
+        note = `${BLOCKS[id]?.name || id} (facing ${game.states.facing(x, y, z)}, variant ${game.states.variant(x, y, z)})`
       } else if (cmd === 'report') {
         const hit = game.raycast(false)
         note = `${where()}, yaw ${game.player.yaw.toFixed(2)}, looking at ${hit ? `${BLOCKS[hit.id].name} ${hit.x},${hit.y},${hit.z} (facing ${game.states.facing(hit.x, hit.y, hit.z)})` : 'nothing'}`
@@ -271,7 +275,7 @@ export function registerTools(api, live = { game: null }) {
       'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
       'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5). ' +
       'script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
-      'tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
+      'block x y z (what is there), tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
     readOnly: false,
     timeoutMs: 60000,
     input: {
