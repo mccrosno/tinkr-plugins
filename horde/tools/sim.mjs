@@ -30,7 +30,7 @@ function scoreChoice(c) {
   }
   // passives: ones that evolve a carried weapon first, then the useful stats
   for (const id of g.wOrder) if (WEAPONS[id].evo.passive === c.id) return c.isNew ? 8 : 4
-  const base = { might: 6, haste: 6, vitality: 5, fortune: 4, reach: 4, growth: 3, swift: 3, magnet: 2 }
+  const base = { might: 6, haste: 6, vitality: 5, fortune: 4, reach: 4, growth: 3, swift: 3, magnet: 2, armor: 5, leech: 3, edge: 3 }
   return (base[c.id] || 2) - c.lv * 0.5
 }
 

@@ -142,6 +142,9 @@ export class Game {
     this.hpMax = h.hp + m.hp + 20 * (p.vitality || 0)
     this.regen = 0.5 + 0.4 * (p.vitality || 0)
     this.crit = 0.05 + 0.06 * (p.fortune || 0) + (h.crit || 0)
+    this.armor = 1 - 0.07 * (p.armor || 0)
+    this.leech = 0.12 * (p.leech || 0)
+    this.critMul = 2 + 0.25 * (p.edge || 0)
     this.xpMul = (1 + 0.08 * (p.growth || 0)) * (1 + m.xp) * (h.xp || 1)
   }
 
@@ -375,7 +378,7 @@ export class Game {
   // ---- Damage ------------------------------------------------------------------------------------------------------------
   hurt(amount) {
     if (this.inv > 0 || this.state !== 'play') return
-    const a = amount * this.dmgScale * (1 + 0.1 * this.heat)
+    const a = amount * this.dmgScale * (1 + 0.1 * this.heat) * this.armor
     this.php -= a
     this.inv = 0.6; this.hurtT = 0.32
     this.addShake(0.45); this.addFreeze(0.04)
@@ -420,7 +423,7 @@ export class Game {
   hit(j, dmg, kx, ky) {
     if (this.ehp[j] <= 0) return 0
     let crit = 0
-    if (Math.random() < this.crit) { dmg *= 2; crit = 1 }
+    if (Math.random() < this.crit) { dmg *= this.critMul; crit = 1 }
     if (this.et[j] === 12 && this.eb[j] === 0) { // the knight's shield soaks most of it until enough has landed
       this.ec[j] += dmg
       dmg *= 0.4
@@ -441,6 +444,7 @@ export class Game {
     const tp = this.et[j], x = this.ex[j], y = this.ey[j], elite = this.eel[j]
     this.kills++
     const xp = EXP[tp] * (elite ? 5 : 1)
+    if (this.leech > 0 && this.php < this.pmax) this.php = Math.min(this.pmax, this.php + this.leech * (elite || isBoss(tp) ? 5 : 1))
     if (isBoss(tp)) {
       for (let k = 0; k < 8; k++) this.addPickup(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, 0, xp / 8)
     } else if (elite) {

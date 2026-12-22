@@ -108,9 +108,12 @@ export const PASSIVES = {
   magnet: { id: 'magnet', name: 'Magnet', icon: 'M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4', text: '+25% pickup range.' },
   vitality: { id: 'vitality', name: 'Vitality', icon: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z', text: '+20 health and a little regeneration.' },
   fortune: { id: 'fortune', name: 'Fortune', icon: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', text: '+6% chance to hit critically.' },
+  armor: { id: 'armor', name: 'Mourning veil', icon: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', text: 'Take 7% less damage.' },
+  leech: { id: 'leech', name: 'Grave chill', icon: 'M12 3c-3 5-6 7-6 11a6 6 0 0 0 12 0c0-4-3-6-6-11zM9 14h6', text: 'Banishing a creature heals you a little.' },
+  edge: { id: 'edge', name: 'Killing edge', icon: 'M4 20L16 8l4-4-1 5-3 3 4 4M7 17l3 3', text: 'Critical hits hit 25% harder.' },
   growth: { id: 'growth', name: 'Growth', icon: 'M12 21V9M12 9c0-4 3-6 7-6 0 4-3 6-7 6zM12 13c0-3-2-5-6-5 0 3 2 5 6 5z', text: '+8% experience.' },
 }
-export const PASSIVE_IDS = ['might', 'haste', 'reach', 'swift', 'magnet', 'vitality', 'fortune', 'growth']
+export const PASSIVE_IDS = ['might', 'haste', 'reach', 'swift', 'magnet', 'vitality', 'fortune', 'growth', 'armor', 'leech', 'edge']
 
 // ---- The chapel: permanent upgrades bought with embers ---------------------------------------------------------------
 // One currency, kept small on purpose: mostly it opens up new things to try, and the stat ranks are modest.
