@@ -10,8 +10,9 @@ import { BLOCKS, CS, MOSS } from './world.js'
 
 const IDLE_MS = 60000
 
-export function registerTools(api) {
+export function registerTools(api, live = { game: null }) {
   let test = null // { game, host, timer }
+  const checkWorld = { id: null, back: null } // the throwaway world vv_panel makes in the open panel
 
   const store = {}
   const options = () => ({
@@ -180,6 +181,97 @@ export function registerTools(api) {
     run() {
       put_away()
       return { ok: true, message: 'Put away.' }
+    },
+  })
+
+  const CHECK_NAME = 'Claude tool check'
+  const names = (text) => String(text || '').split(',').map((s) => s.trim()).filter(Boolean)
+
+  api.agent.registerTool({
+    name: 'vv_panel',
+    description:
+      'Voxel Valley: drive the game in the OPEN, docked Voxel Valley panel (the one the user sees), then take a picture of it with the screenshot tool (panel "voxel-valley.panel"). ' +
+      'It never grabs the mouse. Everything that changes the world happens in a throwaway Creative world called "Claude tool check", never in the player\'s own worlds. ' +
+      'Inputs, all optional, applied in this order: world "test" makes that world and switches to it, "back" switches to the player\'s world and deletes the test world; ' +
+      'mode "creative" or "survival" (test world only); play true presses Play (hides the menu), false goes back to the menu; ' +
+      'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
+      'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5).',
+    readOnly: false,
+    timeoutMs: 60000,
+    input: {
+      world: { type: 'string', description: '"test" or "back"', optional: true },
+      mode: { type: 'string', description: '"creative" or "survival" (test world only)', optional: true },
+      play: { type: 'boolean', description: 'true: press Play. false: back to the menu', optional: true },
+      hotbar: { type: 'string', description: 'Comma separated item names for slots 1 to 9 (test world only)', optional: true },
+      give: { type: 'string', description: 'Comma separated item names to add to the bag (test world, Survival)', optional: true },
+      open: { type: 'string', description: '"inventory", "palette" or "close"', optional: true },
+      show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
+      wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
+    },
+    async run(input) {
+      const game = live.game
+      if (!game) throw new Error('The Voxel Valley panel is not open. Open it first (docked), then try again.')
+      const inCheck = () => checkWorld.id && game.worldId === checkWorld.id
+      const needCheck = (what) => { if (!inCheck()) throw new Error(`${what} only works in the test world: use world "test" first. The player's own worlds are never changed.`) }
+
+      if (input.world === 'test') {
+        if (!inCheck()) {
+          const existing = game.worlds.find((w) => w.name === CHECK_NAME)
+          if (existing) { checkWorld.id = existing.id; if (game.worldId !== existing.id) { checkWorld.back = game.worldId; game.switchWorld(existing.id) } }
+          else { checkWorld.back = game.worldId; game.createWorld({ name: CHECK_NAME, seed: 'claude-check', mode: 'creative' }); checkWorld.id = game.worldId }
+        }
+      } else if (input.world === 'back') {
+        const entry = game.worlds.find((w) => w.id === checkWorld.id)
+        if (game.playing) game.end('tool check finished')
+        if (entry && entry.name === CHECK_NAME) {
+          const target = game.worlds.some((w) => w.id === checkWorld.back) ? checkWorld.back : game.worlds.find((w) => w.id !== entry.id)?.id
+          if (target && game.worldId === entry.id) game.switchWorld(target)
+          game.deleteWorld(entry.id)
+        }
+        checkWorld.id = null
+        checkWorld.back = null
+      } else if (input.world) throw new Error('world must be "test" or "back"')
+
+      if (input.mode) {
+        needCheck('mode')
+        if (input.mode !== 'creative' && input.mode !== 'survival') throw new Error('mode must be "creative" or "survival"')
+        game.setMode(input.mode)
+      }
+      if (input.play === true && !game.playing) {
+        game.lockPointer = () => {} // press Play without taking the user's mouse
+        try { game.begin() } finally { delete game.lockPointer }
+      } else if (input.play === false && game.playing) game.end('asked to stop')
+
+      if (input.hotbar) {
+        needCheck('hotbar')
+        names(input.hotbar).slice(0, 9).forEach((n, i) => { game.hotbar[i] = blockId(n) })
+        game.drawHotbar()
+      }
+      if (input.give) {
+        needCheck('give')
+        if (!game.survival.on) throw new Error('give needs Survival: set mode "survival" first')
+        const got = names(input.give).map((n) => [blockId(n), 1])
+        game.give(got)
+        game.drawHotbar()
+      }
+      if (input.open === 'inventory') game.openInventory(2)
+      else if (input.open === 'palette') {
+        if (game.survival.on) throw new Error('The palette is for Creative: use open "inventory" in Survival')
+        game.openPalette()
+      } else if (input.open === 'close') game.closePalette(false)
+      else if (input.open) throw new Error('open must be "inventory", "palette" or "close"')
+
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(20, input.wait ?? 1.5)) * 1000))
+      if (input.show) {
+        const root = game.root
+        const spot = [...root.querySelectorAll('[title]')].find((e) => e.title && e.title.toLowerCase().startsWith(String(input.show).toLowerCase()))
+        spot?.scrollIntoView({ block: 'center' })
+      }
+      return {
+        ok: true,
+        message: `World "${game.worldEntry().name}" (${game.survival.on ? 'Survival' : 'Creative'}), ${game.playing ? 'playing' : 'on the menu'}, ${game.paletteOpen ? 'inventory or palette open' : 'no inventory open'}. ` +
+          `The test world is ${inCheck() ? 'active' : 'not active'}. Now take a screenshot of the panel "voxel-valley.panel".`,
+      }
     },
   })
 
