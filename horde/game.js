@@ -114,6 +114,7 @@ export class Game {
     this.bladeN = 0; this.bladeR = 0; this.bladeA = 0; this.blade2N = 0; this.blade2R = 0; this.blade2A = 0
     this.c = 0; this.spawnAcc = 0; this.wave = 0; this.eliteIdx = 0
     this.boss1On = false; this.boss1Done = false; this.boss2On = false; this.bossTime = 0; this.enrage = 0
+    this.endlessOn = false; this.paid = 0; this.nextEndBoss = 0; this.endBosses = 0
     this.bossAlive = false; this.bossHp = 0; this.bossMax = 1; this.bossName = ''
     this.surgeCool = 0
     this.banner = ''; this.bannerT = 0
@@ -311,7 +312,13 @@ export class Game {
     this.dmgScale = (1 + this.t / 280 + (this.t / 420) ** 2) * this.diff.dmg * (1 + 0.05 * this.evolutions)
 
     if (!this.boss1On && !this.boss1Done && this.t >= BOSS1_AT) this.spawnBoss(7)
-    if (!this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
+    if (!this.endlessOn && !this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
+    if (this.endlessOn && !this.boss1On && !this.boss2On && this.t >= this.nextEndBoss) { // endless: a stronger boss every couple of minutes
+      this.endBosses++
+      this.spawnBoss(this.endBosses % 2 ? 7 : 8)
+      for (let k = this.n - 1; k >= 0; k--) if (isBoss(this.et[k])) { this.ehp[k] *= 1 + 0.6 * this.endBosses; this.emax[k] = this.ehp[k]; break }
+      this.nextEndBoss = this.t + 130
+    }
     if (this.eliteIdx < ELITES.length && this.t >= ELITES[this.eliteIdx]) { this.spawnElite(); this.eliteIdx++ }
     if (this.wave < WAVES.length && this.t >= WAVES[this.wave].at) {
       const w = WAVES[this.wave++]
@@ -385,6 +392,17 @@ export class Game {
     }
   }
 
+  /** After the dawn: carry on into the endless night. The embers already earned stay paid; only new ones are added later. */
+  goEndless() {
+    if (this.state !== 'over' || !this.won) return false
+    this.state = 'play'; this.won = false; this.endlessOn = true; this.paid = this.embers
+    this.boss1On = false; this.boss2On = false; this.boss1Done = true
+    this.nextEndBoss = this.t + 60
+    this.php = Math.min(this.pmax, this.php + this.pmax * 0.5); this.inv = 3
+    this.banner = 'The night does not end'; this.bannerT = 3
+    return true
+  }
+
   finish(won) {
     if (this.state === 'over') return
     this.state = 'over'
@@ -393,6 +411,7 @@ export class Game {
     this.score = this.kills * 10 + Math.floor(this.t) * 3 + this.level * 40 + this.bossKills * 300 + this.evolutions * 200 + (won ? 2000 : 0)
     let e = this.kills * 0.08 + (this.t / 60) * 8 + this.level * 2 + this.bossKills * 40 + this.evolutions * 25 + (won ? 120 : 0)
     e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat) * this.diff.reward
+    if (this.endlessOn) e = Math.max(0, e - this.paid)
     this.embers = Math.round(e)
     this.emit(won ? EV.WIN : EV.LOSE)
   }
@@ -445,7 +464,7 @@ export class Game {
       this.banner = `${ENAME[7]} is banished. Take the reliquary.`; this.bannerT = 3
     } else if (tp === 8) {
       this.bossKills++; this.addShake(0.9); this.addFreeze(0.15)
-      this.finish(true)
+      if (this.endlessOn) { this.boss2On = false; this.addChest(x, y, 1) } else this.finish(true)
     }
   }
 

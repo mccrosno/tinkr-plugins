@@ -368,7 +368,7 @@ export function activate(api) {
         const mm = m()
         const isNew = g.score > mm.bestScore
         const patch = {
-          embers: mm.embers + g.embers, runs: mm.runs + 1, wins: mm.wins + (g.won ? 1 : 0), kills: mm.kills + g.kills,
+          embers: mm.embers + g.embers, runs: mm.runs + (g.endlessOn ? 0 : 1), wins: mm.wins + (g.won ? 1 : 0), kills: mm.kills + g.kills,
           bestTime: Math.max(mm.bestTime, Math.round(g.t)), bestScore: Math.max(mm.bestScore, g.score),
         }
         let heatUp = false
@@ -583,7 +583,8 @@ export function activate(api) {
           ].join(' · ')
           if (built) box.append(h('p', 'hd-small', `Build: ${built}`))
           const row = h('div', 'hd-row')
-          row.append(button('hd-main', 'Play again', startRun), button('hd-quiet', 'Chapel', () => { toTitle(); screen = 'forge'; sync() }))
+          if (g.won && !g.endlessOn) row.append(button('hd-main', 'Keep going (endless)', () => { if (g.goEndless()) { shown = ''; acc = 0; sync(); focusGame() } }))
+          row.append(button(g.won && !g.endlessOn ? 'hd-quiet' : 'hd-main', 'Play again', startRun), button('hd-quiet', 'Chapel', () => { toTitle(); screen = 'forge'; sync() }))
           box.append(row)
         } else {
           box.append(h('h2', 'hd-h2', 'Paused'))
