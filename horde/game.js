@@ -114,6 +114,7 @@ export class Game {
     this.bladeN = 0; this.bladeR = 0; this.bladeA = 0; this.blade2N = 0; this.blade2R = 0; this.blade2A = 0
     this.c = 0; this.spawnAcc = 0; this.wave = 0; this.eliteIdx = 0
     this.boss1On = false; this.boss1Done = false; this.boss2On = false; this.bossTime = 0; this.enrage = 0
+    this.phase2 = [0, 0]
     this.endlessOn = false; this.paid = 0; this.nextEndBoss = 0; this.endBosses = 0
     this.bossAlive = false; this.bossHp = 0; this.bossMax = 1; this.bossName = ''
     this.surgeCool = 0
@@ -277,7 +278,7 @@ export class Game {
   spawnBoss(type) {
     if (type === 7) this.boss1On = true
     else this.boss2On = true
-    this.bossTime = 0
+    this.bossTime = 0; this.phase2[type - 7] = 0
     const toMid = Math.atan2(ARENA / 2 - this.py, ARENA / 2 - this.px)
     let placed = -1
     for (let tries = 0; tries < 10 && placed < 0; tries++) {
@@ -686,16 +687,18 @@ export class Game {
     const { ex, ey, ea, eb, ec, ed, eg, edx, edy, ehp } = this
     const b2 = tp === 8
     const en = this.enrage
-    const sp = ESP[tp] * (1 + 0.5 * en)
+    const rage = ehp[i] < this.emax[i] * 0.5 // second phase: half health gone
+    if (rage && !this.phase2[tp - 7]) { this.phase2[tp - 7] = 1; this.banner = b2 ? 'The Reaper tears the veil' : 'The Gravedigger howls'; this.bannerT = 2.2; this.addShake(0.5); this.emit(EV.BOSS) }
+    const sp = ESP[tp] * (1 + 0.5 * en) * (rage ? 1.2 : 1)
     const st = eb[i]
     if (st === 0) {
       if (d > 100) { ex[i] = x + ux * sp * dt; ey[i] = y + uy * sp * dt }
       ea[i] -= dt * (1 + 0.5 * en)
       if (ea[i] <= 0) {
-        const count = b2 ? 22 : 14, rot = this.t * 0.7
+        const count = (b2 ? 22 : 14) + (rage ? 8 : 0), rot = this.t * 0.7
         for (let k = 0; k < count; k++) { const a = rot + (k / count) * TAU; this.addBullet(x, y, Math.cos(a) * 105, Math.sin(a) * 105, b2 ? 11 : 9) }
         this.emit(EV.PULSE)
-        ea[i] = b2 ? 3.1 : 3.4
+        ea[i] = (b2 ? 3.1 : 3.4) * (rage ? 0.8 : 1)
         if (b2) { // an aimed fan after the ring
           const base = Math.atan2(uy, ux)
           for (let k = -2; k <= 2; k++) this.addBullet(x, y, Math.cos(base + k * 0.16) * 150, Math.sin(base + k * 0.16) * 150, 10)
