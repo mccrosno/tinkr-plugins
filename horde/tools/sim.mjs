@@ -35,7 +35,7 @@ function scoreChoice(c) {
 }
 
 for (let r = 0; r < runs; r++) {
-  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', ...(process.env.NONEW ? [] : ['water', 'crows', 'beam'])] })
+  g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', ...(process.env.NONEW ? [] : ['water', 'crows', 'beam', 'trail'])] })
   g.claudeTarget = claude
   if (evolvedStart) { // late-game stress test: start as a finished build (4 weapons at 8, evolved, with their passives)
     g.wOrder.length = 0; g.wl = {}; g.wev = {}; g.wcd = {}

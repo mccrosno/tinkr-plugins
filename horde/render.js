@@ -375,6 +375,14 @@ export class Renderer {
   drawPuddles(ctx, G, time) {
     for (let i = 0; i < G.uN; i++) {
       const f = Math.min(1, G.ut[i] / 0.8), r = G.ur[i], x = G.ux[i], y = G.uy[i]
+      if (G.ukd[i]) { // tallow flame
+        const fl = 0.85 + 0.15 * Math.sin(time * 14 + i * 2)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.fillStyle = `rgba(255,150,50,${0.2 * f * fl})`; ctx.beginPath(); ctx.arc(x, y, r * fl, 0, TAU); ctx.fill()
+        ctx.fillStyle = `rgba(255,230,150,${0.35 * f})`; ctx.beginPath(); ctx.arc(x, y - r * 0.15, r * 0.5 * fl, 0, TAU); ctx.fill()
+        ctx.globalCompositeOperation = 'source-over'
+        continue
+      }
       const evo = G.wev.water
       ctx.globalCompositeOperation = 'lighter'
       ctx.fillStyle = evo ? `rgba(255,236,150,${0.1 * f})` : `rgba(110,200,255,${0.11 * f})`

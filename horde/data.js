@@ -86,6 +86,11 @@ export const WEAPONS = {
     levels: ['Hurls a flask that leaves a blessed puddle. It burns and slows whatever stands in it.', 'A wider puddle.', 'One more flask.', 'The puddle lasts longer.', 'Throws 15% faster.', '+30% damage and one more flask.', 'A wider puddle.', '+30% damage.'],
     evo: { passive: 'magnet', name: 'Blessed font', text: 'Huge puddles that also heal you while you stand in them.' },
   },
+  trail: {
+    id: 'trail', name: 'Tallow trail', cost: 650, icon: 'M12 3c2 3 4 5 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4-1 3 1 3 2 1-1-2-1-3 0-5zM6 21h12',
+    levels: ['Leaves burning wax behind you as you walk. Whatever follows you burns.', '+30% damage.', 'Wider flames.', 'The flames last longer.', '+30% damage.', 'Drops flames 20% faster.', 'The flames last longer.', 'Wider flames.'],
+    evo: { passive: 'leech', name: 'Wick of the damned', text: 'A wide, long-burning trail that hits much harder.' },
+  },
   crows: {
     id: 'crows', name: 'Murder of crows', cost: 750, icon: 'M3 14c3-6 8-8 12-5l5-2-2 4c1 4-3 8-8 8-3 0-5-2-7-5z',
     levels: ['Sends two crows after the nearest creatures. They dive through the dark and find their mark.', 'One more crow.', '+30% damage.', 'Crows peck through one more creature.', 'One more crow.', 'Calls them 15% faster.', '+30% damage.', 'Two more crows.'],
@@ -97,7 +102,7 @@ export const WEAPONS = {
     evo: { passive: 'growth', name: 'Searchlight', text: 'A wide, blinding beam that stuns what it catches.' },
   },
 }
-export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam']
+export const WEAPON_IDS = ['bolt', 'blades', 'pulse', 'arc', 'glaive', 'meteor', 'water', 'crows', 'beam', 'trail']
 
 // ---- Passives -----------------------------------------------------------------------------------------------------------
 export const PASSIVES = {

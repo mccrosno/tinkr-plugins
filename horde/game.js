@@ -13,7 +13,7 @@ export const ARENA = 2200
 export const WALL = 44 // the band of forest around the edge that nobody can enter
 const CELL = 64
 const GW = Math.ceil(ARENA / CELL)
-const MAXE = 620, MAXP = 300, MAXB = 180, MAXG = 420, MAXPART = 560, MAXNUM = 48, MAXLZ = 40, MAXMET = 16, MAXPUD = 14, MAXCH = 8
+const MAXE = 620, MAXP = 300, MAXB = 180, MAXG = 420, MAXPART = 560, MAXNUM = 48, MAXLZ = 40, MAXMET = 16, MAXPUD = 44, MAXCH = 8
 export const STEP = 1 / 60
 const PR = 9
 
@@ -70,7 +70,7 @@ export class Game {
     // ---- Meteors ----
     this.mx = f(MAXMET); this.my = f(MAXMET); this.mt = f(MAXMET); this.mdm = f(MAXMET); this.mr = f(MAXMET)
     // ---- Holy water puddles and the lantern beam ----
-    this.ux = f(MAXPUD); this.uy = f(MAXPUD); this.ut = f(MAXPUD); this.ur = f(MAXPUD); this.ud = f(MAXPUD); this.uk = f(MAXPUD); this.uf = f(MAXPUD); this.uN = 0
+    this.ux = f(MAXPUD); this.uy = f(MAXPUD); this.ut = f(MAXPUD); this.ur = f(MAXPUD); this.ud = f(MAXPUD); this.uk = f(MAXPUD); this.uf = f(MAXPUD); this.ukd = new Uint8Array(MAXPUD); this.uN = 0
     this.bmT = 0; this.bmDur = 1; this.bmA = 0; this.bmDmg = 0; this.bmLen = 0; this.bmN = 0; this.bmTick = 0; this.bmEvo = 0; this.bmDir = 1; this.bmCd = 0
     // ---- Effects ----
     this.qx = f(MAXPART); this.qy = f(MAXPART); this.qvx = f(MAXPART); this.qvy = f(MAXPART); this.ql = f(MAXPART); this.qm = f(MAXPART)
@@ -802,6 +802,7 @@ export class Game {
         case 'water': if ((this.wcd.water -= dt) <= 0) this.fireWater(lv, evo); break
         case 'crows': if ((this.wcd.crows -= dt) <= 0) this.fireCrows(lv, evo); break
         case 'beam': this.updateBeam(dt, lv, evo); break
+        case 'trail': if ((this.wcd.trail -= dt) <= 0) this.fireTrail(lv, evo); break
         default: break
       }
     }
@@ -977,7 +978,7 @@ export class Game {
       }
       const i = this.uN++
       this.ux[i] = clamp(x, 20, ARENA - 20); this.uy[i] = clamp(y, 20, ARENA - 20); this.ut[i] = life; this.uf[i] = life
-      this.ur[i] = radius; this.ud[i] = dmg; this.uk[i] = 0
+      this.ur[i] = radius; this.ud[i] = dmg; this.uk[i] = 0; this.ukd[i] = 0
       this.burst(this.ux[i], this.uy[i], 10, PC.CYAN, 120, 0.4, 2.4)
     }
     this.wcd.water = 3.4 * (lv >= 5 ? 0.85 : 1) * this.cdMul
@@ -990,25 +991,37 @@ export class Game {
       this.ut[i] -= dt
       if (this.ut[i] <= 0) {
         const l = --this.uN
-        if (i !== l) { this.ux[i] = this.ux[l]; this.uy[i] = this.uy[l]; this.ut[i] = this.ut[l]; this.ur[i] = this.ur[l]; this.ud[i] = this.ud[l]; this.uk[i] = this.uk[l]; this.uf[i] = this.uf[l] }
+        if (i !== l) { this.ux[i] = this.ux[l]; this.uy[i] = this.uy[l]; this.ut[i] = this.ut[l]; this.ur[i] = this.ur[l]; this.ud[i] = this.ud[l]; this.uk[i] = this.uk[l]; this.uf[i] = this.uf[l]; this.ukd[i] = this.ukd[l] }
         continue
       }
       this.uk[i] -= dt
       if (this.uk[i] <= 0) {
-        this.uk[i] = 0.4
+        this.uk[i] = this.ukd[i] ? 0.3 : 0.4
         this.hitNear(this.ux[i], this.uy[i], this.ur[i], this.ud[i], 0)
         const r = this.ur[i] + ER[0], { ex, ey, ehp, eslow } = this
-        for (let j = 0; j < this.n; j++) {
+        if (!this.ukd[i]) for (let j = 0; j < this.n; j++) {
           if (ehp[j] <= 0) continue
           const dx = ex[j] - this.ux[i], dy = ey[j] - this.uy[i]
           if (dx * dx + dy * dy < r * r) eslow[j] = 0.6
         }
       }
-      if (evo) {
+      if (evo && !this.ukd[i]) {
         const dx = this.px - this.ux[i], dy = this.py - this.uy[i]
         if (dx * dx + dy * dy < this.ur[i] * this.ur[i]) this.php = Math.min(this.pmax, this.php + 2.5 * dt)
       }
     }
+  }
+
+  // ---- Tallow trail: you leave burning wax behind you as you walk ----
+  fireTrail(lv, evo) {
+    this.wcd.trail = 0.2 * (lv >= 6 ? 0.8 : 1)
+    if (Math.hypot(this.vx, this.vy) < 25 || this.uN >= MAXPUD - 6) return
+    const i = this.uN++
+    const life = 2.4 + (lv >= 4 ? 1 : 0) + (lv >= 7 ? 1 : 0) + (evo ? 1.5 : 0)
+    this.ux[i] = this.px; this.uy[i] = this.py; this.ut[i] = this.uf[i] = life; this.uk[i] = 0.1
+    this.ur[i] = 17 * (1 + (lv >= 3 ? 0.2 : 0) + (lv >= 8 ? 0.2 : 0)) * this.area * (evo ? 1.4 : 1)
+    this.ud[i] = 7 * (1 + (lv >= 2 ? 0.3 : 0) + (lv >= 5 ? 0.3 : 0)) * this.dmgMul * (evo ? 1.3 : 1)
+    this.ukd[i] = 1
   }
 
   // ---- Crows: homing birds that dive through the horde ----

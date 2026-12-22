@@ -17,7 +17,7 @@ Open it from the panel list, or with the command **Horde: open the game**.
 ## What is in it
 
 - **3 heroes** (Ember the candle flame, Sexton the churchyard caretaker, Wisp the restless spirit), each with a different starting weapon and traits.
-- **9 weapons** (Cinder, Thurible, Bell toll, Stormcall, Sickle, Starfall, Holy water, Murder of crows, Lantern beam), 8 levels each, 4 slots.
+- **10 weapons** (Cinder, Thurible, Bell toll, Stormcall, Sickle, Starfall, Holy water, Murder of crows, Lantern beam, Tallow trail), 8 levels each, 4 slots.
 - **11 passives**, 5 slots. Six weapon/passive pairs evolve (for example Cinder + Haste becomes Wildfire).
 - **11 creatures** (ghost, bat, zombie, spider, rats, scarecrow, jack-o'-lantern, skeleton archer, hellhound, necromancer, haunted knight), elite versions, and **2 bosses** (The Gravedigger at about 3:10, The Reaper at about 6:00). Archers, hounds and necromancers telegraph their attacks; a knight's shield soaks damage until it breaks. After the Reaper falls you can end the run at dawn or keep going into **Endless**, with a stronger boss every couple of minutes.
 - **Heat 0 to 3** (Dusk, Midnight, Witching hour, All Hallows): win a run to unlock the next. Harder, and it pays more embers.
