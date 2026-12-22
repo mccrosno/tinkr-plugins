@@ -207,6 +207,7 @@ export function registerTools(api, live = { game: null }) {
       open: { type: 'string', description: '"inventory", "palette" or "close"', optional: true },
       show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
       wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
+      lock_test: { type: 'boolean', description: 'true: really ask for the mouse for about a second (test world only), report if it was granted, then release it', optional: true },
     },
     async run(input) {
       const game = live.game
@@ -267,9 +268,28 @@ export function registerTools(api, live = { game: null }) {
         const spot = [...root.querySelectorAll('[title]')].find((e) => e.title && e.title.toLowerCase().startsWith(String(input.show).toLowerCase()))
         spot?.scrollIntoView({ block: 'center' })
       }
+      let lockNote = ''
+      if (input.lock_test) {
+        // The one place a real mouse grab is made, only when asked: press Play for real, see whether the lock was granted, then let go.
+        needCheck('lock_test')
+        if (game.playing) game.end('lock test')
+        game.begin()
+        // ask once more directly, only to read why the browser says no
+        let why = ''
+        const onErr = () => { why += ' [pointerlockerror event]' }
+        document.addEventListener('pointerlockerror', onErr)
+        const state = `user activation: ${navigator.userActivation?.isActive}, document focused: ${document.hasFocus()}, canvas connected: ${game.canvas.isConnected}`
+        try { await game.canvas.requestPointerLock() } catch (e) { why += ` [${e?.name}: ${e?.message}]` }
+        why += ` (${state})`
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        const held = document.pointerLockElement === game.canvas
+        document.removeEventListener('pointerlockerror', onErr)
+        lockNote = `Mouse lock test: ${held ? 'the mouse WAS held (pointer lock granted)' : 'the mouse was NOT held (pointer lock refused' + (game.fallbackLook ? ', fallback look on' : '') + ')'}${why}; released again. `
+        game.end('lock test finished')
+      }
       return {
         ok: true,
-        message: `World "${game.worldEntry().name}" (${game.survival.on ? 'Survival' : 'Creative'}), ${game.playing ? 'playing' : 'on the menu'}, ${game.paletteOpen ? 'inventory or palette open' : 'no inventory open'}. ` +
+        message: lockNote + `World "${game.worldEntry().name}" (${game.survival.on ? 'Survival' : 'Creative'}), ${game.playing ? 'playing' : 'on the menu'}, ${game.paletteOpen ? 'inventory or palette open' : 'no inventory open'}. ` +
           `The test world is ${inCheck() ? 'active' : 'not active'}. Now take a screenshot of the panel "voxel-valley.panel".`,
       }
     },
