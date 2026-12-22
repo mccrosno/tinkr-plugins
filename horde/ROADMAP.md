@@ -10,6 +10,7 @@ Ideas, fixes and tweaks, grouped by area. Written after a play test of 0.4.0: th
 - Section 9: timed events (Blood moon twice, Rat plague).
 - Section 15: pause screen shows the build and evolution hints.
 - Section 11 (part): the tool decides the enemy (search = bats, read = ghosts, edit = zombies, shell = skeleton archers), a failed tool sends an elite, a task of a minute or more that ends well drops a chest, long thinking gives up to +20% damage, and a question, plan or permission request pauses the night.
+- Section 7 (part): every hero has an active special on E (Ember Flare, Sexton Toll, Wisp Veil; 22 s cooldown). Section 9: Ghost parade event. Section 6: boss intro card.
 Not done from section 11: token spend as currency, a boss that grows with turn length, weapons named after tools.
 Not done from section 1: a smarter dodging bot, per-weapon dash limits, boss power scaling by build.
 

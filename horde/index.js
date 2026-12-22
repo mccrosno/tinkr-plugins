@@ -464,7 +464,7 @@ export function activate(api) {
         box.append(row)
         const best = bestLine()
         if (best) box.append(h('p', 'hd-best', best))
-        box.append(h('p', 'hd-small hd-hint', "Hallow's End: hold the churchyard until dawn. Steer with the mouse; your hero fights on its own. Click or press Space to dash."))
+        box.append(h('p', 'hd-small hd-hint', "Hallow's End: hold the churchyard until dawn. Steer with the mouse; your hero fights on its own. Click or press Space to dash, E for your hero's special."))
         box.append(h('p', 'hd-small hd-hint', 'The longer Claude works, the more the dead rise, and the more experience you earn. When Claude finishes, the game pauses and chimes. Win a run to unlock the next Heat.'))
       }
 
@@ -687,6 +687,7 @@ export function activate(api) {
         if (g.state === 'levelup' && k === 'r') { if (g.reroll()) { shown = ''; sync() } e.preventDefault(); return }
         if (g.state === 'play' && k in steerKeys) { keys.add(steerKeys[k]); applyKeys(); e.preventDefault(); return }
         if (onButton && (k === ' ' || k === 'enter')) return // let the focused button take it
+        if (g.state === 'play' && k === 'e') { if (!isHeld()) g.special(); e.preventDefault(); return }
         if (g.state === 'play' && k === ' ') { if (!isHeld()) g.dash(); e.preventDefault(); return }
         if (k === 'p' || k === 'escape') { if (g.state === 'play') togglePause(); e.preventDefault(); return }
         if ((k === ' ' || k === 'enter') && g.state === 'title' && screen === 'title') { startRun(); e.preventDefault() }

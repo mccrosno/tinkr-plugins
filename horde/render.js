@@ -768,6 +768,15 @@ export class Renderer {
     x += 4
     for (let k = 0; k < G.pOrder.length; k++) { this.slot(ctx, x, by + 4, 24, PASSIVES[G.pOrder[k]].icon, G.pl[G.pOrder[k]], MAX_P, false); x += 27 }
 
+    // hero special (E)
+    if (G.hero && G.hero.special) {
+      const sx = W - 62, sy = H - 24, sr = G.spCd <= 0
+      ctx.fillStyle = 'rgba(8,12,22,0.75)'; ctx.beginPath(); ctx.arc(sx, sy, 15, 0, TAU); ctx.fill()
+      ctx.strokeStyle = sr ? 'rgba(255,214,120,0.95)' : 'rgba(255,214,120,0.45)'; ctx.lineWidth = 2.4
+      ctx.beginPath(); ctx.arc(sx, sy, 14, -Math.PI / 2, -Math.PI / 2 + TAU * (sr ? 1 : 1 - G.spCd / 22)); ctx.stroke()
+      this.text(ctx, 'E', sx, sy + 5, `800 14px ${sans}`, sr ? '#ffe9b0' : 'rgba(255,233,176,0.45)', 'center')
+    }
+
     // dash
     const dx = W - 26, dy = H - 24
     const ready = G.dashCd <= 0

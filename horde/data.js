@@ -36,15 +36,15 @@ export const ENAME = ['Ghost', 'Bat', 'Zombie', 'Spider', 'Rat', 'Scarecrow', "J
 export const HEROES = {
   ember: {
     id: 'ember', name: 'Ember', color: '#6ff2de', weapon: 'bolt', hp: 100, cost: 0,
-    trait: 'Kindling', text: 'A candle flame. Starts with Cinder. Learns 10% faster.', xp: 1.1,
+    trait: 'Kindling', text: 'A candle flame. Starts with Cinder. Learns 10% faster. E: Flare, a blast that burns and shoves back everything close.', xp: 1.1, special: 'flare',
   },
   warden: {
     id: 'warden', name: 'Sexton', color: '#8fb8ff', weapon: 'blades', hp: 135, cost: 300,
-    trait: 'Stalwart', text: 'The churchyard caretaker. Starts with the Thurible. Tough, but 8% slower.', speed: 0.92,
+    trait: 'Stalwart', text: 'The churchyard caretaker. Starts with the Thurible. Tough, but 8% slower. E: Toll, a bell that freezes the near dead and mends a little.', speed: 0.92, special: 'toll',
   },
   wisp: {
     id: 'wisp', name: 'Wisp', color: '#d5c4ff', weapon: 'arc', hp: 80, cost: 500,
-    trait: 'Quick', text: 'A restless spirit. Starts with Stormcall. Fast and fragile, crits more.', speed: 1.12, crit: 0.1,
+    trait: 'Quick', text: 'A restless spirit. Starts with Stormcall. Fast and fragile, crits more. E: Veil, two seconds that nothing can touch you.', speed: 1.12, crit: 0.1, special: 'veil',
   },
 }
 export const HERO_IDS = ['ember', 'warden', 'wisp']
