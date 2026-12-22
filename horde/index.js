@@ -5,6 +5,7 @@
 // content (heroes, weapons, upgrades) in data.js.
 import { Game, STEP, EV, fmtTime, DIFFICULTY } from './game.js'
 import { Renderer } from './render.js'
+import { RELICS, RARITY } from './relics.js'
 import { loadArt } from './creatures.js'
 import {
   HEROES, HERO_IDS, WEAPONS, WEAPON_IDS, PASSIVES, FORGE, forgeCost, DEFAULT_META, modsFromMeta, HEAT_NAMES, CURSES, MAX_W,
@@ -322,7 +323,7 @@ export function activate(api) {
         if (doneNote) return
         doneNote = { outcome: 'question' }
         notePending = true
-        if (g.state === 'play' || g.state === 'levelup' || g.state === 'chest') claudeHold = true
+        if (g.state === 'play' || g.state === 'levelup' || g.state === 'relic') claudeHold = true
         renderNote()
         sync()
       }))
@@ -334,7 +335,7 @@ export function activate(api) {
         notePending = true
         chime(doneNote.outcome)
         // Stop the game where it is. If a choice is open, the pause starts after it.
-        if (g.state === 'play' || g.state === 'levelup' || g.state === 'chest') claudeHold = true
+        if (g.state === 'play' || g.state === 'levelup' || g.state === 'relic') claudeHold = true
         renderNote()
         sync()
       }
@@ -515,7 +516,7 @@ export function activate(api) {
           const w = WEAPONS[id]
           if (!w.cost) continue
           const owned = mm.weapons.includes(id)
-          list.append(item(w.icon, w.name, `${w.levels[0]} Evolves with ${PASSIVES[w.evo.passive].name}.`, owned ? 'Unlocked' : w.cost, !owned && mm.embers >= w.cost, () => {
+          list.append(item(w.icon, w.name, w.levels[0], owned ? 'Unlocked' : w.cost, !owned && mm.embers >= w.cost, () => {
             meta.set({ embers: mm.embers - w.cost, weapons: [...mm.weapons, id] })
             shown = ''; sync()
           }))
@@ -533,15 +534,17 @@ export function activate(api) {
           name = w.name; icon = w.icon
           sub = c.lv === 0 ? 'New weapon' : `Level ${c.lv} to ${c.lv + 1}`
           text = w.levels[Math.min(c.lv, MAX_W - 1)]
-          evoLine = `Evolves with ${PASSIVES[w.evo.passive].name}`
+        } else if (c.k === 'r') {
+          const r = RELICS[c.id]
+          name = r.name; icon = r.icon
+          text = c.lv ? `${r.stack} You carry ${c.lv}.` : r.text
+          sub = RARITY[r.rarity]
         } else {
           const p = PASSIVES[c.id]
           name = p.name; icon = p.icon; text = p.text
           sub = c.lv === 0 ? 'New' : `Level ${c.lv} to ${c.lv + 1}`
-          const pairs = g.wOrder.filter((id) => WEAPONS[id].evo.passive === c.id)
-          if (pairs.length) evoLine = `Evolves ${WEAPONS[pairs[0]].name}`
         }
-        const card = api.components.create('tk-card', { title: name, subtitle: sub, interactive: true, tone: isW ? 'accent' : 'default', padding: 's', onActivate: () => choose(index) })
+        const card = api.components.create('tk-card', { title: name, subtitle: sub, interactive: true, tone: isW || (c.k === 'r' && RELICS[c.id].rarity >= 2) ? 'accent' : 'default', padding: 's', onActivate: () => choose(index) })
         const body = h('div', 'hd-up-body')
         const tx = h('div', 'hd-up-text'); tx.append(h('span', null, text))
         if (evoLine) tx.append(h('em', null, evoLine))
@@ -576,30 +579,19 @@ export function activate(api) {
           box.append(row)
           box.append(h('p', 'hd-small hd-hint', 'Keys: 1 2 3 to choose, R to reroll.'))
           readyAt = nowMs() + 350
-        } else if (g.state === 'chest') {
-          const evo = g.chestRes.find((r) => r.k === 'evo')
-          const t = h('h2', evo ? 'hd-title hd-gold' : 'hd-h2', evo ? 'Evolution' : 'Reliquary')
-          box.append(t)
-          const res = h('div', 'hd-res')
-          for (const r of g.chestRes) {
-            let name, text, icon, gold = false
-            if (r.k === 'evo') { const w = WEAPONS[r.id]; name = w.evo.name; text = w.evo.text; icon = w.icon; gold = true }
-            else if (r.k === 'w') { const w = WEAPONS[r.id]; name = r.isNew ? `${w.name} (new)` : `${w.name} level ${r.lv + 1}`; text = w.levels[Math.min(r.lv, MAX_W - 1)]; icon = w.icon }
-            else if (r.k === 'p') { const p = PASSIVES[r.id]; name = r.isNew ? `${p.name} (new)` : `${p.name} level ${r.lv + 1}`; text = p.text; icon = p.icon }
-            else { name = 'Recover'; text = 'Restored some health.'; icon = ICONS.heal }
-            const card = api.components.create('tk-card', { title: name, subtitle: gold ? 'Evolved' : 'Gained', tone: gold ? 'accent' : 'default', padding: 's' })
-            const body = h('div', 'hd-up-body')
-            const tx = h('div', 'hd-up-text'); tx.append(h('span', null, text))
-            body.append(iconSvg(icon, gold ? 'gold' : ''), tx)
-            card.slot('body').append(body)
-            screenParts.push(card)
-            res.append(card.el)
-          }
-          box.append(res)
-          const ok = button('hd-main', 'Take it', () => { if (nowMs() >= readyAt && g.closeChest()) { acc = 0; sync(); focusGame() } })
-          box.append(ok)
+        } else if (g.state === 'relic') {
+          box.append(h('h2', 'hd-title hd-gold', 'Reliquary'))
+          box.append(h('p', 'hd-small', 'Choose one relic to carry. Copies of the same relic stack.'))
+          const cards = h('div', 'hd-cards')
+          g.choices.forEach((c, i) => cards.append(upgradeCard(c, i)))
+          box.append(cards)
+          const row = h('div', 'hd-row')
+          const rr = button('hd-quiet', `Reroll (${g.rerolls})`, () => { if (g.reroll()) { shown = ''; sync() } })
+          rr.disabled = g.rerolls <= 0
+          row.append(rr)
+          box.append(row)
+          box.append(h('p', 'hd-small hd-hint', 'Keys: 1 2 3 to choose, R to reroll.'))
           readyAt = nowMs() + 450
-          queueMicrotask(() => ok.isConnected && ok.focus({ preventScroll: true }))
         } else if (g.state === 'over') {
           box.append(h('h2', g.won ? 'hd-title hd-gold' : 'hd-h2', g.won ? 'Dawn breaks' : retired ? 'Run ended' : 'The night took you'))
           const stats = h('div', 'hd-stats')
@@ -620,8 +612,9 @@ export function activate(api) {
             if (lastResult.heatUp) box.append(h('p', 'hd-best', `${lastResult.heatName} heat unlocked. Harder, and it pays more.`))
           }
           const built = [
-            ...g.wOrder.map((id) => (g.wev[id] ? `${WEAPONS[id].evo.name} (evolved)` : `${WEAPONS[id].name} ${g.wl[id]}`)),
+            ...g.wOrder.map((id) => `${WEAPONS[id].name} ${g.wl[id]}`),
             ...g.pOrder.map((id) => `${PASSIVES[id].name} ${g.pl[id]}`),
+            ...g.rOrder.map((id) => `${RELICS[id].name}${g.rl[id] > 1 ? ' x' + g.rl[id] : ''}`),
           ].join(' · ')
           if (built) box.append(h('p', 'hd-small', `Build: ${built}`))
           const row = h('div', 'hd-row')
@@ -635,12 +628,11 @@ export function activate(api) {
           else if (away === 'pointer') line = 'The mouse left the panel, so the game paused. You get a moment of safety when you resume.'
           box.append(h('p', 'hd-line', line))
           const carried = [
-            ...g.wOrder.map((id) => (g.wev[id] ? `${WEAPONS[id].evo.name} (evolved)` : `${WEAPONS[id].name} ${g.wl[id]}/${MAX_W}`)),
+            ...g.wOrder.map((id) => `${WEAPONS[id].name} ${g.wl[id]}/${MAX_W}`),
             ...g.pOrder.map((id) => `${PASSIVES[id].name} ${g.pl[id]}`),
+            ...g.rOrder.map((id) => `${RELICS[id].name}${g.rl[id] > 1 ? ' x' + g.rl[id] : ''}`),
           ].join(' � ')
           if (carried) box.append(h('p', 'hd-small', `Build: ${carried}`))
-          const hints = g.wOrder.filter((id) => g.wl[id] >= MAX_W && !g.wev[id]).map((id) => `${WEAPONS[id].name} is ready to evolve: find a reliquary and carry ${PASSIVES[WEAPONS[id].evo.passive].name}.`)
-          for (const t of hints) box.append(h('p', 'hd-small', t))
           box.append(h('p', 'hd-small', `${fmtTime(g.t)} survived � ${g.kills} banished � level ${g.level}`))
           const row = h('div', 'hd-row')
           const main = button('hd-main', 'Resume', resume)
@@ -661,7 +653,7 @@ export function activate(api) {
         let key = ''
         if (g.state === 'title') key = `title-${screen}-${selHero()}-${selHeat()}-${selCurse()}-${m().embers}-${m().heatMax}`
         else if (g.state === 'levelup') key = `up${g.level}-${g.rerolls}-${g.choices.map((c) => c.id).join()}`
-        else if (g.state === 'chest') key = `chest${g.t.toFixed(2)}`
+        else if (g.state === 'relic') key = `rel${g.t.toFixed(2)}-${g.rerolls}-${g.choices.map((c) => c.id).join()}`
         else if (g.state === 'over') key = `over${g.won ? 1 : 0}${retired ? 1 : 0}${Math.round(g.t * 10)}-${screen}`
         else if (isHeld()) key = claudeHold ? 'pause-c' : `pause-${away}`
         if (key.startsWith('over') && !key.endsWith('forge') && shown !== key && !shown.startsWith('over')) {
@@ -685,8 +677,8 @@ export function activate(api) {
         if (e.ctrlKey || e.metaKey || e.altKey) return
         const k = e.key.toLowerCase()
         const onButton = e.target instanceof Element && e.target.closest('button, [role="button"], [tabindex="0"]:not(.hd)')
-        if (g.state === 'levelup' && (k === '1' || k === '2' || k === '3')) { choose(Number(k) - 1); e.preventDefault(); return }
-        if (g.state === 'levelup' && k === 'r') { if (g.reroll()) { shown = ''; sync() } e.preventDefault(); return }
+        if ((g.state === 'levelup' || g.state === 'relic') && (k === '1' || k === '2' || k === '3')) { choose(Number(k) - 1); e.preventDefault(); return }
+        if ((g.state === 'levelup' || g.state === 'relic') && k === 'r') { if (g.reroll()) { shown = ''; sync() } e.preventDefault(); return }
         if (g.state === 'play' && k in steerKeys) { keys.add(steerKeys[k]); applyKeys(); e.preventDefault(); return }
         if (onButton && (k === ' ' || k === 'enter')) return // let the focused button take it
         if (g.state === 'play' && k === 'e') { if (!isHeld()) g.special(); e.preventDefault(); return }

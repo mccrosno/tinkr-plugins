@@ -24,6 +24,7 @@ let minHp = 1, stepMs = 0, steps = 0, worst = 0
 
 function scoreChoice(c) {
   if (c.k === 'heal') return 0
+  if (c.k === 'r') return 5
   if (c.k === 'w') {
     if (c.isNew) return g.wOrder.length < 3 ? 9 : 5
     return 7 + c.lv * 0.1
@@ -37,6 +38,7 @@ function scoreChoice(c) {
 for (let r = 0; r < runs; r++) {
   g.reset({ hero, heat, diff: DIFFICULTY[diff], mods, weapons: [...DEFAULT_META.weapons, 'arc', 'glaive', 'meteor', ...(process.env.NONEW ? [] : ['water', 'crows', 'beam', 'trail', 'chime'])] })
   g.claudeTarget = claude
+  for (const id of (process.env.RELICS || '').split(',').filter(Boolean)) { g.applyChoice({ k: 'r', id }) } // RELICS=salt,wax,... starts the run holding them
   if (evolvedStart) { // late-game stress test: start as a finished build (4 weapons at 8, evolved, with their passives)
     g.wOrder.length = 0; g.wl = {}; g.wev = {}; g.wcd = {}
     for (const id of evolvedStart.split(',')) { g.addWeapon(id); g.wl[id] = 8; g.wev[id] = true; g.evolutions++; g.pl[WEAPONS[id].evo.passive] = 3; if (!g.pOrder.includes(WEAPONS[id].evo.passive)) g.pOrder.push(WEAPONS[id].evo.passive) }
@@ -49,7 +51,7 @@ for (let r = 0; r < runs; r++) {
       if (smart) { let best = -1; g.choices.forEach((c, k) => { const s = scoreChoice(c); if (s > best) { best = s; idx = k } }) }
       g.pick(idx); continue
     }
-    if (g.state === 'chest') { g.closeChest(); continue }
+    if (g.state === 'relic') { g.pick(Math.floor(Math.random() * g.choices.length)); continue }
     let ax = 0, ay = 0, crowd = 0
     if (botSkill > 0) {
       for (let i = 0; i < g.n; i++) {
@@ -90,7 +92,7 @@ for (let r = 0; r < runs; r++) {
   }
   if (g.state !== 'over') g.finish(false)
   rows.push({
-    run: r + 1, time: Math.round(g.t), won: g.won, kills: g.kills, level: g.level, peak: g.peak, evo: g.evolutions,
+    run: r + 1, time: Math.round(g.t), won: g.won, kills: g.kills, level: g.level, peak: g.peak, relics: g.relicCount(),
     bosses: g.bossKills, score: g.score, embers: g.embers,
     build: g.wOrder.map((id) => `${id}${g.wl[id]}${g.wev[id] ? '*' : ''}`).join(' '),
   })
@@ -99,7 +101,7 @@ for (let r = 0; r < runs; r++) {
 console.table(rows)
 const avg = (k) => (rows.reduce((a, x) => a + x[k], 0) / rows.length).toFixed(1)
 console.log(`hero=${hero} heat=${heat} claude=${claude} forgeRank=${rank} skill=${botSkill} ${smart ? 'smart' : 'random'} runs=${runs}`)
-console.log(`avg time ${avg('time')}s | wins ${rows.filter((x) => x.won).length}/${rows.length} | avg kills ${avg('kills')} | avg level ${avg('level')} | avg peak enemies ${avg('peak')} | avg evolutions ${avg('evo')} | avg embers ${avg('embers')}`)
+console.log(`avg time ${avg('time')}s | wins ${rows.filter((x) => x.won).length}/${rows.length} | avg kills ${avg('kills')} | avg level ${avg('level')} | avg peak enemies ${avg('peak')} | avg relics ${avg('relics')} | avg embers ${avg('embers')}`)
 console.log(`lowest health reached across all runs: ${(minHp * 100).toFixed(0)}%`)
 console.log(`step cost: avg ${(stepMs / steps).toFixed(3)} ms, worst ${worst.toFixed(2)} ms over ${steps} steps`)
 void PASSIVES; void WEAPON_IDS

@@ -2,6 +2,25 @@
 
 Ideas, fixes and tweaks, grouped by area. Written after a play test of 0.4.0: the game was too easy, and after the first weapon evolution the player became overpowered and stopped being threatened. Weapons also felt samey.
 
+## Direction (decided 2026-12-22): relics, statuses, no evolutions
+After playing 0.5.0 the owner found the game too easy, the chapel not worth it, evolutions a forced build, and every choice just a number going up. The plan is a Risk of Rain 2 style game: items that react to events and statuses, not flat stats. This supersedes the evolution work in sections 0, 1 and 3.
+
+**Statuses** (applied by weapons, read by relics): Burning (Cinder, Thurible, Tallow trail, Starfall), Chilled / Frozen (Bell toll, Funeral chime, Holy water), Shocked (Stormcall), Marked (Lantern beam, Crows).
+
+**Relics** replace passives and evolutions. They react to events (kill, crit, hit, dash, hurt, standing still) and to statuses. Rarities: common (small stat twists), uncommon, rare, cursed (a real downside). Stacking strengthens the proc. First batch: Grave salt (burning enemies explode on death), Jar of teeth (frozen kills can drop hearts), Wax seal (hits mark; marked take +25%), Hungry ghost (kills release a hunting wisp), Rusted bell (dashing leaves a tolling ring), Moth lantern (standing still builds shield and damage), Widow's veil (hurt releases a freezing ring), Coffin nail (execute under 20%), Nine lives (survive one lethal hit, recharges), Devil's bargain (cursed: +60% damage, faster enemies). Old passives become common relics.
+
+**Weapons** level to about 5. Levels 3 and 5 offer a choice of two mutations. Chests and reliquaries open to a pick of 3 relics.
+
+**Difficulty** answers the build: enemy pressure scales with relics held; elite affixes with visible tells (Burning, Shielded, Splitting, Vampiric) always roll a relic. Map shrines for risk and reward (blood altar, cursed candle, gambling grave).
+
+**Cinders and the chapel:** drop the stat ranks. Cinders unlock relics in the pool, weapons, heroes, starting options and challenge rewards. The chapel becomes a collection screen.
+
+**Claude setting:** Strength (Off, Low, Normal, High) and a grace period (Claude has no effect for the first N minutes, default 3).
+
+**More content:** a second map (Haunted forest, then Cathedral), heroes with different rules, boss variants that react to your relics.
+
+**Build order:** 1 status system. 2 relics (replace evolutions, chests give 3). 3 Claude strength and grace period. 4 chapel rework. 5 elites and shrines. 6 new map and heroes.
+
 ## Done so far (0.5.0)
 - Section 1: evolutions toned down (about +25-40%), a scaling wall (enemy health curves upward; each evolution adds health, spawn and damage pressure), slower late XP, Endless after the Reaper, a second boss phase, Hard eased a little, the sim bot can start as a finished build (`node tools/sim.mjs 6 0.4 ember 0 1 smart 0 hard bolt,blades,pulse,arc 200`). Idle Claude checked: not easier than busy Claude.
 - Section 2: Holy water, Murder of crows, Lantern beam (each with an evolution).
@@ -36,7 +55,7 @@ Not done from section 1: a smarter dodging bot, per-weapon dash limits, boss pow
 ## 2. New weapons (more verbs, not just more bolts)
 Lantern beam (sweeping cone), Grave chain (flail arc), Bone orbit (skulls that explode and re-form), Crow murder (diving crows), Tombstone drop (blocks and crushes), Candle trail (fire line), Holy water (burning puddles), Spirit hounds, Mirror shard (ricochet), Scythe sweep (huge slow arc), Hex mark (mark enemies for extra damage), Rosary (heals on kill), Chime (screen stun), Moth swarm (homing distraction), Pumpkin bomb, Wind gust (push and slow), Vampire bat (orbits, steals health), Cursed doll (decoy that explodes), Gravedigger's spade (close shockwave), Soul lance (charged piercing beam).
 
-## 3. Weapon reworks and evolution paths
+## 3. Weapon reworks and evolution paths (evolutions dropped 2026-12-22; see Direction)
 - A branch at level 4 (choose A or B). Not started; needs the level-up card UI changed.
 - ~~Two-weapon union evolutions~~ (dropped: the owner does not like evolutions that need other weapons; keep evolutions to one weapon plus its passive).
 - Unique evolutions per hero.

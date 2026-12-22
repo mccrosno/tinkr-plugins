@@ -36,11 +36,12 @@ R.resize(fakeCanvas(), 360, 520, 1)
 const mods = modsFromMeta({ ...DEFAULT_META })
 g.reset({ hero, heat: 0, diff: DIFFICULTY.normal, mods, weapons: [...DEFAULT_META.weapons] })
 
+for (const id of (process.env.RELICS || '').split(',').filter(Boolean)) g.applyChoice({ k: 'r', id })
 let frames = 0, errors = 0
 const seen = new Set()
 while (g.state !== 'over' && g.t < secs && frames < 60 * 60 * 20) {
   if (g.state === 'levelup') { g.pick(0); continue }
-  if (g.state === 'chest') { g.closeChest(); continue }
+  if (g.state === 'relic') { g.pick(0); continue }
   g.php = g.pmax; g.step(STEP)
   frames++
   try { R.draw(ctx0, g, frames / 60) } catch (e) {

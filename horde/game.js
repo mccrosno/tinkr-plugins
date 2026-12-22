@@ -7,6 +7,7 @@ import {
   SLOTS_W, SLOTS_P, MAX_W, MAX_P, HEROES, WEAPONS, WEAPON_IDS, PASSIVES, PASSIVE_IDS,
   ER, EHP, ESP, EDMG, EXP, EKB, ENAME, PC, DEFAULT_META, isBoss, CURSES,
 } from './data.js'
+import { TAG, RELICS, RELIC_IDS, RARITY_WEIGHTS } from './relics.js'
 
 const TAU = Math.PI * 2
 export const ARENA = 2200
@@ -55,6 +56,7 @@ export class Game {
     this.et = new Uint8Array(MAXE); this.eel = new Uint8Array(MAXE); this.esz = f(MAXE); this.ef = f(MAXE); this.esi = f(MAXE); this.eslow = f(MAXE); this.efz = f(MAXE)
     this.ea = f(MAXE); this.eb = f(MAXE); this.ec = f(MAXE); this.ed = f(MAXE); this.eg = f(MAXE); this.edx = f(MAXE); this.edy = f(MAXE)
     this.eid = new Int32Array(MAXE); this.ecell = new Int32Array(MAXE)
+    this.ebn = f(MAXE); this.ebd = f(MAXE); this.emk = f(MAXE); this.esk = f(MAXE) // statuses: burning (time left, damage a second), marked, shocked
     this.cellStart = new Int32Array(GW * GW + 1); this.cellFill = new Int32Array(GW * GW + 1); this.cellItems = new Int32Array(MAXE)
     // ---- The hero's projectiles (bolts and glaives) ----
     this.px_ = f(MAXP); this.py_ = f(MAXP); this.pvx = f(MAXP); this.pvy = f(MAXP); this.pdm = f(MAXP); this.plf = f(MAXP)
@@ -113,6 +115,7 @@ export class Game {
     this.tx = 0; this.ty = 0; this.hasTarget = false; this.kx = 0; this.ky = 0
     this.spCd = 0; this.veilT = 0; this.dashT = 0; this.dashCd = 0; this.dashDx = 1; this.dashDy = 0
     this.wl = {}; this.wev = {}; this.wcd = {}; this.pl = {}; this.wOrder = []; this.pOrder = []
+    this.rl = {}; this.rOrder = []; this.still = 0; this.stillMul = 1; this.nineCd = 0; this.wardCd = 0; this.chain = 0; this.sparking = false; this.chestKind = 0
     this.addWeapon(this.hero.weapon)
     this.level = 1; this.xp = 0; this.need = this.needFor(1)
     this.choices = []; this.rerolls = 2 + this.mods.rerolls; this.revive = this.mods.revive
@@ -145,7 +148,8 @@ export class Game {
 
   recalc() {
     const p = this.pl, h = this.hero, m = this.mods
-    this.dmgBase = (1 + 0.12 * (p.might || 0)) * (1 + m.dmg)
+    this.dmgBase = (1 + 0.12 * (p.might || 0)) * (1 + m.dmg) * (1 + 0.6 * (this.rl.bargain || 0))
+    this.relSpeed = 1 + 0.15 * (this.rl.bargain || 0) // the Devil's bargain: everything moves faster
     this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * this.c : 0))
     this.cdMul = Math.max(0.3, 1 - 0.08 * (p.haste || 0))
     this.area = 1 + 0.1 * (p.reach || 0)
@@ -188,7 +192,7 @@ export class Game {
         if (ehp[j] <= 0) continue
         const dx = ex[j] - this.px, dy = ey[j] - this.py, d = Math.hypot(dx, dy) || 1
         if (d > 150) continue
-        this.hit(j, dmg, (dx / d) * 420, (dy / d) * 420)
+        this.hit(j, dmg, (dx / d) * 420, (dy / d) * 420, TAG.FIRE)
       }
       this.burst(this.px, this.py, 36, PC.GOLD, 260, 0.6, 3.2); this.addShake(0.5); this.emit(EV.PULSE)
     } else if (sp === 'toll') {
@@ -222,6 +226,7 @@ export class Game {
     this.dashDx = dx; this.dashDy = dy; this.dashT = 0.2; this.dashCd = 2.4
     this.inv = Math.max(this.inv, 0.32)
     this.emit(EV.DASH)
+    if (this.rl.bell) this.tollRing()
     return true
   }
 
@@ -238,6 +243,7 @@ export class Game {
     this.ea[i] = type === 1 || type === 3 || type === 9 || type === 10 ? 1 + Math.random() * 1.5 : type === 11 ? 3 : boss ? 2.5 : 0
     this.eb[i] = 0; this.ec[i] = boss ? 5 : 0; this.ed[i] = boss ? 4 : 0; this.eg[i] = 0; this.edx[i] = 0; this.edy[i] = 0
     this.esi[i] = boss ? 0.6 : 0.35; this.eslow[i] = 0; this.efz[i] = 0
+    this.ebn[i] = 0; this.ebd[i] = 0; this.emk[i] = 0; this.esk[i] = 0
     this.eid[i] = ++this.idc
     return i
   }
@@ -378,11 +384,11 @@ export class Game {
     this.dmgMul = this.dmgBase * (1 + (this.claudeLive ? 0.2 * c : 0))
     if (this.bannerT > 0) this.bannerT -= dt
     if (this.introT > 0) this.introT -= dt
-    // The wall: enemies outgrow a build that stands still. Late health curves upward, and every evolution the player
+    // The wall: enemies outgrow a build that stands still. Late health curves upward, and every relic the player
     // owns makes the dead tougher and more numerous, so a strong build is a threat to them but never a stroll.
-    const dread = 1 + 0.18 * this.evolutions
+    const dread = 1 + 0.035 * this.relicCount()
     this.hpMul = (1 + this.t / 120 + (this.t / 330) ** 2) * this.hpHeat * dread
-    this.dmgScale = (1 + this.t / 280 + (this.t / 420) ** 2) * this.diff.dmg * (1 + 0.05 * this.evolutions)
+    this.dmgScale = (1 + this.t / 280 + (this.t / 420) ** 2) * this.diff.dmg * (1 + 0.012 * this.relicCount())
 
     if (!this.boss1On && !this.boss1Done && this.t >= BOSS1_AT) this.spawnBoss(7)
     if (!this.endlessOn && !this.boss2On && this.t >= BOSS2_AT) this.spawnBoss(8)
@@ -412,7 +418,7 @@ export class Game {
       if (e.kind === 3) this.spawnGroup(Math.round(16 + 0.04 * this.t), 'ring', 0)
     }
     // The steady trickle. Claude working for a long time pushes it from about 65% to 150% of normal.
-    let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c) * (1 + 0.12 * this.evolutions)
+    let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c) * (1 + 0.03 * this.relicCount())
     if (this.boss1On || this.boss2On) {
       this.bossTime += dt
       this.enrage = this.boss2On ? clamp((this.bossTime - 45) / 40, 0, 1) : 0
@@ -458,15 +464,20 @@ export class Game {
   // ---- Damage ------------------------------------------------------------------------------------------------------------
   hurt(amount) {
     if (this.inv > 0 || this.state !== 'play') return
-    const a = amount * this.dmgScale * (1 + 0.1 * this.heat) * this.armor
+    const a = amount * this.dmgScale * (1 + 0.1 * this.heat) * this.armor * (this.rl.moth ? 1 - Math.min(0.5, 0.12 * this.rl.moth) * Math.min(1, this.still / 1.2) : 1)
     this.php -= a
     this.inv = 0.6; this.hurtT = 0.32
     this.addShake(0.45); this.addFreeze(0.04)
     this.num(this.px, this.py - 12, Math.round(a), 2)
     this.burst(this.px, this.py, 8, PC.RED, 120, 0.5, 2.4)
     this.emit(EV.HURT)
+    if (this.php > 0 && this.rl.veil && this.wardCd <= 0) this.wardRing()
     if (this.php <= 0) {
-      if (this.revive > 0) {
+      if (this.rl.nine && this.nineCd <= 0) { // Nine lives: the blow that would have killed you is spent instead
+        this.php = this.pmax * 0.3; this.inv = 2; this.nineCd = 90 / (1 + 0.5 * (this.rl.nine - 1))
+        this.banner = 'A life is spent'; this.bannerT = 2.4; this.addShake(0.6)
+        this.burst(this.px, this.py, 30, PC.GOLD, 220, 0.8, 3.2); this.emit(EV.PULSE)
+      } else if (this.revive > 0) {
         this.revive--; this.php = this.pmax * 0.5; this.inv = 2.2
         this.rOn[5] = 1; this.rR[5] = 0; this.rM[5] = 260; this.rDm[5] = 60; this.rHit[5] = 0; this.rEvo[5] = 0
         this.banner = 'Second wind'; this.bannerT = 2.4; this.addShake(0.6)
@@ -491,8 +502,8 @@ export class Game {
     this.state = 'over'
     this.won = won
     this.php = Math.max(0, this.php)
-    this.score = this.kills * 10 + Math.floor(this.t) * 3 + this.level * 40 + this.bossKills * 300 + this.evolutions * 200 + (won ? 2000 : 0)
-    let e = this.kills * 0.08 + (this.t / 60) * 8 + this.level * 2 + this.bossKills * 40 + this.evolutions * 25 + (won ? 120 : 0)
+    this.score = this.kills * 10 + Math.floor(this.t) * 3 + this.level * 40 + this.bossKills * 300 + this.relicCount() * 60 + (won ? 2000 : 0)
+    let e = this.kills * 0.08 + (this.t / 60) * 8 + this.level * 2 + this.bossKills * 40 + this.relicCount() * 8 + (won ? 120 : 0)
     e *= (1 + this.mods.embers) * (1 + 0.25 * this.heat) * this.diff.reward * this.curse.reward
     if (this.endlessOn) e = Math.max(0, e - this.paid)
     this.embers = Math.round(e)
@@ -500,8 +511,10 @@ export class Game {
   }
 
   /** Damage an enemy. Rolls a critical hit; returns the damage dealt. */
-  hit(j, dmg, kx, ky) {
+  hit(j, dmg, kx, ky, tag = 0) {
     if (this.ehp[j] <= 0) return 0
+    dmg *= this.stillMul
+    if (this.emk[j] > 0) dmg *= 1.25 // marked creatures take more from everything
     let crit = 0
     if (Math.random() < this.crit) { dmg *= this.critMul; crit = 1 }
     if (this.et[j] === 12 && this.eb[j] === 0) { // the knight's shield soaks most of it until enough has landed
@@ -516,13 +529,114 @@ export class Game {
     if (crit) { this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 1); this.emit(EV.CRIT) }
     else if (isBoss(this.et[j]) || this.eel[j]) this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 0)
     else this.num(this.ex[j], this.ey[j] - ER[this.et[j]], Math.round(dmg), 0)
+    if (this.ehp[j] > 0) this.afterHit(j, dmg, tag)
     if (this.ehp[j] <= 0) this.killEnemy(j)
     return dmg
+  }
+
+  /** What a hit does besides damage: the status its weapon puts on, then whatever the relics make of it. */
+  afterHit(j, dmg, tag) {
+    const rl = this.rl
+    if (tag === TAG.FIRE) { const d = dmg * 0.15; this.ebd[j] = this.ebn[j] > 0 ? Math.max(this.ebd[j], d) : d; this.ebn[j] = 3 }
+    else if (tag === TAG.FROST) this.eslow[j] = Math.max(this.eslow[j], 1.2)
+    else if (tag === TAG.SHOCK) this.esk[j] = 2.5
+    else if (tag === TAG.MARK) this.emk[j] = 3
+    if (rl.wax && Math.random() < 0.1 * rl.wax) this.emk[j] = Math.max(this.emk[j], 4)
+    if (this.esk[j] > 0 && !this.sparking && ((this.frame + j) % 5) === 0) { // a shocked creature throws sparks into its neighbours
+      this.sparking = true
+      this.hitNear(this.ex[j], this.ey[j], 46, dmg * 0.3, 0)
+      this.sparking = false
+      this.burst(this.ex[j], this.ey[j], 2, PC.CYAN, 90, 0.2, 2)
+    }
+    if (rl.nail && !isBoss(this.et[j]) && this.ehp[j] < this.emax[j] * Math.min(0.4, 0.08 + 0.07 * rl.nail)) this.ehp[j] = 0
+  }
+
+  /** Burning, marked and shocked wear off; burning also hurts. The damage lands in small ticks, not every frame. */
+  tickStatus(dt) {
+    const { ebn, ebd, emk, esk, ehp } = this
+    for (let i = 0; i < this.n; i++) {
+      if (ehp[i] <= 0) continue
+      if (emk[i] > 0) emk[i] -= dt
+      if (esk[i] > 0) esk[i] -= dt
+      if (ebn[i] > 0) {
+        ebn[i] -= dt
+        if (((this.frame + i) & 15) === 0) this.burnTick(i, ebd[i] * (16 / 60))
+      }
+    }
+  }
+
+  burnTick(j, dmg) {
+    if (this.ehp[j] <= 0) return
+    this.ehp[j] -= dmg; this.ef[j] = 0.05
+    if (Math.random() < 0.3) this.burst(this.ex[j], this.ey[j] - 4, 1, PC.GOLD, 36, 0.35, 2)
+    if (this.ehp[j] <= 0) this.killEnemy(j)
+  }
+
+  /** Relics that fire when a creature is banished. The creature's statuses are still readable here. */
+  onKill(j, x, y) {
+    const rl = this.rl
+    if (rl.salt && this.ebn[j] > 0 && this.chain < 4) { // Grave salt: a burning creature bursts, and the burst can set off more
+      this.chain++
+      this.hitNear(x, y, 32 + 8 * rl.salt, 14 * this.dmgMul * (1 + 0.5 * (rl.salt - 1)), 140, TAG.FIRE)
+      this.burst(x, y, 12, PC.GOLD, 190, 0.45, 3)
+      this.chain--
+    }
+    if (rl.teeth && (this.efz[j] > 0 || this.eslow[j] > 0) && Math.random() < 0.12 * rl.teeth) this.addPickup(x, y, 1, 0)
+    if (rl.ghost && Math.random() < 0.15 * rl.ghost) this.spawnWisp(x, y)
+  }
+
+  /** A wisp from a Hungry ghost: it flies like a crow and marks what it hits. */
+  spawnWisp(x, y) {
+    const a = Math.random() * TAU
+    const i = this.addBolt(x, y, Math.cos(a) * 260, Math.sin(a) * 260, 8 * this.dmgMul, 1, 5)
+    if (i < 0) return
+    this.pk[i] = 2; this.plf[i] = 2.2; this.ptk[i] = 0
+  }
+
+  /** Rusted bell: a ring set off by dashing. */
+  tollRing() {
+    const n = this.rl.bell
+    for (let r = 0; r < 5; r++) {
+      if (this.rOn[r]) continue
+      this.rOn[r] = 1; this.rR[r] = 0; this.rM[r] = 80 + 16 * n; this.rDm[r] = 14 * this.dmgMul * (1 + 0.4 * (n - 1)); this.rHit[r] = 0; this.rEvo[r] = 0; this.rDelay[r] = 0
+      break
+    }
+    this.emit(EV.PULSE)
+  }
+
+  /** Widow's veil: being hurt pushes out a freezing ring. */
+  wardRing() {
+    const n = this.rl.veil, rad = 90 + 18 * n, hold = 0.6 + 0.2 * n
+    const { ex, ey, ehp, et, efz, eslow, ef } = this
+    this.wardCd = 4
+    for (let j = 0; j < this.n; j++) {
+      if (ehp[j] <= 0 || isBoss(et[j])) continue
+      if (Math.hypot(ex[j] - this.px, ey[j] - this.py) > rad) continue
+      efz[j] = Math.max(efz[j], hold); eslow[j] = Math.max(eslow[j], hold + 1); ef[j] = 0.06
+    }
+    this.burst(this.px, this.py, 22, PC.CYAN, 190, 0.6, 3)
+  }
+
+  relicCount() { let n = 0; for (const id in this.rl) n += this.rl[id]; return n }
+
+  /** Three relics for a reliquary. An elite's is mostly common; a boss's is better. No repeats within one offer. */
+  rollRelics(kind) {
+    const w = RARITY_WEIGHTS[kind === 1 ? 'boss' : 'elite']
+    const out = []
+    for (let tries = 0; out.length < 3 && tries < 40; tries++) {
+      let r = Math.random() * (w[0] + w[1] + w[2] + w[3]), rar = 0
+      while (rar < 3 && (r -= w[rar]) >= 0) rar++
+      const pool = RELIC_IDS.filter((id) => RELICS[id].rarity === rar && !out.includes(id))
+      if (pool.length) out.push(pool[(Math.random() * pool.length) | 0])
+    }
+    for (const id of RELIC_IDS) { if (out.length >= 3) break; if (!out.includes(id)) out.push(id) }
+    return out.map((id) => ({ k: 'r', id, lv: this.rl[id] || 0, isNew: !this.rl[id] }))
   }
 
   killEnemy(j) {
     const tp = this.et[j], x = this.ex[j], y = this.ey[j], elite = this.eel[j]
     this.kills++
+    this.onKill(j, x, y)
     const xp = EXP[tp] * (elite ? 5 : 1)
     if (this.leech > 0 && this.php < this.pmax) this.php = Math.min(this.pmax, this.php + this.leech * (elite || isBoss(tp) ? 5 : 1))
     if (isBoss(tp)) {
@@ -594,6 +708,8 @@ export class Game {
     if (this.dashCd > 0) this.dashCd -= dt
     if (this.spCd > 0) this.spCd -= dt
     if (this.veilT > 0) this.veilT -= dt
+    if (this.nineCd > 0) this.nineCd -= dt
+    if (this.wardCd > 0) this.wardCd -= dt
     if (this.surgeCool > 0) this.surgeCool -= dt
     if (this.levelFlash > 0) this.levelFlash -= dt
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - 1.6 * dt)
@@ -602,8 +718,10 @@ export class Game {
 
     this.direct(dt)
     this.movePlayer(dt)
+    this.trackStill(dt)
     this.buildGrid()
     this.updateEnemies(dt)
+    this.tickStatus(dt)
     this.separate()
     this.weapons(dt)
     this.updateProj(dt)
@@ -618,6 +736,13 @@ export class Game {
     if (this.n > this.peak) this.peak = this.n
     if (this.php < this.pmax && this.state === 'play') this.php = Math.min(this.pmax, this.php + this.regen * dt)
     if (this.state === 'play' && this.xp >= this.need) this.levelUp()
+  }
+
+  /** Moth lantern: how long you have stood still. */
+  trackStill(dt) {
+    const moving = this.dashT > 0 || this.vx * this.vx + this.vy * this.vy > 36
+    this.still = moving ? 0 : Math.min(3, this.still + dt)
+    this.stillMul = this.rl.moth ? 1 + 0.2 * this.rl.moth * Math.min(1, this.still / 1.2) : 1
   }
 
   movePlayer(dt) {
@@ -663,7 +788,7 @@ export class Game {
   updateEnemies(dt) {
     const { ex, ey, ekx, eky, ehp, et, ef, ea, eb, ec, ed, eg, edx, edy, esz, eel, esi, eslow } = this
     const px = this.px, py = this.py
-    const spMul = Math.min(1.35, 1 + this.t / 600) * (this.evKind === 1 ? 1.12 : 1) * this.curse.speed
+    const spMul = Math.min(1.35, 1 + this.t / 600) * (this.evKind === 1 ? 1.12 : 1) * this.curse.speed * this.relSpeed
     const kdec = Math.exp(-9 * dt)
     for (let i = 0; i < this.n; i++) {
       if (ehp[i] <= 0) continue
@@ -951,7 +1076,7 @@ export class Game {
         if (this.ehp[i] <= 0) continue
         const dx = this.ex[i] - px, dy = this.ey[i] - py
         const d = Math.sqrt(dx * dx + dy * dy)
-        if (d > r0 && d <= r1) { this.hit(i, this.rDm[r], (dx / (d || 1)) * 280, (dy / (d || 1)) * 280); this.rHit[r]++; if (this.rEvo[r]) this.eslow[i] = 0.8 }
+        if (d > r0 && d <= r1) { this.hit(i, this.rDm[r], (dx / (d || 1)) * 280, (dy / (d || 1)) * 280, TAG.FROST); this.rHit[r]++; if (this.rEvo[r]) this.eslow[i] = 0.8 }
       }
       for (let b = this.bn - 1; b >= 0; b--) {
         const dx = this.bx[b] - px, dy = this.by[b] - py
@@ -1000,8 +1125,8 @@ export class Game {
     if (this.otick <= 0) {
       this.otick = 0.15
       const br = 9 * this.area
-      for (let k = 0; k < nb; k++) { const a = this.oa + (k / nb) * TAU; this.hitNear(this.px + Math.cos(a) * R, this.py + Math.sin(a) * R, br, dmg, 70) }
-      if (evo) for (let k = 0; k < this.blade2N; k++) { const a = this.blade2A + (k / this.blade2N) * TAU; this.hitNear(this.px + Math.cos(a) * this.blade2R, this.py + Math.sin(a) * this.blade2R, br, dmg, 70) }
+      for (let k = 0; k < nb; k++) { const a = this.oa + (k / nb) * TAU; this.hitNear(this.px + Math.cos(a) * R, this.py + Math.sin(a) * R, br, dmg, 70, TAG.FIRE) }
+      if (evo) for (let k = 0; k < this.blade2N; k++) { const a = this.blade2A + (k / this.blade2N) * TAU; this.hitNear(this.px + Math.cos(a) * this.blade2R, this.py + Math.sin(a) * this.blade2R, br, dmg, 70, TAG.FIRE) }
     }
   }
 
@@ -1039,7 +1164,7 @@ export class Game {
         if (used < 30) this.chainBuf[used++] = cur
         const x = this.ex[cur], y = this.ey[cur]
         this.addLz(cx, cy, x, y)
-        this.hit(cur, dmg * 0.9 ** k, 0, 0)
+        this.hit(cur, dmg * 0.9 ** k, 0, 0, TAG.SHOCK)
         if (evo) this.eslow[cur] = 1.2
         this.burst(x, y, 2, PC.CYAN, 80, 0.2, 2)
         cx = x; cy = y
@@ -1089,7 +1214,7 @@ export class Game {
     for (let i = this.metN - 1; i >= 0; i--) {
       this.mt[i] -= dt
       if (this.mt[i] > 0) continue
-      this.hitNear(this.mx[i], this.my[i], this.mr[i], this.mdm[i], 240)
+      this.hitNear(this.mx[i], this.my[i], this.mr[i], this.mdm[i], 240, TAG.FIRE)
       this.burst(this.mx[i], this.my[i], 18, PC.GOLD, 230, 0.5, 3)
       this.addShake(0.22)
       this.emit(EV.METEOR)
@@ -1131,7 +1256,7 @@ export class Game {
       this.uk[i] -= dt
       if (this.uk[i] <= 0) {
         this.uk[i] = this.ukd[i] ? 0.3 : 0.4
-        this.hitNear(this.ux[i], this.uy[i], this.ur[i], this.ud[i], 0)
+        this.hitNear(this.ux[i], this.uy[i], this.ur[i], this.ud[i], 0, this.ukd[i] ? TAG.FIRE : TAG.FROST)
         const r = this.ur[i] + ER[0], { ex, ey, ehp, eslow } = this
         if (!this.ukd[i]) for (let j = 0; j < this.n; j++) {
           if (ehp[j] <= 0) continue
@@ -1156,7 +1281,7 @@ export class Game {
       if (Math.abs(ex[j] - this.px) > this.hw + 20 || Math.abs(ey[j] - this.py) > this.hh + 20) continue
       this.efz[j] = Math.max(this.efz[j], hold)
       ef[j] = 0.06
-      this.hit(j, dmg, 0, 0)
+      this.hit(j, dmg, 0, 0, TAG.FROST)
     }
     for (let q = 0; q < (evo ? 2 : 1); q++) for (let r = 0; r < 5; r++) {
       if (this.rOn[r]) continue
@@ -1232,7 +1357,7 @@ export class Game {
           const a = this.bmA + (q / this.bmN) * TAU
           for (let k = 1; k <= 5; k++) {
             const x = this.px + Math.cos(a) * step * k, y = this.py + Math.sin(a) * step * k
-            this.hitNear(x, y, w * (0.6 + 0.12 * k) * this.area, this.bmDmg, 40)
+            this.hitNear(x, y, w * (0.6 + 0.12 * k) * this.area, this.bmDmg, 40, TAG.MARK)
             if (evo) this.stunNear(x, y, w * (0.6 + 0.12 * k) * this.area)
           }
         }
@@ -1266,7 +1391,7 @@ export class Game {
   }
 
   /** Damage everything whose body touches a circle. */
-  hitNear(x, y, radius, dmg, knock) {
+  hitNear(x, y, radius, dmg, knock, tag = 0) {
     const { ex, ey, ehp, et, esz, cellStart, cellItems } = this
     const cr = Math.ceil((radius + 44) / CELL)
     const cx0 = clamp((x / CELL) | 0, 0, GW - 1), cy0 = clamp((y / CELL) | 0, 0, GW - 1)
@@ -1279,7 +1404,7 @@ export class Game {
           const dx = ex[j] - x, dy = ey[j] - y
           const rr = radius + ER[et[j]] * esz[j]
           const d2 = dx * dx + dy * dy
-          if (d2 < rr * rr) { const d = Math.sqrt(d2) || 1; this.hit(j, dmg, (dx / d) * knock, (dy / d) * knock) }
+          if (d2 < rr * rr) { const d = Math.sqrt(d2) || 1; this.hit(j, dmg, (dx / d) * knock, (dy / d) * knock, tag) }
         }
       }
     }
@@ -1322,7 +1447,7 @@ export class Game {
             const id = this.eid[j], o = b * 4
             if (phit[o] === id || phit[o + 1] === id || phit[o + 2] === id || phit[o + 3] === id) continue
             phit[o + (this.phn[b]++ & 3)] = id
-            this.hit(j, this.pdm[b], this.pvx[b] * 0.35, this.pvy[b] * 0.35)
+            this.hit(j, this.pdm[b], this.pvx[b] * 0.35, this.pvy[b] * 0.35, this.pk[b] === 2 ? TAG.MARK : this.pk[b] === 0 ? TAG.FIRE : 0)
             if (--this.ppl[b] <= 0) { dead = true; break }
           }
         }
@@ -1441,6 +1566,7 @@ export class Game {
       if (i !== l) {
         ex[i] = ex[l]; ey[i] = ey[l]; ekx[i] = ekx[l]; eky[i] = eky[l]; ehp[i] = ehp[l]; emax[i] = emax[l]; et[i] = et[l]; eel[i] = eel[l]
         esz[i] = esz[l]; ef[i] = ef[l]; esi[i] = esi[l]; eslow[i] = eslow[l]; this.efz[i] = this.efz[l]
+        this.ebn[i] = this.ebn[l]; this.ebd[i] = this.ebd[l]; this.emk[i] = this.emk[l]; this.esk[i] = this.esk[l]
         ea[i] = ea[l]; eb[i] = eb[l]; ec[i] = ec[l]; ed[i] = ed[l]; eg[i] = eg[l]; edx[i] = edx[l]; edy[i] = edy[l]; eid[i] = eid[l]
       }
     }
@@ -1468,10 +1594,7 @@ export class Game {
     }
     if (this.pOrder.length < SLOTS_P) {
       for (const id of PASSIVE_IDS) if (this.pl[id] === undefined) {
-        // A passive that one of your weapons evolves with is a little more likely, so builds can come together.
-        let w = 0.8
-        for (const wid of this.wOrder) if (WEAPONS[wid].evo.passive === id) w = 1.6
-        pool.push({ k: 'p', id, lv: 0, isNew: true, w })
+        pool.push({ k: 'p', id, lv: 0, isNew: true, w: 0.8 })
       }
     }
     return pool
@@ -1495,6 +1618,9 @@ export class Game {
   applyChoice(c) {
     if (c.k === 'w') {
       if (this.wl[c.id] === undefined) this.addWeapon(c.id); else this.wl[c.id]++
+    } else if (c.k === 'r') {
+      if (!this.rl[c.id]) this.rOrder.push(c.id)
+      this.rl[c.id] = (this.rl[c.id] || 0) + 1
     } else if (c.k === 'p') {
       if (this.pl[c.id] === undefined) this.addPassive(c.id); else this.pl[c.id]++
       if (c.id === 'vitality') this.php += 20
@@ -1504,20 +1630,21 @@ export class Game {
   }
 
   pick(index) {
-    if (this.state !== 'levelup') return false
+    const relic = this.state === 'relic'
+    if (this.state !== 'levelup' && !relic) return false
     const c = this.choices[index]
     if (!c) return false
     this.applyChoice(c)
-    this.php = Math.min(this.pmax, this.php + this.pmax * 0.08)
+    if (!relic) this.php = Math.min(this.pmax, this.php + this.pmax * 0.08)
     this.choices = []
     this.state = 'play'
     return true
   }
 
   reroll() {
-    if (this.state !== 'levelup' || this.rerolls <= 0) return false
+    if ((this.state !== 'levelup' && this.state !== 'relic') || this.rerolls <= 0) return false
     this.rerolls--
-    this.choices = this.genChoices()
+    this.choices = this.state === 'relic' ? this.rollRelics(this.chestKind) : this.genChoices()
     return true
   }
 
@@ -1529,51 +1656,13 @@ export class Game {
     return true
   }
 
-  evoReady() {
-    const out = []
-    for (const id of this.wOrder) if (this.wl[id] >= MAX_W && !this.wev[id] && (this.pl[WEAPONS[id].evo.passive] || 0) >= 1) out.push(id)
-    return out
-  }
-
+  /** A reliquary: choose one of three relics. A boss's holds better ones. */
   openChest(kind) {
-    const res = []
-    const evo = this.evoReady()
-    if (evo.length) {
-      const id = evo[0]
-      this.wev[id] = true; this.evolutions++
-      res.push({ k: 'evo', id })
-      this.recalc()
-    }
-    const n = kind === 1 ? (evo.length ? 2 : 3) : evo.length ? 0 : 1
-    for (let q = 0; q < n; q++) {
-      const pool = this.upgradePool()
-      if (!pool.length) { this.php = Math.min(this.pmax, this.php + this.pmax * 0.3); res.push({ k: 'heal', id: 'heal' }); continue }
-      let total = 0
-      for (const p of pool) total += p.w
-      let r = Math.random() * total, k = 0
-      for (; k < pool.length - 1; k++) { r -= pool[k].w; if (r < 0) break }
-      const c = pool[k]
-      res.push({ k: c.k, id: c.id, lv: c.lv, isNew: c.isNew })
-      this.applyChoice(c)
-    }
-    this.chestRes = res
-    this.state = 'chest'
+    this.chestKind = kind
+    this.choices = this.rollRelics(kind)
+    this.state = 'relic'
     this.burst(this.px, this.py, 24, PC.GOLD, 220, 0.7, 3)
-    this.emit(res.length && res[0].k === 'evo' ? EV.EVOLVE : EV.CHEST)
-  }
-
-  closeChest() {
-    if (this.state !== 'chest') return false
-    const evolved = this.chestRes.some((r) => r.k === 'evo')
-    this.chestRes = []
-    this.state = 'play'
-    if (evolved) { // the evolution moment: a golden shockwave, a held breath, and a moment of safety
-      this.rOn[5] = 1; this.rR[5] = 0; this.rM[5] = 340; this.rDm[5] = 45 + 4 * this.level; this.rHit[5] = 0; this.rEvo[5] = 1; this.rDelay[5] = 0
-      this.inv = Math.max(this.inv, 1.2); this.addShake(0.55); this.addFreeze(0.12)
-      this.burst(this.px, this.py, 40, PC.GOLD, 320, 0.9, 3.4)
-      this.banner = 'Evolved'; this.bannerT = 2; this.emit(EV.PULSE)
-    }
-    return true
+    this.emit(EV.CHEST)
   }
 }
 

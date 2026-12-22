@@ -3,6 +3,7 @@
 // look lit and rounded without slowing down. Nothing here allocates inside the per-frame loops.
 import { fmtTime, ARENA, WALL } from './game.js'
 import { groundTile, buildScenery, buildPaths } from './scenery.js'
+import { RELICS } from './relics.js'
 import { enemySprite, heroSprite, hasArt, artSprite, ART_UNIT } from './creatures.js'
 import { ER, PCOL, WEAPONS, PASSIVES, MAX_W, MAX_P, HEROES, COL, isBoss } from './data.js'
 
@@ -455,6 +456,27 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over'
   }
 
+  /** Small tells for what a creature is carrying: burning (rising embers), marked (a gold pip above), shocked (a jagged spark). */
+  drawStatus(ctx, G, i, x, y, time) {
+    const r = ER[G.et[i]] * G.esz[i]
+    if (G.ebn[i] > 0) {
+      ctx.fillStyle = 'rgba(255,150,60,0.95)'
+      for (let k = 0; k < 2; k++) {
+        const ph = (time * 2.2 + k * 0.5 + i * 0.13) % 1
+        ctx.fillRect(x + (k ? r * 0.4 : -r * 0.4) - 1, y - r * 0.2 - ph * r * 1.2, 2, 2.6)
+      }
+    }
+    if (G.emk[i] > 0) {
+      ctx.fillStyle = '#ffd86b'; ctx.beginPath()
+      ctx.moveTo(x - 4, y - r - 11); ctx.lineTo(x + 4, y - r - 11); ctx.lineTo(x, y - r - 4); ctx.closePath(); ctx.fill()
+    }
+    if (G.esk[i] > 0) {
+      const j = Math.sin(time * 40 + i) * r * 0.5
+      ctx.strokeStyle = 'rgba(150,235,255,0.95)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(x - r * 0.6, y + j * 0.5); ctx.lineTo(x + j, y - r * 0.3); ctx.lineTo(x + r * 0.6, y + r * 0.2); ctx.stroke()
+    }
+  }
+
   drawEnemies(ctx, G, time) {
     const cx = G.camX(), cy = G.camY(), mx = G.hw + 60, my = G.hh + 60
     for (let i = 0; i < G.n; i++) {
@@ -479,6 +501,7 @@ export class Renderer {
       if (G.efz[i] > 0) { ctx.fillStyle = 'rgba(200,235,255,0.4)'; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] * 1.05, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(235,250,255,0.7)'; ctx.lineWidth = 1.2; ctx.stroke() }
       if (G.eslow[i] > 0) { ctx.fillStyle = 'rgba(120,210,255,0.28)'; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] * 0.95, 0, TAU); ctx.fill() }
       if (G.eel[i]) { ctx.strokeStyle = 'rgba(255,216,107,0.9)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, ER[tp] * G.esz[i] + 3, 0, TAU); ctx.stroke() }
+      if (G.ebn[i] > 0 || G.emk[i] > 0 || G.esk[i] > 0) this.drawStatus(ctx, G, i, x, y, time)
     }
   }
 
@@ -770,6 +793,8 @@ export class Renderer {
     let x = 8
     for (let k = 0; k < G.wOrder.length; k++) { this.slot(ctx, x, by, 28, WEAPONS[G.wOrder[k]].icon, G.wl[G.wOrder[k]], MAX_W, G.wev[G.wOrder[k]]); x += 31 }
     x += 4
+    let rlx = 8
+    for (let k = 0; k < G.rOrder.length && rlx < W - 70; k++) { this.slot(ctx, rlx, by - 26, 22, RELICS[G.rOrder[k]].icon, G.rl[G.rOrder[k]], 99, RELICS[G.rOrder[k]].rarity === 3); rlx += 25 }
     for (let k = 0; k < G.pOrder.length; k++) { this.slot(ctx, x, by + 4, 24, PASSIVES[G.pOrder[k]].icon, G.pl[G.pOrder[k]], MAX_P, false); x += 27 }
 
     // hero special (E)
