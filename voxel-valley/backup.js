@@ -1,5 +1,6 @@
 // World export/import: serialize, validate, and restore worlds.
 import { loadContainers, saveContainers } from './containers.js'
+import { loadStates, saveStates } from './blockstate.js'
 import { BLOCKS, CS, H } from './world.js'
 
 /**
@@ -116,21 +117,36 @@ function validateContainers(containers) {
 }
 
 /**
+ * Validate what single blocks remember (from saveStates: { "x,y,z": { f, v, t, p, s } }).
+ * Backups made before this existed have none, which is fine.
+ * Returns a sanitized copy or null if invalid.
+ * @param {any} states
+ * @returns {object | null}
+ */
+function validateStates(states) {
+  if (states === undefined || states === null) return {}
+  const loaded = loadStates(states, true)
+  return loaded ? saveStates(loaded) : null
+}
+
+/**
  * Create a backup object from world metadata, edits, player state and containers.
  * The entry should include name, seed, mode, created, played (id is optional and will be ignored).
  * @param {{ name: string, seed: string, mode: string, created: number, played: number, id?: string }} entry
  * @param {any} edits - serialized edits
  * @param {any} playerState - player save data
  * @param {any} [containers] - chests and furnaces
+ * @param {any} [states] - what single blocks remember
  * @returns {object}
  */
-export function createBackup(entry, edits, playerState, containers) {
+export function createBackup(entry, edits, playerState, containers, states) {
   return {
     version: 1,
     entry: { name: entry.name, seed: entry.seed, mode: entry.mode, created: entry.created, played: entry.played },
     edits: edits || {},
     playerState: playerState || {},
     containers: containers || {},
+    states: states || {},
   }
 }
 
@@ -177,7 +193,11 @@ export function deserializeBackup(text) {
     if (containers === null) {
       return { error: 'Invalid chests or furnaces in backup' }
     }
-    return { version: 1, entry, edits, playerState, containers, error: null }
+    const states = validateStates(data.states)
+    if (states === null) {
+      return { error: 'Invalid block memory in backup' }
+    }
+    return { version: 1, entry, edits, playerState, containers, states, error: null }
   } catch (e) {
     return { error: `Failed to parse backup: ${e.message}` }
   }
@@ -207,7 +227,8 @@ export function exportWorld(worldId, gameOpts) {
     // (tidied the way the game loads them, so a backup never carries anything its import would refuse)
     const containers = saveContainers(loadContainers(gameOpts.load(`save.containers.${worldId}`)))
 
-    const backup = createBackup(entry, edits, playerState, containers)
+    const states = saveStates(loadStates(gameOpts.load(`save.states.${worldId}`)))
+    const backup = createBackup(entry, edits, playerState, containers, states)
     const text = serializeBackup(backup)
     // never hand out a backup that couldn't be brought back
     const check = deserializeBackup(text)
@@ -267,6 +288,9 @@ export function importWorld(text, gameOpts) {
     }
     if (result.containers && Object.keys(result.containers).length > 0) {
       gameOpts.save(`save.containers.${newId}`, result.containers)
+    }
+    if (result.states && Object.keys(result.states).length > 0) {
+      gameOpts.save(`save.states.${newId}`, result.states)
     }
 
     return { worldId: newId }

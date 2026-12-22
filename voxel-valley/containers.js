@@ -131,7 +131,7 @@ const round = (v) => Math.round(v * 100) / 100
 export function saveContainers(map) {
   const out = {}
   for (const [key, c] of map) {
-    const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : s.wear ? [s.id, s.count, s.wear] : [s.id, s.count])) }
+    const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : saveSlot(s))) }
     // an empty chest needs no saving: it is made again when opened
     if (c.kind === 'furnace') Object.assign(o, { burn: round(c.burn), burnMax: round(c.burnMax), progress: round(c.progress) })
     else if (o.slots.every((s) => s === null)) continue
@@ -144,8 +144,13 @@ const KEY = /^-?\d{1,9},-?\d{1,3},-?\d{1,9}$/
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo)
 
-/** One saved slot back as { id, count, wear }, or null if it isn't a real stack. */
-function loadSlot(v) {
+/** One stack as saved data: [id, count] with wear after it when worn. */
+export function saveSlot(s) {
+  return s.wear ? [s.id, s.count, s.wear] : [s.id, s.count]
+}
+
+/** One saved slot back as { id, count, wear }, an empty stack for nothing, or null if it isn't a real stack. */
+export function loadSlot(v) {
   if (v === null || v === undefined || v === 0) return empty()
   if (!Array.isArray(v) || v.length < 2 || v.length > 3) return null
   const [id, count, wear = 0] = v

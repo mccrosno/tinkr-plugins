@@ -27,6 +27,7 @@ import { FarTerrain } from './lod.js'
 import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleRuns, quadIndices } from './pack.js'
 import { exportWorld, importWorld } from './backup.js'
 import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
+import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
 /** What cooks into what on a campfire. */
@@ -415,6 +416,7 @@ export class Game {
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
     this.opts.save(`save.containers.${id}`, null)
+    this.opts.save(`save.states.${id}`, null)
     if (id !== this.worldId) return
     this.started = false
     this.loadWorld(true)
@@ -425,6 +427,7 @@ export class Game {
     this.opts.save(`save.edits.${id}`, null)
     this.opts.save(`save.player.${id}`, null)
     this.opts.save(`save.containers.${id}`, null)
+    this.opts.save(`save.states.${id}`, null)
     this.worlds = this.worlds.filter((w) => w.id !== id)
     if (!this.worlds.length) this.worlds.push({ id: 'w' + Date.now().toString(36), name: 'World 1', seed: Math.random().toString(36).slice(2, 8), mode: 'survival', created: Date.now(), played: 0 })
     if (id === this.worldId) { this.worldId = this.worlds[0].id; this.started = false; this.loadWorld(true) }
@@ -459,6 +462,10 @@ export class Game {
     // chests and furnaces: "x,y,z" -> what's in them
     this.containers = loadContainers(fresh ? null : this.opts.load(`save.containers.${this.seedText}`))
     this.lastSavedContainers = JSON.stringify(saveContainers(this.containers))
+    // what single blocks remember (which way they face, open or shut, text): "x,y,z" -> { f, v, t, p, s }
+    this.states = loadStates(fresh ? null : this.opts.load(`save.states.${this.seedText}`))
+    this.world.states = this.states
+    this.lastSavedStates = JSON.stringify(saveStates(this.states))
     this.offsets = null
     this.particles = []
     this.creatures = new Creatures(this.world, this.sfx)
@@ -584,6 +591,12 @@ export class Game {
     if (boxJson !== this.lastSavedContainers) {
       this.lastSavedContainers = boxJson
       this.opts.save(`save.containers.${this.seedText}`, boxes)
+    }
+    const remembered = saveStates(this.states)
+    const memJson = JSON.stringify(remembered)
+    if (memJson !== this.lastSavedStates) {
+      this.lastSavedStates = memJson
+      this.opts.save(`save.states.${this.seedText}`, remembered)
     }
   }
 
@@ -1440,6 +1453,13 @@ export class Game {
     if (!changed) return false
     this.editsDirty = true
     this.remesh(changed.now)
+    return true
+  }
+
+  /** Changes what the block at a position remembers (see blockstate.js) and redraws it. True if anything changed. */
+  changeState(x, y, z, patch) {
+    if (!this.states.set(x, y, z, patch)) return false
+    this.applyChange(this.world.touch(x, y, z))
     return true
   }
 

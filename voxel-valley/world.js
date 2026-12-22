@@ -395,6 +395,8 @@ export class World {
     this.chunks = new Map()
     /** chunkKey -> Map(localIndex -> blockId) */
     this.edits = new Map()
+    /** What single blocks remember (facing, open or shut, text...): a BlockStates the game attaches. See blockstate.js. */
+    this.states = null
     if (savedEdits && typeof savedEdits === 'object') {
       for (const [k, list] of Object.entries(savedEdits)) {
         if (!Array.isArray(list)) continue
@@ -506,9 +508,31 @@ export class World {
     const i = idx(x - cx * CS, y, z - cz * CS)
     if (c.data[i] === id) return null
     c.data[i] = id
+    // what a block remembered goes with it
+    if (this.states && this.states.size) this.states.delete(x, y, z)
     let m = this.edits.get(key)
     if (!m) this.edits.set(key, (m = new Map()))
     m.set(i, id)
+    const later = []
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue
+        const n = this.getChunk(cx + dx, cz + dz)
+        if (n) { n.dirty = true; later.push(n) }
+      }
+    c.dirty = true
+    return { now: c, later }
+  }
+
+  /**
+   * Marks the chunk holding a block (and its neighbours, for light) to be meshed again, as set() does,
+   * for when only what the block remembers changed. Returns { now, later } or null if that land isn't loaded.
+   */
+  touch(x, y, z) {
+    if (y < 0 || y >= H) return null
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS)
+    const c = this.chunks.get(chunkKey(cx, cz))
+    if (!c) return null
     const later = []
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++) {

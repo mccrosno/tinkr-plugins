@@ -15,6 +15,7 @@ const { RECIPES, matchRecipe, layout } = await load('recipes.js')
 const { Inventory } = await load('inventory.js')
 const { Drops } = await load('drops.js')
 const backup = await load('backup.js')
+const { BlockStates } = await load('blockstate.js')
 
 const { AIR, STONE, SAND, GLASS, PLANKS, STICK, TIMBER, CHARWOOD, VENISON, ROAST, TROUT, GRILLED, CHEST, FURNACE, COAL, COAL_ORE, CRATE, SAPLING, TOOL_IDS, CS } = W
 const { F_IN, F_FUEL, F_OUT, SMELT_TIME } = C
@@ -429,7 +430,7 @@ function game(extra = {}) {
   const saved = {}
   Object.assign(g, {
     log, saved, survival: survival(), slot: 0, hotbar: [STONE, 0, 0, 0, 0, 0, 0, 0, 0], world: cells(), beds: new Map(), cooking: [], saplings: new Map(), time: 0,
-    containers: new Map(), particles: [], mouse: { left: false, right: false, repeat: 0 }, keys: new Set(), player: { pos: [0, 0, 0], yaw: 0, pitch: 0, vel: [0, 0, 0], fly: false },
+    containers: new Map(), states: new BlockStates(), lastSavedStates: '{}', particles: [], mouse: { left: false, right: false, repeat: 0 }, keys: new Set(), player: { pos: [0, 0, 0], yaw: 0, pitch: 0, vel: [0, 0, 0], fly: false },
     sfx: { play() {} }, journal: { add() {}, toast() {}, state: () => ({}) }, fishing: { active: false },
     drops: Object.assign(Object.create(Drops.prototype), { list: [] }),
     warden: { hit: () => null, state: () => [] }, crawlers: { hit: () => null }, folk: { hit: () => null, state: {} }, wisps: { hit: () => null }, creatures: { hit: () => null, petState: () => null },
