@@ -21,6 +21,7 @@ const PR = 9
 export const EVENTS = [
   { at: 105, dur: 25, kind: 1, name: 'Blood moon rises' },
   { at: 170, dur: 16, kind: 2, name: 'The rats are coming' },
+  { at: 215, dur: 18, kind: 3, name: 'The ghost parade' },
   { at: 255, dur: 30, kind: 1, name: 'Blood moon rises' },
 ]
 
@@ -220,6 +221,7 @@ export class Game {
   pickType() {
     const t = this.t
     if (this.evKind === 2 && Math.random() < 0.45) return 4
+    if (this.evKind === 3 && Math.random() < 0.6) return 0
     const wd = Math.min(0.45, Math.max(0, (t - 20) / 120))
     const wg = Math.min(0.3, Math.max(0, (t - 30) / 160))
     const wb = Math.min(0.25, Math.max(0, (t - 35) / 220))
@@ -375,6 +377,7 @@ export class Game {
       this.evKind = e.kind; this.evT = this.evMax = e.dur
       this.banner = e.name; this.bannerT = 2.6; this.emit(EV.WAVE)
       if (e.kind === 2) this.spawnGroup(Math.round(10 + 0.05 * this.t), 'swarm', -1)
+      if (e.kind === 3) this.spawnGroup(Math.round(16 + 0.04 * this.t), 'ring', 0)
     }
     // The steady trickle. Claude working for a long time pushes it from about 65% to 150% of normal.
     let rateN = (2.8 + 0.07 * this.t) * this.spawnHeat * (0.7 + 0.8 * c) * (1 + 0.12 * this.evolutions)
@@ -1327,7 +1330,7 @@ export class Game {
 
   updatePickups(dt) {
     const mr2 = this.magnetR * this.magnetR
-    const gain = this.xpMul * (1 + 0.25 * this.c) * (this.evKind === 1 ? 1.5 : 1)
+    const gain = this.xpMul * (1 + 0.25 * this.c) * (this.evKind === 1 ? 1.5 : this.evKind === 3 ? 1.25 : 1)
     let got = false
     for (let i = this.gn - 1; i >= 0; i--) {
       const dx = this.px - this.gx[i], dy = this.py - this.gy[i]
