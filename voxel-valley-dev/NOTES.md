@@ -1,6 +1,6 @@
 # Voxel Valley: developer notes
 
-State as of 2026-12-04, version 0.16.2. This folder holds tests and measuring scripts; the plugin
+State as of 2026-12-04, version 0.17.0. This folder holds tests and measuring scripts; the plugin
 itself is in `../voxel-valley/`. The to-do list lives in a separate planning document, which
 replaced `TODO.md` and `ROADMAP.md`.
 
