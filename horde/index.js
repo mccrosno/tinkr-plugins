@@ -157,13 +157,15 @@ export function activate(api) {
       const sub = (d) => { disposers.push(() => d.dispose()); return d }
 
       // ---- Settings and saved progress -----------------------------------------------------------------------
+      // Automatic quality: 0 is full, 1 drops the bloom, 2 also draws at one pixel per CSS pixel. It only ever goes down, when frames run slow.
+      let quality = 0
       const cfg = { sound: true, chime: true, tieIn: true, watchAny: false, nums: true, shake: true, glow: true, autoPause: true, diff: 'hard' }
       const readCfg = () => {
         const s = (k, d) => api.settings.get(k, d)
         cfg.sound = s('sound', true) !== false; cfg.chime = s('chime', true) !== false; cfg.tieIn = s('claudeHorde', true) !== false
         cfg.watchAny = s('watch', 'current') === 'any'; cfg.nums = s('damageNumbers', true) !== false
         cfg.diff = s('difficulty', 'hard'); cfg.shake = s('shake', true) !== false; cfg.glow = s('glow', true) !== false; cfg.autoPause = s('autoPause', true) !== false
-        R.opts.glow = cfg.glow; R.opts.shake = cfg.shake; g.showNums = cfg.nums
+        R.opts.glow = cfg.glow && quality < 1; R.opts.shake = cfg.shake; g.showNums = cfg.nums
       }
       readCfg()
       sub(api.settings.onDidChange(readCfg))
@@ -210,7 +212,7 @@ export function activate(api) {
       let noteParts = [] // the banner's close button
       let readyAt = 0
       let dpr = 1
-      let raf = 0, last = 0, acc = 0
+      let raf = 0, last = 0, acc = 0, slowAvg = 1 / 60, slowFrames = 0
       let leaveTimer = 0
       let reduced = api.app.reducedMotion()
 
@@ -635,11 +637,11 @@ export function activate(api) {
           const carried = [
             ...g.wOrder.map((id) => (g.wev[id] ? `${WEAPONS[id].evo.name} (evolved)` : `${WEAPONS[id].name} ${g.wl[id]}/${MAX_W}`)),
             ...g.pOrder.map((id) => `${PASSIVES[id].name} ${g.pl[id]}`),
-          ].join(' · ')
+          ].join(' ï¿½ ')
           if (carried) box.append(h('p', 'hd-small', `Build: ${carried}`))
           const hints = g.wOrder.filter((id) => g.wl[id] >= MAX_W && !g.wev[id]).map((id) => `${WEAPONS[id].name} is ready to evolve: find a reliquary and carry ${PASSIVES[WEAPONS[id].evo.passive].name}.`)
           for (const t of hints) box.append(h('p', 'hd-small', t))
-          box.append(h('p', 'hd-small', `${fmtTime(g.t)} survived · ${g.kills} banished · level ${g.level}`))
+          box.append(h('p', 'hd-small', `${fmtTime(g.t)} survived ï¿½ ${g.kills} banished ï¿½ level ${g.level}`))
           const row = h('div', 'hd-row')
           const main = button('hd-main', 'Resume', resume)
           row.append(main, button('hd-quiet', 'End run', endRun))
@@ -718,7 +720,7 @@ export function activate(api) {
         const r = root.getBoundingClientRect()
         const w = Math.floor(r.width), hgt = Math.floor(r.height)
         if (w < 20 || hgt < 20) return // a hidden panel has no size: keep what was there
-        dpr = Math.min(2, window.devicePixelRatio || 1)
+        dpr = Math.min(quality >= 2 ? 1 : 2, window.devicePixelRatio || 1)
         canvas.width = Math.round(w * dpr)
         canvas.height = Math.round(hgt * dpr)
         g.setView(w, hgt)
@@ -770,8 +772,14 @@ export function activate(api) {
       const frame = (ts) => {
         raf = requestAnimationFrame(frame)
         const now = ts / 1000
-        let dt = now - last
+        const raw = now - last
+        let dt = raw
         last = now
+        if (g.state === "play" && !isHeld() && raw > 0 && raw < 0.5) {
+          slowAvg = slowAvg * 0.97 + raw * 0.03
+          if (slowAvg > 0.027 && quality < 2 && ++slowFrames > 150) { quality++; slowFrames = 0; slowAvg = 1 / 60; readCfg(); if (quality >= 2) measure() }
+          else if (slowAvg <= 0.027) slowFrames = 0
+        }
         if (dt > 0.1) dt = 0.1
         else if (dt < 0) dt = 0
         g.reduced = reduced

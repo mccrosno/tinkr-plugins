@@ -162,7 +162,7 @@ export class Renderer {
     this.heroSpr = {}
     // spr[kind][frame * 2 + dir]: two animation frames, each facing right (0) or left (1); sprF is the white hit-flash set
     this.spr = []; this.sprF = []
-    for (let k = 0; k < 9; k++) {
+    for (let k = 0; k < ER.length; k++) { // every kind, including the archer, hound, necromancer, knight and the two later bosses
       const a = [], f = []
       for (let fr = 0; fr < 2; fr++) for (let d = 0; d < 2; d++) { a.push(enemySprite(k, fr, d, false)); f.push(enemySprite(k, fr, d, true)) }
       this.spr.push(a); this.sprF.push(f)
@@ -649,10 +649,13 @@ export class Renderer {
     const c = this.canvas, cw = c.width, ch = c.height
     if (!this.b1 || this.b1.width !== Math.max(2, Math.ceil(cw / 4))) return
     const g1 = this.b1g, g2 = this.b2g
-    g1.setTransform(1, 0, 0, 1, 0, 0); g1.globalCompositeOperation = 'copy'
-    g1.filter = 'brightness(0.7) contrast(2.6)'
+    // No CSS filter here (a canvas filter forces Chromium onto its slow software path every frame). Instead the small copy
+    // is multiplied by itself twice, which squares each colour: dark areas collapse to black and only bright things survive.
+    g1.setTransform(1, 0, 0, 1, 0, 0); g1.globalAlpha = 1; g1.globalCompositeOperation = 'copy'
     g1.drawImage(c, 0, 0, cw, ch, 0, 0, this.b1.width, this.b1.height)
-    g1.filter = 'none'
+    g1.globalCompositeOperation = 'multiply'
+    g1.drawImage(this.b1, 0, 0); g1.drawImage(this.b1, 0, 0)
+    g1.globalCompositeOperation = 'source-over'
     g2.setTransform(1, 0, 0, 1, 0, 0); g2.globalCompositeOperation = 'copy'
     g2.drawImage(this.b1, 0, 0, this.b2.width, this.b2.height)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
