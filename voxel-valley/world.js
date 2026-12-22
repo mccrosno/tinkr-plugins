@@ -1877,8 +1877,10 @@ const PAINTERS = [
   // 115 stick
   (x, y, r) => {
     const s2 = x + y
-    if (s2 === 16 && y >= 2 && y <= 13) return mul(x > 8 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
-    if (s2 === 17 && y >= 3 && y <= 13) return [80, 54, 32, 255]
+    // two pixels thick, like the handles of the tools, with a dark edge
+    if ((s2 === 15 || s2 === 16) && y >= 2 && y <= 13) return mul(s2 === 15 ? [176, 132, 82] : [140, 98, 58], 0.9 + r() * 0.15)
+    if (s2 === 17 && y >= 3 && y <= 14) return [80, 54, 32, 255]
+    if (s2 === 14 && y >= 1 && y <= 12) return [80, 54, 32, 255]
     return NONE
   },
   // 116 wooden pick
@@ -1970,7 +1972,13 @@ function toolSprite(kind, head) {
         const dp = (x - 9.5 + (y - 4.5)) / Math.SQRT2, dh = (x - 9.5 - (y - 4.5)) / Math.SQRT2
         return (dp >= 0 && dp <= 4.6 && Math.abs(dh) <= 1.1 + dp * 0.5) || (dp < 0 && dp >= -1.6 && Math.abs(dh) <= 0.9)
       }
-    : (x, y) => Math.abs(x - 11.5) + Math.abs(y - 3.5) <= 2.8
+    : (x, y) => {
+        // a spade: a rounded-ended blade on the handle's line, wider than the handle and about as long as it is wide
+        const a = (x - y) / Math.SQRT2, p = (x + y - 13) / Math.SQRT2 // along the handle (towards the top right), and across it
+        const a0 = 3.1, a1 = 10.6, hw = 2.8, rr = 2.5
+        const d = Math.hypot(Math.max(a - (a1 - rr), 0), Math.max(Math.abs(p) - (hw - rr), 0))
+        return a >= a0 && d <= rr
+      }
   const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (handle(x, y) || atHead(x, y))
   return (x, y, r) => {
     if (atHead(x, y)) return mul(head, (atHead(x - 1, y - 1) ? 0.85 : 1.2) + r() * 0.1)
@@ -2056,11 +2064,12 @@ function pick(head) {
   const isHead = (x, y) => {
     const [a, b] = at(x, y)
     const mid = 0.6 - a * a * 0.07 // curves back towards the handle at both tips
-    return Math.abs(a) <= 6.3 && Math.abs(b - mid) <= 1.35 * (1 - Math.abs(a) / 10)
+    return Math.abs(a) <= 6.3 && Math.abs(b - mid) <= 1.8 * (1 - Math.abs(a) / 10)
   }
   const isHandle = (x, y) => {
     const [a, b] = at(x, y)
-    return b <= -0.4 && b >= -10.5 && Math.abs(a) <= 0.85
+    // two pixels thick like the other tools' handles, and running up into the middle of the head so it is joined to it
+    return b <= 0.2 && b >= -10.5 && Math.abs(a) <= 1.25
   }
   const filled = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && (isHead(x, y) || isHandle(x, y))
   return (x, y, r) => {
