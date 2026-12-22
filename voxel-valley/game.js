@@ -350,6 +350,7 @@ export class Game {
       <div class="vv-palette" hidden>
         <div class="vv-card">
           <div class="vv-ptitle">Choose a block for this slot</div>
+          <input class="vv-psearch" type="text" placeholder="Search blocks…">
           <div class="vv-grid"></div>
           <div class="vv-talk"></div>
         </div>
@@ -812,6 +813,13 @@ export class Game {
 
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
+    const search = this.paletteEl.querySelector('.vv-psearch')
+    // typing narrows the list to blocks with that in their name
+    search.addEventListener('keydown', (e) => e.stopPropagation())
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase()
+      for (const b of grid.children) b.hidden = !!q && !b.title.toLowerCase().includes(q)
+    })
     BLOCKS.forEach((B, id) => {
       if (id === AIR || id === WATER || id === BED_HEAD || B.hidden) return // a bed is placed from its foot, a door from its bottom
       const b = document.createElement('button')
@@ -869,6 +877,7 @@ export class Game {
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
       : 'Choose a block for this slot'
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
+    this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
     if (villager) { this.talkingTo = villager; this.drawTalk(villager, true) }
     this.paletteOpen = true

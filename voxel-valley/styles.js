@@ -175,9 +175,11 @@ export const CSS = `
 .vv-palette { position: absolute; inset: 0; display: flex; overflow: auto; background: rgb(8 12 20 / 0.6); z-index: 4; }
 .vv-palette[hidden] { display: none; }
 .vv-palette .vv-card { background: rgb(18 24 36 / 0.92); border: 1px solid rgb(255 255 255 / 0.12); border-radius: 10px;
-  max-width: min(560px, calc(100% - 16px)); }
-.vv-ptitle { font-weight: 600; margin-bottom: 10px; color: #ffe08a; }
-.vv-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+  width: min(560px, calc(100% - 16px)); max-width: none; }
+.vv-ptitle { font-weight: 600; margin-bottom: 8px; color: #ffe08a; }
+.vv-psearch { width: 100%; box-sizing: border-box; margin-bottom: 10px; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 6px 10px; font: inherit; }
+.vv-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.vv-pick[hidden] { display: none; }
 .vv-pick { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; cursor: pointer;
   background: rgb(255 255 255 / 0.05); border: 1px solid rgb(255 255 255 / 0.08); border-radius: 6px; color: #fff; font: inherit; font-size: 11px; }
 .vv-pick:hover { background: rgb(255 224 138 / 0.18); border-color: #ffe08a; }
