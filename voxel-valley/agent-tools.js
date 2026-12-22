@@ -6,7 +6,7 @@
 // without use.
 
 import { Game } from './game.js'
-import { BLOCKS, CS, MOSS } from './world.js'
+import { BLOCKS, CS, MOSS, AIR, DOOR, DOOR_TOP, shapeOf } from './world.js'
 
 const IDLE_MS = 60000
 
@@ -186,6 +186,79 @@ export function registerTools(api, live = { game: null }) {
   })
 
   const CHECK_NAME = 'Claude tool check'
+  /** Runs the steps of vv_panel's script option in the test world, using the game's own placing, breaking and movement code. */
+  const runScript = async (game, script, needCheck) => {
+    needCheck('script')
+    if (!game.playing) throw new Error('script needs the game playing: use play true')
+    const out = []
+    const num = (v) => { const n = Number(v); if (!Number.isFinite(n)) throw new Error(`"${v}" is not a number`); return n }
+    const cell = (a) => a.slice(0, 3).map((v) => Math.floor(num(v)))
+    const KEYS = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD', SPACE: 'Space', SHIFT: 'ShiftLeft' }
+    const where = () => { const p = game.player; return `at ${p.pos.map((v) => v.toFixed(2)).join(', ')} ${p.onGround ? 'on the ground' : 'in the air'}` }
+    const step = (seconds, keys = []) => {
+      for (const k of keys) game.keys.add(k)
+      for (let i = 0, n = Math.ceil(seconds * 60); i < n; i++) game.update(1 / 60)
+      for (const k of keys) game.keys.delete(k)
+    }
+    // the hidden panel may not stream land in, so make the chunks a step touches
+    const ensure = (x, z) => { const cx = Math.floor(x / CS), cz = Math.floor(z / CS); if (!game.world.getChunk(cx, cz)) game.world.generate(cx, cz) }
+    const put = (id, x, y, z, state) => {
+      ensure(x, z)
+      game.applyChange(game.world.set(x, y, z, id, state))
+      if (shapeOf(id) === 'door' && id === DOOR) game.applyChange(game.world.set(x, y + 1, z, DOOR_TOP))
+    }
+    for (const raw of String(script).split(';').map((s) => s.trim()).filter(Boolean)) {
+      // a block name may hold spaces: split off the numbers after it
+      const m = raw.match(/^(\w+)\s*(.*)$/)
+      const cmd = m[1].toLowerCase()
+      let rest = m[2]
+      let name = ''
+      if (['build', 'fill', 'select'].includes(cmd)) { const nm = rest.match(/^([^\d-]+)\s*(.*)$/); name = nm ? nm[1].trim() : rest.trim(); rest = nm ? nm[2] : '' }
+      const a = rest.split(/\s+/).filter(Boolean)
+      let note = ''
+      if (cmd === 'build') {
+        const [x, y, z] = cell(a)
+        put(blockId(name), x, y, z, { f: a[3] ? num(a[3]) & 3 : 0, v: a[4] ? num(a[4]) & 255 : 0 })
+      } else if (cmd === 'fill' || cmd === 'clear') {
+        const c = a.map((v) => Math.floor(num(v)))
+        const id = cmd === 'fill' ? blockId(name) : AIR
+        const lo = [0, 1, 2].map((i) => Math.min(c[i], c[i + 3])), hi = [0, 1, 2].map((i) => Math.max(c[i], c[i + 3]))
+        if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 5000) throw new Error('fill and clear are limited to 5000 blocks')
+        for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) for (let x = lo[0]; x <= hi[0]; x++) put(id, x, y, z, null)
+      } else if (cmd === 'tp') {
+        const p = game.player
+        p.pos = [num(a[0]), num(a[1]), num(a[2])]
+        p.vel = [0, 0, 0]
+        p.fly = false
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) ensure(p.pos[0] + dx * CS, p.pos[2] + dz * CS)
+        if (a[3] !== undefined) p.yaw = num(a[3])
+        if (a[4] !== undefined) p.pitch = num(a[4])
+        note = where()
+      } else if (cmd === 'face') {
+        game.player.yaw = num(a[0]); game.player.pitch = a[1] !== undefined ? num(a[1]) : 0
+      } else if (cmd === 'select') {
+        game.hotbar[0] = blockId(name)
+        game.selectSlot(0)
+      } else if (cmd === 'place' || cmd === 'use' || cmd === 'dig') {
+        const hit = game.raycast(false)
+        game.act(cmd === 'dig' ? 'dig' : 'place')
+        note = hit ? `aimed at ${BLOCKS[hit.id].name} ${hit.x},${hit.y},${hit.z}` : 'aimed at nothing'
+      } else if (cmd === 'walk') {
+        const keys = String(a[0] || '').split('+').map((k) => KEYS[k.toUpperCase()] || (() => { throw new Error(`unknown key ${k}`) })())
+        step(Math.min(10, num(a[1] ?? 1)), keys)
+        note = where()
+      } else if (cmd === 'wait') {
+        step(Math.min(10, num(a[0] ?? 1)))
+        note = where()
+      } else if (cmd === 'report') {
+        const hit = game.raycast(false)
+        note = `${where()}, yaw ${game.player.yaw.toFixed(2)}, looking at ${hit ? `${BLOCKS[hit.id].name} ${hit.x},${hit.y},${hit.z} (facing ${game.states.facing(hit.x, hit.y, hit.z)})` : 'nothing'}`
+      } else throw new Error(`unknown step "${raw}"`)
+      out.push(note ? `${raw} -> ${note}` : raw)
+    }
+    return out.join('\n')
+  }
+
   const names = (text) => String(text || '').split(',').map((s) => s.trim()).filter(Boolean)
 
   api.agent.registerTool({
@@ -196,7 +269,9 @@ export function registerTools(api, live = { game: null }) {
       'Inputs, all optional, applied in this order: world "test" makes that world and switches to it, "back" switches to the player\'s world and deletes the test world; ' +
       'mode "creative" or "survival" (test world only); play true presses Play (hides the menu), false goes back to the menu; ' +
       'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
-      'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5).',
+      'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5). ' +
+      'script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
+      'tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
     readOnly: false,
     timeoutMs: 60000,
     input: {
@@ -209,6 +284,7 @@ export function registerTools(api, live = { game: null }) {
       show: { type: 'string', description: 'Item name to scroll into view in the palette', optional: true },
       wait: { type: 'number', description: 'Seconds to wait before answering, default 1.5', optional: true },
       swing: { type: 'number', description: 'Hold the held-tool swing pose at 0 to 1 (about 0.7 is a real dig) while playing; 0 lets go', optional: true },
+      script: { type: 'string', description: 'Steps separated by semicolons: build, fill, clear, tp, face, select, place, dig, use, walk, wait, report (test world, playing)', optional: true },
       lock_test: { type: 'boolean', description: 'true: really ask for the mouse for about a second (test world only), report if it was granted, then release it', optional: true },
     },
     async run(input) {
@@ -287,6 +363,7 @@ export function registerTools(api, live = { game: null }) {
         spot?.scrollIntoView({ block: 'center' })
       }
       let lockNote = ''
+      if (input.script) lockNote = (await runScript(game, input.script, needCheck)) + '\n'
       if (input.lock_test) {
         // The one place a real mouse grab is made, only when asked: press Play for real, see whether the lock was granted, then let go.
         needCheck('lock_test')
