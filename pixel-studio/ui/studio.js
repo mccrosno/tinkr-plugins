@@ -80,7 +80,7 @@ export function mountStudio(root, deps) {
 
   function update() {
     const c = store.active()
-    const closed = store.doc.characters.filter((k) => k.closed)
+    const closed = store.closedTabs()
     const screen = !c && view.screen !== 'new' ? 'empty' : view.screen
     top.hidden = screen === 'empty' && !closed.length
     empty.hidden = screen !== 'empty'

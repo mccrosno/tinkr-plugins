@@ -4,10 +4,21 @@
 
 import { emptyDoc, defaultKit, VERSION } from './model.js'
 import { seedLessons } from './lessons.js'
+import { pack, unpack } from './pack.js'
 
 const FILE = 'studio.json'
 const LESSONS = 'lessons.json'
 const HISTORY = 60
+
+// A copy's tab list is kept as JSON text in its settings; anything unreadable counts as none saved.
+const readTabs = (text) => {
+  try {
+    const list = JSON.parse(text)
+    return Array.isArray(list) ? list : null
+  } catch {
+    return null
+  }
+}
 
 const snapshot = (c) => c.anims.map((a) => ({ ...a, frames: a.frames.slice() }))
 
@@ -16,7 +27,7 @@ export async function createStore(api) {
   let doc = emptyDoc()
   if (files.some((f) => f.name === FILE)) {
     // A file that can't be read throws here, so it is never saved over.
-    doc = JSON.parse(await api.data.readText(FILE))
+    doc = JSON.parse(await api.data.readText(FILE), unpack)
     if (doc.version !== VERSION) throw new Error(`studio.json is version ${doc.version}, this plugin reads ${VERSION}`)
   }
 
@@ -45,7 +56,7 @@ export async function createStore(api) {
   const write = () => {
     timer = null
     saving = saving
-      .then(() => api.data.writeText(FILE, JSON.stringify(doc)))
+      .then(() => api.data.writeText(FILE, JSON.stringify(doc, pack)))
       .catch((error) => {
         api.log.error('Saving failed', String(error))
         api.notifications.error('Pixel Studio could not save. See the Console.')
@@ -57,6 +68,8 @@ export async function createStore(api) {
     get doc() { return doc },
     /** The tabs that are open; a closed sprite is kept, just not shown as a tab. */
     tabs: () => doc.characters.filter((c) => !c.closed),
+    /** Sprites with no tab here, for the reopen menu. */
+    closedTabs: () => doc.characters.filter((c) => c.closed),
     active: () => doc.characters.find((c) => c.id === doc.activeId && !c.closed) ?? doc.characters.find((c) => !c.closed) ?? null,
     kitOf: (c) => doc.kits.find((k) => k.name === c?.kit) ?? doc.kits[0] ?? defaultKit(),
     find(name) {
@@ -132,7 +145,40 @@ export async function createStore(api) {
       const own = { ...view, screen: 'draw', anim: 0, frame: 0, playing: false, hover: null, mark: null }
       const panel = Object.create(store)
       panel.view = own
-      panel.active = () => doc.characters.find((c) => c.id === id && !c.closed) ?? doc.characters.find((c) => !c.closed) ?? null
+      // A copy has tabs of its own: only the sprites opened in it, not everything open elsewhere.
+      const tabKey = `${saved}:tabs`
+      let open = readTabs(api.settings.get(tabKey)) ?? (id ? [id] : [])
+      const saveOpen = () => api.settings.set(tabKey, JSON.stringify(open))
+      const present = () => open.map((i) => doc.characters.find((c) => c.id === i)).filter(Boolean)
+      panel.tabs = present
+      panel.closedTabs = () => doc.characters.filter((c) => !open.includes(c.id))
+      panel.active = () => present().find((c) => c.id === id) ?? present()[0] ?? null
+      panel.close = (list) => {
+        const gone = list.filter((c) => open.includes(c.id))
+        if (!gone.length) return 0
+        open = open.filter((i) => !gone.some((c) => c.id === i))
+        saveOpen()
+        Object.assign(own, { anim: 0, frame: 0, mark: null, playing: false })
+        store.emit()
+        return gone.length
+      }
+      // Show exactly these sprites in this copy (a new window for one character).
+      panel.only = (list) => {
+        open = list.map((c) => c.id)
+        saveOpen()
+        panel.setActive(list[0]?.id ?? null)
+        Object.assign(own, { anim: 0, frame: 0, mark: null, playing: false })
+        store.changed()
+      }
+      panel.reopen = (list) => {
+        const back = list.filter((c) => !open.includes(c.id))
+        if (back.length) {
+          open = [...open, ...back.map((c) => c.id)]
+          saveOpen()
+          store.emit()
+        }
+        return back.length
+      }
       // Another panel may have removed the frame or animation this one was on.
       const clamp = () => {
         const c = panel.active()
@@ -145,7 +191,11 @@ export async function createStore(api) {
         api.settings.set(saved, next)
       }
       panel.select = (c, anim = 0, frame = 0) => {
-        delete c.closed
+        // Choosing a sprite adds its tab to this panel only.
+        if (!open.includes(c.id)) {
+          open = [...open, c.id]
+          saveOpen()
+        }
         panel.setActive(c.id)
         Object.assign(own, { anim, frame, mark: null, playing: false })
         store.changed()
@@ -159,12 +209,16 @@ export async function createStore(api) {
       return panel
     },
     /** Put a character in a copy, whether or not it has been built yet. */
-    showIn(key, c) {
+    showIn(key, what) {
+      const list = Array.isArray(what) ? what : [what]
       const panel = copies.get(key)
       if (panel) {
         panel.view.screen = 'draw'
-        panel.select(c)
-      } else api.settings.set(`panel:${key}`, c.id)
+        panel.only(list)
+      } else {
+        api.settings.set(`panel:${key}`, list[0]?.id ?? null)
+        api.settings.set(`panel:${key}:tabs`, JSON.stringify(list.map((c) => c.id)))
+      }
     },
     select(c, anim = 0, frame = 0) {
       delete c.closed

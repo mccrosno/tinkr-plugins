@@ -259,11 +259,41 @@ export function registerTools(api, store) {
   tool({
     name: 'studio_open',
     description: 'Pixel Studio: reopen closed tabs (a name, or "all"), or load a .sprite.json file from the open folder as a new tab (file).',
-    input: { character: text('Closed sprite name, or "all"', true), file: text('Path of a .sprite.json inside the open folder', true) },
-    async run({ character, file }) {
+    input: {
+      character: text('Closed sprite name, or "all"', true),
+      file: text('Path of a .sprite.json inside the open folder, or "data:path" inside the plugin data folder', true),
+      files: { type: 'array', items: 'string', optional: true, description: 'Several .sprite.json paths (as for file), all opened as new tabs' },
+      replace: { type: 'boolean', optional: true, description: 'With files: a sprite that already has the same name is updated in place (new pixels, same tabs) instead of added again' },
+    },
+    async run({ character, file, files, replace }) {
+      if (files?.length) {
+        const { fromFile, uniqueName } = await import('./files.js')
+        let n = 0
+        for (const f of files) {
+          const { character: c, kit } = fromFile(f.startsWith('data:') ? await api.data.readText(f.slice(5)) : await api.workspace.readText(f))
+          // replace: a sprite with this name keeps its place and tabs, and takes the new pixels
+          const have = replace ? store.doc.characters.find((o) => o.name === c.name) : null
+          if (have) {
+            have.anims = c.anims
+            n++
+            continue
+          }
+          const same = store.doc.kits.find((k) => JSON.stringify(k) === JSON.stringify(kit))
+          if (!same) {
+            kit.name = uniqueName(kit.name, store.doc.kits.map((k) => k.name))
+            store.doc.kits.push(kit)
+          }
+          c.kit = (same ?? kit).name
+          c.name = uniqueName(c.name, store.doc.characters.map((o) => o.name))
+          store.doc.characters.push(c)
+          n++
+        }
+        store.changed()
+        return { ok: true, message: `Opened ${n} sprite(s).` }
+      }
       if (file) {
         const { fromFile, uniqueName } = await import('./files.js')
-        const { character: c, kit, reference } = fromFile(await api.workspace.readText(file))
+        const { character: c, kit, reference } = fromFile(file.startsWith('data:') ? await api.data.readText(file.slice(5)) : await api.workspace.readText(file))
         const same = store.doc.kits.find((k) => JSON.stringify(k) === JSON.stringify(kit))
         if (!same) {
           kit.name = uniqueName(kit.name, store.doc.kits.map((k) => k.name))
@@ -312,15 +342,40 @@ export function registerTools(api, store) {
   tool({
     name: 'studio_window',
     description: 'Pixel Studio: open another Pixel Studio panel that stays on one character, so the user can watch it beside others. Make the character first.',
-    input: { character: text('Character name') },
-    async run({ character }) {
+    input: {
+      character: text('Character name (the first tab)'),
+      also: { type: 'array', items: 'string', optional: true, description: 'More character names, each a tab of its own in the same panel' },
+      into: text('An existing Pixel Studio panel id (e.g. pixel-studio.panel#3) to give these tabs to, instead of opening a new panel', true),
+    },
+    async run({ character, also, into }, ctx) {
+      // character "none" with `into` empties that panel's tabs (nothing is deleted).
+      if (into && character === 'none') {
+        store.showIn(into, [])
+        return { ok: true, message: `${into} has no tabs now.` }
+      }
       const c = store.find(character)
       if (!c) throw new Error(`No character "${character}"`)
+      const list = [c]
+      for (const n of also ?? []) {
+        const o = store.find(n)
+        if (!o) throw new Error(`No character "${n}"`)
+        list.push(o)
+      }
+      if (into) {
+        store.showIn(into, list)
+        return { ok: true, message: `${into} now has ${list.length} tab(s).` }
+      }
+      // The command opens the copy in whichever chat is on screen, which may not be the
+      // chat that asked. Put it in the asking chat (as a small window there) and take it
+      // out of the one on screen if that is a different chat.
+      const caller = ctx?.chat?.chatId ?? null
+      const onScreen = api.app.chat().id
       const id = await api.commands.execute('pixel-studio.panel.another')
       if (!id) throw new Error('No more Pixel Studio panels can be opened (8 at most)')
-      store.showIn(id, c)
-      api.layout.show(id)
-      return { ok: true, message: `Opened a panel showing ${c.name}.` }
+      store.showIn(id, list)
+      if (caller && caller !== onScreen) api.layout.hide(id)
+      api.layout.float(id, { scope: 'chat', ...(caller ? { chatId: caller } : {}) })
+      return { ok: true, message: `Opened a panel with ${list.length} tab(s) starting at ${c.name}, in the chat that asked.` }
     },
   })
 
