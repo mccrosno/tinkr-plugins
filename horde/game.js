@@ -1477,8 +1477,15 @@ export class Game {
 
   closeChest() {
     if (this.state !== 'chest') return false
+    const evolved = this.chestRes.some((r) => r.k === 'evo')
     this.chestRes = []
     this.state = 'play'
+    if (evolved) { // the evolution moment: a golden shockwave, a held breath, and a moment of safety
+      this.rOn[5] = 1; this.rR[5] = 0; this.rM[5] = 340; this.rDm[5] = 45 + 4 * this.level; this.rHit[5] = 0; this.rEvo[5] = 1; this.rDelay[5] = 0
+      this.inv = Math.max(this.inv, 1.2); this.addShake(0.55); this.addFreeze(0.12)
+      this.burst(this.px, this.py, 40, PC.GOLD, 320, 0.9, 3.4)
+      this.banner = 'Evolved'; this.bannerT = 2; this.emit(EV.PULSE)
+    }
     return true
   }
 }
