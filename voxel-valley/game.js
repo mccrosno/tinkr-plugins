@@ -3028,7 +3028,7 @@ export class Game {
     const w = this.world, p = this.player.pos
     const pcx = Math.floor(p[0] / CS), pcz = Math.floor(p[2] / CS)
     const start = performance.now()
-    const budget = this.playing ? 7 : 14
+    const budget = this.playing ? Math.max(2.5, Math.min(7, (this.frameMs || 16.7) * 0.42)) : 14
     // new land gets the first half of the time. Where the last frame got to is remembered, so
     // thousands of places that are already loaded aren't looked up again every frame
     const here = chunkKey(pcx, pcz)
@@ -3086,7 +3086,7 @@ export class Game {
     }
     this.lod.setRadii(R, far)
     const p = this.player.pos
-    this.perf.time('distant', () => this.lod.update(p[0], p[2], this.playing ? 2 : 6))
+    this.perf.time('distant', () => this.lod.update(p[0], p[2], this.playing ? Math.max(0.8, Math.min(2, (this.frameMs || 16.7) * 0.12)) : 6))
   }
 
   packFar(floats, tile) {
@@ -3679,6 +3679,9 @@ export class Game {
     if (!this.visible || this.disposed) return
     const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000))
     this.last = now
+    // How long a frame is on this screen (about 16.7 ms at 60 Hz, 6.9 at 144), smoothed. Background
+    // work (making land and shapes) is sized to it, so a fast screen isn't held back by a fixed budget.
+    if (dt > 0.002 && dt < 0.04) this.frameMs = this.frameMs ? this.frameMs * 0.9 + dt * 100 : dt * 1000
     this.raf = requestAnimationFrame(this.frame)
     // Idle behind the start card: keep loading the world but draw only a few times a second.
     if (!this.playing && now - this.lastRender < 150) {

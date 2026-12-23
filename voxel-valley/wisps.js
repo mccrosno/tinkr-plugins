@@ -106,7 +106,7 @@ export class Wisps {
         for (let i = 0; i < 3; i++) wp.vel[i] *= 1 - Math.min(1, dt * 1.5)
         if (wp.t <= 0) { wp.state = 'drift'; wp.t = 0.8 }
       } else if (wp.state === 'fade') {
-        for (let i = 0; i < 3; i++) wp.vel[i] *= 0.9
+        for (let i = 0; i < 3; i++) wp.vel[i] *= Math.pow(0.9, dt * 60)
         wp.vel[1] = 0.8
         if (wp.t <= 0) wp.gone = true
       }
