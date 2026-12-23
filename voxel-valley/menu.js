@@ -17,6 +17,7 @@ const CONTROLS = [
   ['Performance readout', 'F3'],
   ['Eat (when hungry)', 'Hold right click with food'],
   ['Drop one · drop the stack', 'Q · Shift+Q'],
+  ['Undo your last change (Creative)', 'Ctrl+Z'],
   ['Pick things up', 'Walk over them'],
   ['Cast and reel a fishing line', 'Right click holding a rod (or R)'],
   ['Tame a creature', 'Right click it holding its favourite food'],

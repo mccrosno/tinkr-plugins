@@ -6,6 +6,7 @@
 // without use.
 
 import { Game } from './game.js'
+import { SECRET as SECRET_ALL } from './recipes.js'
 import { BLOCKS, CS, MOSS, AIR, DOOR, DOOR_TOP, shapeOf, meshChunk } from './world.js'
 
 const IDLE_MS = 60000
@@ -219,6 +220,26 @@ export function registerTools(api, live = { game: null }) {
       if (cmd === 'build') {
         const [x, y, z] = cell(a)
         put(blockId(name), x, y, z, { f: a[3] ? num(a[3]) & 3 : 0, v: a[4] ? num(a[4]) & 255 : 0 })
+      } else if (cmd === 'sign') {
+        // sign x y z words: write on the sign there, as right-click would
+        const [x, y, z] = cell(a)
+        game.changeState(x, y, z, { t: a.slice(3).join(' ') })
+        note = `says "${game.states.get(x, y, z)?.t || ''}"`
+      } else if (cmd === 'frame') {
+        // frame x y z NAME: put a thing in the item frame there
+        const [x, y, z] = cell(a)
+        const id = blockId(a.slice(3).join(' '))
+        game.changeState(x, y, z, { s: [{ id, count: 1, wear: 0 }] })
+        note = `holds ${BLOCKS[id].name}`
+      } else if (cmd === 'pin') {
+        // pin NAME: pin that recipe on the screen, as the recipe book's Pin button does
+        game.known = new Set([...game.known, ...SECRET_ALL])
+        game.inv.host.setPin(blockId(rest.trim()))
+        note = game.pin == null ? 'unpinned' : `pinned ${BLOCKS[game.pin].name}`
+      } else if (cmd === 'sit') {
+        const [x, y, z] = cell(a)
+        game.sitOn({ x, y, z, id: game.world.get(x, y, z) })
+        note = where()
       } else if (cmd === 'fill' || cmd === 'clear') {
         const c = a.map((v) => Math.floor(num(v)))
         const id = cmd === 'fill' ? blockId(name) : AIR
@@ -281,7 +302,7 @@ export function registerTools(api, live = { game: null }) {
       'hotbar "Wooden pickaxe, Stone axe, ..." puts those items in hotbar slots 1 to 9 (test world); give "Name, Name" puts items in the Survival bag (test world, Survival); ' +
       'open "inventory" (Survival bag and crafting), "palette" (Creative: every block and item) or "close"; show "Item name" scrolls the palette or inventory to that item; wait seconds before it answers (default 1.5). ' +
       'recipes "open" | "makes NAME" | "uses NAME" | "group NAME" | "close" shows the recipe book beside the Survival inventory; script "step; step; ..." (test world, playing) builds and plays: build NAME x y z [facing 0-3 = north,east,south,west] [variant], fill NAME x1 y1 z1 x2 y2 z2, clear x1 y1 z1 x2 y2 z2, ' +
-      'block x y z (what is there), light x y z (sky and lamp light there), tp x y z [yaw] [pitch], face yaw pitch, select NAME, place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
+      'block x y z (what is there), light x y z (sky and lamp light there), tp x y z [yaw] [pitch], face yaw pitch, select NAME, sign x y z WORDS (write on a sign), sit x y z, pin NAME (pin a recipe on the screen), frame x y z NAME (put a thing in an item frame), place, dig, use (right-click), walk KEYS seconds (W, A, S, D, Space, Shift joined by +), wait seconds, report. Yaw 0 looks north (-z). Each step result is listed in the answer.',
     readOnly: false,
     timeoutMs: 60000,
     input: {

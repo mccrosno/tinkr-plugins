@@ -1,6 +1,6 @@
 # Voxel Valley: developer notes
 
-State as of 2026-12-04, version 0.17.0. This folder holds tests and measuring scripts; the plugin
+State as of 2026-12-22, version 0.18.0 (the first part of the Home stage). This folder holds tests and measuring scripts; the plugin
 itself is in `../voxel-valley/`. The to-do list lives in a separate planning document, which
 replaced `TODO.md` and `ROADMAP.md`.
 
@@ -10,7 +10,7 @@ one, so changes have to be copied across. Files here use CRLF line endings on Wi
 ## Testing and releasing
 
 ```bash
-bun test ./voxel-valley-dev/            # 206 tests
+bun test ./voxel-valley-dev/            # 248 tests
 VV_DIR=<path> bun test ./voxel-valley-dev/   # most files can test another copy
 ```
 
@@ -55,6 +55,20 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 
 ## Not yet checked by playing
 
+- The finished Home stage (0.19.0) was checked in the test world by screenshot: the structure, roof, stone, path, furniture,
+  decor, lamp, fountain and station blocks; the recipe pin; the Loom screen; the paint brush, chisel and builder wand
+  (copy); the blueprint dialog; room recognition ("Plain bedroom" in the info line); the homestead blocks; the empty
+  mailbox. Only the tests cover: reading a recipe scroll, villager recipe teaching, clicking station slots, Pin button,
+  charms while playing, typing on a sign or the homestead stone, music box sound, clock and vane labels, pasting with
+  the wand and Ctrl+Z (key press), letters and orders in the mailbox (needs a day to pass), visitors, the companion
+  walking to its bed and bowl, the rested buff, and the homestead marker on the map.
+
+- The Home stage so far (0.18.0): gates, trapdoors, walls, lattice, torches, lanterns, stools, benches, chairs, tables
+  and signs were placed, looked at and (gates, torch, table, wall, sitting) walked against with vv_panel in the test
+  world. Not tried: writing on a sign with the keyboard (vv_panel pauses the game as soon as a screen opens, so only
+  the label that shows a sign's words was seen), stools and chairs at night, torches in a real cave, and the new
+  textures at every light level.
+
 - View distance 24.
 - The Groundwork stage (all written after 0.16.2; stairs, a door and a ladder were walked with vv_panel script in the test world and worked, the rest is untried): slabs, stairs, posts,
   glass panes, doors and ladders (how they look, collide, are aimed at, placed, and how a door opens and a
@@ -74,3 +88,28 @@ distant land to 32: 93 chunks drawn, 142k near and 136k far triangles, 79k left 
 3. Chunk building on a background thread, if Tinkr allows module workers (untested).
 4. If draw calls become the limit at 24: combine neighbouring chunks into shared buffers.
 5. Packing costs about 0.4 ms a chunk and could be made faster.
+
+## Home stage notes
+
+- New shapes (shapes.js): gate, trapdoor, wall, torch, lantern, stool, bench, chair, table, sign. `OPENS` lists the shapes
+  right-click opens (bit 0 of the small number), `SEATS` those you sit on, `JOINS` those that reach out to neighbours.
+- New textures are 143 to 246 (166 to 245 are the sixteen colours: wool, glass, clay tile, plaster, dye; 246 is the item frame) (always add new painters at the very end of the list, after the rope), painted after the two hand tiles (141, 142) so no old tile number moves.
+- Plain and pale planks make separate slabs, stairs and posts (before, either kind of plank made all of them).
+- vv_panel script steps added for testing: `sign x y z WORDS`, `sit x y z` and `frame x y z NAME`.
+- The world is 64 blocks tall, so a test platform at y=50 is about as high as it goes.
+
+### The finished Home stage (0.19.0)
+
+- Tile names live in `hometiles.js` (tile numbers start at `HOME_TILE0` = 247) and are drawn in `homepaint.js`. Always add
+  new names at the END of the list. Roughly 165 of the 384 atlas tiles are used.
+- Box tags: a shaped block's boxes may carry a 7th entry naming their material (`plank`, `soil`, `stone`, `water`, `glass`,
+  `leaf`, `bloom`, `wax`, `fire`, `globe`, `clock`, `metal`, `pot`, and the state-driven `cloth`, `stripe`, `paint`).
+- Workstations are data in `stations.js` (`STATIONS`); `containers.js` keeps one container per block, `inventory.js` shows it.
+- Recipes you must find (`SECRET` in recipes.js): learned from a recipe scroll or a villager (`teaches` in folk.js); `game.known`.
+- Builder tools: `builder.js` holds the pure parts (colour families, chisel sets, area copy, `VVBP1:` blueprint text, `History`
+  for undo). `World.set` calls `world.recorder`, and `Game.act` opens a history group around each Creative click.
+- Homestead: `homestead.js` holds room analysis (flood fill of up to 400 cells that must be shut in), comfort, garden score and
+  letter generation. Game state `home`, `mail`, `bestComfort`, `lastMailDay`, `gardenBest`, `survival.rested` are saved with the player.
+- vv_panel script steps: `sign`, `sit`, `frame`, `pin`. `fill NAME x0 y0 z0 x1 y1 z1` and `clear` are limited to 5000 blocks.
+- Honest gaps: pets have no persisted "favourite spot" (they pick the nearest bed at night or a fed bowl by day); the wand
+  has no selection outline; blueprints paste at their original facing (no rotation).

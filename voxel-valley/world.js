@@ -6,9 +6,11 @@ import {
   CHARWOOD, MUD, MIREMOSS, REEDS, LILY, ICE, STONE_TILES, MOSSY_BRICK, THATCH, PALE_PLANKS, SUNORE, SUNSTONE,
   GLOWSHROOM, GOURD, GLOWGOURD, CRATE, SHELF, TINTED, CACHE, SAPLING, GOLDGRAIN, SWEETBERRY, EMBERHEART, FARMLAND,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, VENISON, ROAST, GRILLED, FLUFF, CAMPFIRE, BED_HEAD, CRAFT_TABLE, STICK, ROD,
-  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS
+  CHEST, FURNACE, COAL_ORE, COAL, DOOR_TOP, TOOL_IDS, BED, BLOCKS, COLORS, COLOR_TILE0
 } from './blocks.js'
-import { boxesFor, FACING_VEC } from './shapes.js'
+import { boxesFor, FACING_VEC, JOINS, turnBox, HOLDERS } from './shapes.js'
+import { HT as HOMETILE, HOME_TILE0 } from './hometiles.js'
+import { homePainters } from './homepaint.js'
 export * from './blocks.js'
 
 export const CS = 16 // chunk width and depth
@@ -41,9 +43,9 @@ export const heightOf = (id) => HT[id]
 export const occludes = (id) => OCC[id] === 1
 export const solid = (id) => SOLID[id] === 1
 export const plant = (id) => isPlant[id] === 1
-/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder'), or null. */
+/** A shaped block's shape name ('slab', 'stair', 'post', 'pane', 'door', 'ladder', 'gate' and so on, see shapes.js), or null. */
 export const shapeOf = (id) => SHAPE_OF[id]
-/** Whether a post or pane reaches out to the block beside it: its own kind, or anything whole and solid. */
+/** Whether a post, pane or wall reaches out to the block beside it: its own kind, or anything whole and solid. */
 function joinsOn(kind, nid) {
   return OCC[nid] === 1 || SHAPE_OF[nid] === kind || (kind === 'pane' && (nid === GLASS || nid === TINTED))
 }
@@ -523,6 +525,7 @@ export class World {
     if (!c) return null
     const i = idx(x - cx * CS, y, z - cz * CS)
     if (c.data[i] === id) return null
+    if (this.recorder) this.recorder(x, y, z, c.data[i], this.states?.get(x, y, z))
     c.data[i] = id
     // what a block remembered goes with it, and a new block can start with something to remember
     if (this.states) {
@@ -556,7 +559,7 @@ export class World {
     const sy = kind === 'door' && id === DOOR_TOP ? y - 1 : y
     const f = st ? st.facing(x, sy, z) : 0, v = st ? st.variant(x, sy, z) : 0
     let near = null
-    if (kind === 'post' || kind === 'pane') near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
+    if (JOINS.includes(kind)) near = FACING_VEC.map(([dx, dz]) => joinsOn(kind, this.get(x + dx, y, z + dz)))
     return boxesFor(kind, f, v, near, collision)
   }
 
@@ -1189,6 +1192,17 @@ function grow(a) {
 const SHAPED_FLOATS = 10 * 6 * 6 * FLOATS
 const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
 
+/** What the named parts of a shaped block (see shapes.js) are made of; `v` is the block's small number. */
+const ACCENT = { plank: 9, soil: 2, stone: 3, water: 5, glass: 11, leaf: HOMETILE.leaf, bloom: HOMETILE.bloom, wax: HOMETILE.wax, fire: HOMETILE.fire, globe: HOMETILE.globe,
+  clock: HOMETILE.clock, metal: HOMETILE.metal, pot: HOMETILE.pot }
+const LIGHT_COLOURS = [0, 1, 7, 8, 11, 15]
+function accentTile(tag, v) {
+  if (tag === 'cloth') return COLOR_TILE0 + (v & 15)
+  if (tag === 'stripe') return COLOR_TILE0 + (LIGHT_COLOURS.includes(v & 15) ? 3 : 0)
+  if (tag === 'paint') return HOMETILE.paint0 + (v & 3)
+  return ACCENT[tag]
+}
+
 /**
  * Writes the faces of the shaped block at (wx, wy, wz), whose cell in the light region is `ri`, from
  * `n` on in `out`; returns where the next vertex goes. Each box face is flat shaded with the brightest
@@ -1196,8 +1210,17 @@ const FACE_AXIS = DIRS.map((n) => (n[0] ? 0 : n[1] ? 1 : 2))
  * the cell, so a slab's side shows half a plank and a door's edge a thin strip of its picture.
  */
 function meshShaped(out, n, world, wx, wy, wz, id, ri) {
-  const boxes = world.shapeAt(wx, wy, wz)
+  let boxes = world.shapeAt(wx, wy, wz)
   if (!boxes) return n
+  const kind = SHAPE_OF[id]
+  const st = world.states
+  const v = st?.variant(wx, wy, wz) || 0
+  if (HOLDERS[kind]) {
+    // what is held (in a frame, aquarium, mount...) is a thin picture of it: a seventh number on a box names its own tile
+    const held = st?.get(wx, wy, wz)?.s?.[0]
+    const tile = held && BLOCKS[held.id]?.tiles ? BLOCKS[held.id].tiles[BLOCKS[held.id].item ? 0 : 1] : -1
+    if (tile >= 0) boxes = [...boxes, [...turnBox(HOLDERS[kind], st.facing(wx, wy, wz)), tile]]
+  }
   const ids = regIds, sky = regSky, blk = regBlk
   for (const b of boxes) {
     for (let f = 0; f < 6; f++) {
@@ -1209,7 +1232,7 @@ function meshShaped(out, n, world, wx, wy, wz, id, ri) {
       let s = sky[ri], l = blk[ri]
       if (ny >= H) s = 15
       else if (ny >= 0) { if (sky[fi] > s) s = sky[fi]; if (blk[fi] > l) l = blk[fi] }
-      const tile = BLOCK_TILES[id * 3 + FACE_SLOT[f]]
+      const tile = typeof b[6] === 'string' ? accentTile(b[6], v) : b[6] ?? BLOCK_TILES[id * 3 + FACE_SLOT[f]]
       const u0 = TILE_U0[tile], v0 = TILE_V0[tile], du = TILE_DU[tile], dv = TILE_DV[tile]
       const corners = FACES[f].corners
       for (let m = 0; m < 6; m++) {
@@ -2092,6 +2115,160 @@ const handPainter = (rows) => (x, y) => [...HAND_COLORS[rows[y][x]], 255]
 /** The two hand tiles, added after every other tile so no existing tile number moves. */
 export const HAND_TILES = { fist: PAINTERS.length, sleeve: PAINTERS.length + 1 }
 PAINTERS.push(handPainter(HAND_GRIDS.fist), handPainter(HAND_GRIDS.sleeve))
+
+// Home stage tiles, 143 on. The cut-out ones return NONE where there is nothing, which the shader leaves clear.
+const WOOD_LOOKS = { planks: { light: [206, 160, 104], dark: [120, 86, 52] }, pale: { light: [234, 214, 176], dark: [176, 150, 112] } }
+/** A fence gate leaf: two stiles, two rails and a middle brace, in the wood's colours (143 and 144). */
+const gatePainter = ({ light, dark }) => (x, y, r) => {
+  const stile = x <= 2 || x >= 13, rail = (y >= 1 && y <= 3) || (y >= 7 && y <= 9), brace = (x === 7 || x === 8) && y >= 1 && y <= 9
+  if (stile) return mul(dark, (x === 0 || x === 15 ? 0.85 : 1) + r() * 0.1)
+  if (brace) return mul(dark, 0.95 + r() * 0.1)
+  if (rail) return mul(light, (y === 1 || y === 7 ? 1.08 : y === 3 || y === 9 ? 0.88 : 1) + r() * 0.08)
+  return NONE
+}
+/** A hatch: boards in a frame with two straps and their studs (145 and 146). */
+const trapdoorPainter = ({ light, dark }) => (x, y, r) => {
+  const strap = (y === 3 || y === 4 || y === 11 || y === 12) && x >= 1 && x <= 14
+  if (strap) return (x === 3 || x === 12) && (y === 3 || y === 11) ? mul([200, 200, 210], 1) : mul([62, 52, 48], 0.9 + r() * 0.15)
+  if (x === 0 || x === 15 || y === 0 || y === 15) return mul(dark, 0.9 + r() * 0.1)
+  if (x === 5 || x === 10) return mul(dark, 1)
+  return mul(light, 0.9 + r() * 0.12)
+}
+PAINTERS.push(
+  gatePainter(WOOD_LOOKS.planks), gatePainter(WOOD_LOOKS.pale), // 143, 144
+  trapdoorPainter(WOOD_LOOKS.planks), trapdoorPainter(WOOD_LOOKS.pale), // 145, 146
+  // 147 wooden lattice: sticks crossing in a frame
+  (x, y, r) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return mul([128, 90, 52], 0.9 + r() * 0.1)
+    if ((x + y) % 6 < 2 || (x - y + 18) % 6 < 2) return mul([176, 128, 76], 0.88 + r() * 0.14)
+    return NONE
+  },
+  // 148 torch: a thin stick in the middle of the tile with a flame at its top (only columns 7 and 8 are ever shown)
+  (x, y, r) => {
+    if (x !== 7 && x !== 8) return NONE
+    if (y < 3 || y > 15) return NONE
+    if (y <= 4) return y === 3 && x === 8 ? NONE : mul([255, 232, 130], 1)
+    if (y === 5) return mul([255, 170, 60], 0.95 + r() * 0.1)
+    if (y === 6) return mul([200, 90, 30], 1)
+    if (y === 7) return mul([60, 40, 28], 1)
+    return mul([152, 106, 62], (x === 7 ? 1.08 : 0.82) + r() * 0.08)
+  },
+  // 149 lantern: a glowing cage with a cap, a base and a handle on top (columns 5 to 10; the handle is columns 7 and 8)
+  (x, y, r) => {
+    if (y >= 3 && y <= 6) return x === 7 || x === 8 ? mul([60, 52, 48], y === 3 ? 1.2 : 0.95) : NONE
+    if (x < 5 || x > 10 || y < 7 || y > 15) return NONE
+    if (y === 7 || y === 8 || y === 15) return mul([66, 56, 50], 0.95 + r() * 0.1)
+    if (x === 5 || x === 10) return mul([66, 56, 50], 1)
+    return mul([255, 214, 110], 0.92 + (x + y) % 3 * 0.06 + r() * 0.06)
+  },
+  // 150 sign: a plank board with three lines of writing, on a short post (the board is rows 2 to 9, the post below)
+  (x, y, r) => {
+    if (y >= 2 && y <= 9) {
+      if (x === 0 || x === 15) return NONE
+      if (x === 1 || x === 14 || y === 2 || y === 9) return mul([120, 86, 52], 0.9 + r() * 0.1)
+      if ((y === 4 || y === 6 || y === 8) && x >= 3 && x <= (y === 6 ? 12 : y === 4 ? 10 : 8)) return mul([150, 108, 62], 1)
+      return mul([226, 186, 124], 0.92 + r() * 0.1)
+    }
+    return mul([152, 106, 62], 0.9 + r() * 0.12)
+  },
+  // 151 polished stone: smooth grey blocks, each edge a shade lighter or darker
+  (x, y, r) => {
+    if (x === 0 || y === 0) return mul([170, 174, 186], 1)
+    if (x === 15 || y === 15) return mul([108, 112, 124], 1)
+    return mul([142, 146, 158], 0.96 + r() * 0.06)
+  },
+  // 152 marble: near white with faint grey veins running one way
+  (x, y, r) => mul((x + y * 2) % 11 === 0 || (x * 2 - y + 40) % 13 === 0 ? [196, 198, 208] : [236, 234, 238], 0.97 + r() * 0.05),
+  // 153 granite: pink-grey speckle
+  (x, y, r) => mul(r() < 0.14 ? [124, 96, 94] : r() < 0.3 ? [190, 152, 144] : [164, 128, 122], 0.95 + r() * 0.08),
+  // 154 slate: blue-grey in thin layers
+  (x, y, r) => mul(y % 5 === 0 ? [60, 68, 82] : [82, 92, 108], 0.94 + r() * 0.1),
+  // 155 limestone: pale cream with soft grain
+  (x, y, r) => mul([218, 206, 172], 0.93 + r() * 0.1 - (y % 8 === 7 ? 0.06 : 0)),
+  // 156 shutter: upright slats in a frame with a gap of light between each (the clear pixels are cut out)
+  (x, y, r) => {
+    if (x <= 1 || x >= 14 || y <= 1 || y >= 14) return mul([140, 98, 58], 0.9 + r() * 0.1)
+    if (y % 3 === 0) return NONE
+    return mul([196, 148, 92], (y % 3 === 1 ? 1.08 : 0.9) + r() * 0.08)
+  },
+  // 157 rope: a twisted strand down the middle of the tile
+  (x, y, r) => {
+    const mid = 7.5 + Math.sin(y * 0.9) * 0.6
+    if (Math.abs(x - mid) < 1.6) return mul((y + x) % 4 < 2 ? [186, 156, 104] : [140, 112, 70], 0.92 + r() * 0.1)
+    return NONE
+  },
+  // 158 to 161: a woven rug, a border round stripes, in cream, red, blue and green
+  ...[[[226, 214, 184], [160, 132, 92]], [[176, 52, 48], [236, 200, 120]], [[52, 92, 176], [226, 222, 200]], [[62, 132, 84], [226, 214, 150]]].map(([base, edge]) => (x, y, r) => {
+    const d = Math.min(x, y, 15 - x, 15 - y)
+    if (d === 1 || d === 3) return mul(edge, 0.95 + r() * 0.06)
+    if (d === 0) return mul(base, 0.82 + r() * 0.05)
+    return mul(base, (x + y) % 4 < 2 ? 0.97 : 0.9 + r() * 0.04)
+  }),
+  // 162 throne cushion (the top): deep red with a gold button in the middle
+  (x, y, r) => {
+    if ((x === 7 || x === 8) && (y === 7 || y === 8)) return mul([240, 200, 90], 1)
+    const edge = x <= 1 || y <= 1 || x >= 14 || y >= 14
+    return mul(edge ? [150, 100, 40] : [150, 36, 52], 0.92 + r() * 0.1)
+  },
+  // 163 throne wood: dark carved wood with a gold line
+  (x, y, r) => mul(y % 6 === 0 || x % 8 === 0 ? [226, 178, 70] : [96, 60, 40], 0.92 + r() * 0.1),
+  // 164 sawbench top: planks with a saw lying across them
+  (x, y, r) => {
+    if (y >= 6 && y <= 8 && x >= 2 && x <= 13) return y === 6 ? mul([206, 210, 220], 1) : mul([120, 124, 136], 0.95 + r() * 0.08)
+    if (y === 9 && x >= 2 && x <= 13 && x % 2 === 0) return mul([90, 94, 104], 1)
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return mul([120, 86, 52], 0.95)
+    return mul([206, 160, 104], 0.9 + r() * 0.12)
+  },
+  // 165 sawbench side: a plank frame on two trestles
+  (x, y, r) => {
+    if (y <= 3) return mul([226, 182, 120], 0.9 + r() * 0.1)
+    if (y === 4) return mul([96, 66, 40], 1)
+    if (x <= 2 || x >= 13 || (y > 4 && (x === 7 || x === 8) && y < 8)) return mul([150, 106, 62], 0.9 + r() * 0.1)
+    return mul([120, 86, 52], 0.85 + r() * 0.08)
+  },
+)
+
+// the sixteen colours in each family, in the order blocks.js lays them out: wool, stained glass, clay tile, plaster, dye
+for (let family = 0; family < 5; family++) {
+  for (const [, c] of COLORS) {
+    const dark = c.map((v) => v * 0.7), light = c.map((v) => Math.min(255, v * 1.18 + 14))
+    PAINTERS.push(
+      family === 0 ? (x, y, r, t) => { const [cell, edge] = t.voronoi(x, y); return mul(c, (edge < 0.7 ? 0.82 : 0.95) + cell * 0.06 + r() * 0.05) }
+        : family === 1 ? (x, y) => {
+          if (x === 0 || y === 0 || x === 15 || y === 15) return [...light.map(Math.round), 255]
+          if ((x + y) % 7 === 0 && x > 1 && y > 1 && x < 14 && y < 14) return [...c.map(Math.round), 255]
+          return NONE
+        }
+          : family === 2 ? (x, y, r) => (x % 8 === 0 || y % 8 === 0 ? mul(dark, 1) : mul(c, ((x >> 3) + (y >> 3)) % 2 ? 0.96 : 1.02 + r() * 0.04))
+            : family === 3 ? (x, y, r) => mul(c, 0.95 + r() * 0.07 + (y % 5 === 0 ? -0.04 : 0))
+              : (x, y, r) => {
+                // a small bottle with a cork, full of the colour
+                if (x >= 6 && x <= 9 && y >= 1 && y <= 3) return mul([176, 132, 84], 0.95 + r() * 0.08)
+                if (x >= 7 && x <= 8 && y >= 4 && y <= 5) return [210, 226, 232, 255]
+                if (x >= 4 && x <= 11 && y >= 6 && y <= 14) {
+                  const edge = x === 4 || x === 11 || y === 14 || y === 6
+                  return edge ? [210, 226, 232, 255] : mul(c, (x < 7 ? 1.12 : 0.92) + r() * 0.05)
+                }
+                return NONE
+              },
+    )
+  }
+}
+
+// 246 item frame: a wooden frame round a cream mat (the thing in it is drawn over the middle)
+PAINTERS.push((x, y, r) => {
+  const d = Math.min(x, y, 15 - x, 15 - y)
+  if (d <= 1) return mul([140, 98, 58], (d === 0 ? 0.85 : 1.05) + r() * 0.06)
+  if (d === 2) return mul([96, 66, 40], 1)
+  return mul([232, 222, 196], 0.94 + r() * 0.06)
+})
+
+// the Home stage's pictures (hometiles.js names them, homepaint.js draws them); they start where the list above ends
+if (PAINTERS.length !== HOME_TILE0) throw new Error(`home tiles start at ${HOME_TILE0} but there are ${PAINTERS.length} painters`)
+PAINTERS.push(...homePainters(mul, NONE, COLORS.map(([, c]) => c)))
+
+/** How many tile pictures there are, for checking that no block points past the last one. */
+export const PAINTER_COUNT = PAINTERS.length
 
 function gridPainter(rows, head) {
   return (x, y, r) => {

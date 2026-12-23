@@ -72,7 +72,27 @@ export const CSS = `
 .vv-msg:empty { display: none; }
 .vv-tiny .vv-help, .vv-tiny .vv-info { display: none; }
 .vv-grid[hidden], .vv-craft[hidden] { display: none; }
-.vv-talk[hidden] { display: none; }
+.vv-talk[hidden], .vv-signedit[hidden], .vv-bpedit[hidden] { display: none; }
+.vv-bpedit { display: flex; flex-direction: column; gap: 10px; }
+.vv-bptext { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: 12px monospace; resize: vertical; }
+.vv-bpname { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: inherit; }
+.vv-bplist { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow: auto; }
+.vv-bprow { display: flex; gap: 6px; align-items: center; }
+.vv-bprow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vv-signedit { display: flex; flex-direction: column; gap: 10px; }
+.vv-signtext { width: 100%; box-sizing: border-box; background: rgb(0 0 0 / 0.35); border: 1px solid rgb(255 255 255 / 0.18); border-radius: 6px; color: #fff; padding: 8px 10px; font: inherit; }
+.vv-signbtns { display: flex; gap: 8px; justify-content: center; }
+.vv-signlabel { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); max-width: min(80%, 420px); padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #ffe9b8; font-style: italic; text-align: center; pointer-events: none; overflow-wrap: anywhere; }
+.vv-signlabel[hidden] { display: none; }
+.vv-pinned { position: absolute; left: 10px; top: 42%; max-width: min(46%, 260px); padding: 6px 9px; border-radius: 8px; background: rgb(0 0 0 / 0.5); color: #fff; font-size: 11px; pointer-events: none; }
+.vv-pinned[hidden] { display: none; }
+.vv-pinned b { display: block; margin-bottom: 3px; color: #ffe08a; }
+.vv-pinrow { display: flex; align-items: center; gap: 5px; opacity: 0.95; }
+.vv-pinrow canvas { width: 18px; height: 18px; image-rendering: pixelated; }
+.vv-pinrow:not(.vv-got) { color: #ffb3a8; }
+.vv-pinrow.vv-got { color: #9be6b0; }
+.vv-pin { margin-left: auto; font: inherit; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; cursor: pointer; color: #fff; background: rgb(255 255 255 / 0.08); border: 1px solid rgb(255 255 255 / 0.2); }
+.vv-pin:hover, .vv-pin.vv-on { background: rgb(255 224 138 / 0.25); border-color: #ffe08a; }
 .vv-talk { display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .vv-say { margin: 0 0 4px; font-style: italic; font-size: 13px; color: #f3ead8; }
 .vv-note { margin: 0; opacity: 0.8; }
@@ -89,6 +109,12 @@ export const CSS = `
 .vv-cgroup { grid-column: 1 / -1; margin: 6px 0 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #b6f0c8; opacity: 0.85; }
 .vv-palette .vv-card { max-height: calc(100% - 16px); overflow: auto; }
 .vv-k-wisp::before { background: #1a0d2e; box-shadow: inset 0 0 0 2px #b27bff; }
+.vv-k-home::before { background: #ffcf5a; }
+.vv-mail { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow: auto; }
+.vv-mail[hidden] { display: none; }
+.vv-letter { background: rgb(255 255 255 / 0.06); border: 1px solid rgb(255 255 255 / 0.14); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.vv-letter p { margin: 0; }
+.vv-letter .vv-signbtns { justify-content: flex-start; }
 .vv-k-pet::before { background: #ff9ad5; box-shadow: inset 0 0 0 1px #ffcf5a, 0 0 0 1px #ffcf5a; }
 .vv-k-crawler::before { background: #ff4a8c; }
 .vv-hrow { display: flex; align-items: center; gap: 4px; }

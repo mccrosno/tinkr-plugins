@@ -111,17 +111,17 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "materials-and-crafting-workstations-01", "done": false, "text": "Furnace and, later, a faster blast furnace"},
-  {"id": "materials-and-crafting-workstations-02", "done": false, "text": "Anvil for repairs and charms"},
-  {"id": "materials-and-crafting-workstations-03", "done": false, "text": "Sawbench and stonecutter for slabs, stairs and carvings"},
-  {"id": "materials-and-crafting-workstations-04", "done": false, "text": "Loom for cloth, rugs and banners"},
-  {"id": "materials-and-crafting-workstations-05", "done": false, "text": "Dye pot"},
-  {"id": "materials-and-crafting-workstations-06", "done": false, "text": "Cooking pot, oven and drying rack"},
-  {"id": "materials-and-crafting-workstations-07", "done": false, "text": "Alchemy table"},
-  {"id": "materials-and-crafting-workstations-08", "done": false, "text": "Grindstone and millstone"},
-  {"id": "materials-and-crafting-workstations-09", "done": false, "text": "Jeweller's bench for rings and amulets"},
-  {"id": "materials-and-crafting-workstations-10", "done": false, "text": "Tinker's bench for gadgets and machines"},
-  {"id": "materials-and-crafting-workstations-11", "done": false, "text": "Barrel for brewing cider, pickles and cheese"}
+  {"id": "materials-and-crafting-workstations-01", "done": true, "text": "Furnace and, later, a faster blast furnace"},
+  {"id": "materials-and-crafting-workstations-02", "done": true, "text": "Anvil for repairs and charms"},
+  {"id": "materials-and-crafting-workstations-03", "done": true, "text": "Sawbench and stonecutter for slabs, stairs and carvings"},
+  {"id": "materials-and-crafting-workstations-04", "done": true, "text": "Loom for cloth, rugs and banners"},
+  {"id": "materials-and-crafting-workstations-05", "done": true, "text": "Dye pot"},
+  {"id": "materials-and-crafting-workstations-06", "done": true, "text": "Cooking pot, oven and drying rack"},
+  {"id": "materials-and-crafting-workstations-07", "done": true, "text": "Alchemy table"},
+  {"id": "materials-and-crafting-workstations-08", "done": true, "text": "Grindstone and millstone"},
+  {"id": "materials-and-crafting-workstations-09", "done": true, "text": "Jeweller's bench for rings and amulets"},
+  {"id": "materials-and-crafting-workstations-10", "done": true, "text": "Tinker's bench for gadgets and machines"},
+  {"id": "materials-and-crafting-workstations-11", "done": true, "text": "Barrel for brewing cider, pickles and cheese"}
 ]
 },
 {
@@ -129,11 +129,11 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "materials-and-crafting-crafting-that-feels-good-01", "done": false, "text": "Craft from nearby chests"},
-  {"id": "materials-and-crafting-crafting-that-feels-good-02", "done": false, "text": "Pin a recipe so its missing parts show on screen"},
-  {"id": "materials-and-crafting-crafting-that-feels-good-03", "done": false, "text": "Recipes found in scrolls, chests and from villagers"},
-  {"id": "materials-and-crafting-crafting-that-feels-good-04", "done": false, "text": "Salvage old gear for parts"},
-  {"id": "materials-and-crafting-crafting-that-feels-good-05", "done": false, "text": "Masterwork results now and then, with a bonus"}
+  {"id": "materials-and-crafting-crafting-that-feels-good-01", "done": true, "text": "Craft from nearby chests"},
+  {"id": "materials-and-crafting-crafting-that-feels-good-02", "done": true, "text": "Pin a recipe so its missing parts show on screen"},
+  {"id": "materials-and-crafting-crafting-that-feels-good-03", "done": true, "text": "Recipes found in scrolls, chests and from villagers"},
+  {"id": "materials-and-crafting-crafting-that-feels-good-04", "done": true, "text": "Salvage old gear for parts"},
+  {"id": "materials-and-crafting-crafting-that-feels-good-05", "done": true, "text": "Masterwork results now and then, with a bonus"}
 ]
 },
 {
@@ -141,11 +141,11 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-structure-01", "done": false, "text": "Slabs, stairs, fences, walls and gates for every wood and stone"},
-  {"id": "blocks-and-building-structure-02", "done": false, "text": "Doors, trapdoors, shutters, ladders, ropes and scaffolding"},
-  {"id": "blocks-and-building-structure-03", "done": false, "text": "Glass panes, iron bars, lattices and portcullises"},
-  {"id": "blocks-and-building-structure-04", "done": false, "text": "Beams, pillars, arches and window frames"},
-  {"id": "blocks-and-building-structure-05", "done": false, "text": "Shingle, slate, copper and thatch roofs with slopes"}
+  {"id": "blocks-and-building-structure-01", "done": true, "text": "Slabs, stairs, fences, walls and gates for every wood and stone"},
+  {"id": "blocks-and-building-structure-02", "done": true, "text": "Doors, trapdoors, shutters, ladders, ropes and scaffolding"},
+  {"id": "blocks-and-building-structure-03", "done": true, "text": "Glass panes, iron bars, lattices and portcullises"},
+  {"id": "blocks-and-building-structure-04", "done": true, "text": "Beams, pillars, arches and window frames"},
+  {"id": "blocks-and-building-structure-05", "done": true, "text": "Shingle, slate, copper and thatch roofs with slopes"}
 ]
 },
 {
@@ -153,12 +153,12 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-materials-and-colour-01", "done": false, "text": "Planks from every tree, including mushroom and mire wood"},
-  {"id": "blocks-and-building-materials-and-colour-02", "done": false, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
-  {"id": "blocks-and-building-materials-and-colour-03", "done": false, "text": "Marble, granite, slate and limestone"},
-  {"id": "blocks-and-building-materials-and-colour-04", "done": false, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
-  {"id": "blocks-and-building-materials-and-colour-05", "done": false, "text": "Timber-framed wall blocks"},
-  {"id": "blocks-and-building-materials-and-colour-06", "done": false, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}
+  {"id": "blocks-and-building-materials-and-colour-01", "done": true, "text": "Planks from every tree, including mushroom and mire wood"},
+  {"id": "blocks-and-building-materials-and-colour-02", "done": true, "text": "Polished, carved, cracked, tiled and mosaic stone, basalt and sandstone"},
+  {"id": "blocks-and-building-materials-and-colour-03", "done": true, "text": "Marble, granite, slate and limestone"},
+  {"id": "blocks-and-building-materials-and-colour-04", "done": true, "text": "Sixteen colours of wool, glass, clay tile and plaster"},
+  {"id": "blocks-and-building-materials-and-colour-05", "done": true, "text": "Timber-framed wall blocks"},
+  {"id": "blocks-and-building-materials-and-colour-06", "done": true, "text": "Paths: gravel, cobble, boardwalk, stepping stones"}
 ]
 },
 {
@@ -166,15 +166,15 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-furniture-and-decoration-01", "done": false, "text": "Tables, chairs you can sit in, benches, stools, thrones"},
-  {"id": "blocks-and-building-furniture-and-decoration-02", "done": false, "text": "Bookcases, cupboards, counters, display shelves"},
-  {"id": "blocks-and-building-furniture-and-decoration-03", "done": false, "text": "Rugs, curtains, tapestries, paintings, banners you design"},
-  {"id": "blocks-and-building-furniture-and-decoration-04", "done": false, "text": "Flower pots, planters, hanging baskets, topiary"},
-  {"id": "blocks-and-building-furniture-and-decoration-05", "done": false, "text": "Clock, globe, weather vane, mirror, music box"},
-  {"id": "blocks-and-building-furniture-and-decoration-06", "done": false, "text": "Statues of creatures and bosses you've met"},
-  {"id": "blocks-and-building-furniture-and-decoration-07", "done": false, "text": "Aquarium for caught fish and a vivarium for insects"},
-  {"id": "blocks-and-building-furniture-and-decoration-08", "done": false, "text": "Trophy mounts and item frames"},
-  {"id": "blocks-and-building-furniture-and-decoration-09", "done": false, "text": "Signs and name plates"}
+  {"id": "blocks-and-building-furniture-and-decoration-01", "done": true, "text": "Tables, chairs you can sit in, benches, stools, thrones"},
+  {"id": "blocks-and-building-furniture-and-decoration-02", "done": true, "text": "Bookcases, cupboards, counters, display shelves"},
+  {"id": "blocks-and-building-furniture-and-decoration-03", "done": true, "text": "Rugs, curtains, tapestries, paintings, banners you design"},
+  {"id": "blocks-and-building-furniture-and-decoration-04", "done": true, "text": "Flower pots, planters, hanging baskets, topiary"},
+  {"id": "blocks-and-building-furniture-and-decoration-05", "done": true, "text": "Clock, globe, weather vane, mirror, music box"},
+  {"id": "blocks-and-building-furniture-and-decoration-06", "done": true, "text": "Statues of creatures and bosses you've met"},
+  {"id": "blocks-and-building-furniture-and-decoration-07", "done": true, "text": "Aquarium for caught fish and a vivarium for insects"},
+  {"id": "blocks-and-building-furniture-and-decoration-08", "done": true, "text": "Trophy mounts and item frames"},
+  {"id": "blocks-and-building-furniture-and-decoration-09", "done": true, "text": "Signs and name plates"}
 ]
 },
 {
@@ -182,9 +182,9 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-light-and-water-01", "done": false, "text": "Torches, lanterns, candles, chandeliers, braziers, fireplaces with chimney smoke"},
-  {"id": "blocks-and-building-light-and-water-02", "done": false, "text": "Coloured crystal lamps and glow strings"},
-  {"id": "blocks-and-building-light-and-water-03", "done": false, "text": "Fountains, wells, waterwheels, bridges and docks"}
+  {"id": "blocks-and-building-light-and-water-01", "done": true, "text": "Torches, lanterns, candles, chandeliers, braziers, fireplaces with chimney smoke"},
+  {"id": "blocks-and-building-light-and-water-02", "done": true, "text": "Coloured crystal lamps and glow strings"},
+  {"id": "blocks-and-building-light-and-water-03", "done": true, "text": "Fountains, wells, waterwheels, bridges and docks"}
 ]
 },
 {
@@ -192,11 +192,11 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "blocks-and-building-builder-tools-01", "done": false, "text": "Paint brush and dye in place"},
-  {"id": "blocks-and-building-builder-tools-02", "done": false, "text": "Chisel to switch a block between its styles"},
-  {"id": "blocks-and-building-builder-tools-03", "done": false, "text": "Copy and paste an area in Creative"},
-  {"id": "blocks-and-building-builder-tools-04", "done": false, "text": "Save a build as a blueprint and share it"},
-  {"id": "blocks-and-building-builder-tools-05", "done": false, "text": "Undo in Creative"}
+  {"id": "blocks-and-building-builder-tools-01", "done": true, "text": "Paint brush and dye in place"},
+  {"id": "blocks-and-building-builder-tools-02", "done": true, "text": "Chisel to switch a block between its styles"},
+  {"id": "blocks-and-building-builder-tools-03", "done": true, "text": "Copy and paste an area in Creative"},
+  {"id": "blocks-and-building-builder-tools-04", "done": true, "text": "Save a build as a blueprint and share it"},
+  {"id": "blocks-and-building-builder-tools-05", "done": true, "text": "Undo in Creative"}
 ]
 },
 {
@@ -570,14 +570,14 @@
 "note": "",
 "tables": [],
 "items": [
-  {"id": "homestead-01", "done": false, "text": "Rooms are recognised (bedroom, kitchen, workshop) and each gives a bonus"},
-  {"id": "homestead-02", "done": false, "text": "A comfort score from furniture and light; sleeping somewhere cosy gives a buff"},
-  {"id": "homestead-03", "done": false, "text": "Companions have beds, bowls and favourite spots"},
-  {"id": "homestead-04", "done": false, "text": "Visitors turn up, comment on your house and leave gifts"},
-  {"id": "homestead-05", "done": false, "text": "A mailbox with letters, orders and rewards"},
-  {"id": "homestead-06", "done": false, "text": "Display stands for weapons, armour and relics"},
-  {"id": "homestead-07", "done": false, "text": "A garden judge who scores your planting"},
-  {"id": "homestead-08", "done": false, "text": "Name your homestead and see it on the map"}
+  {"id": "homestead-01", "done": true, "text": "Rooms are recognised (bedroom, kitchen, workshop) and each gives a bonus"},
+  {"id": "homestead-02", "done": true, "text": "A comfort score from furniture and light; sleeping somewhere cosy gives a buff"},
+  {"id": "homestead-03", "done": true, "text": "Companions have beds, bowls and favourite spots"},
+  {"id": "homestead-04", "done": true, "text": "Visitors turn up, comment on your house and leave gifts"},
+  {"id": "homestead-05", "done": true, "text": "A mailbox with letters, orders and rewards"},
+  {"id": "homestead-06", "done": true, "text": "Display stands for weapons, armour and relics"},
+  {"id": "homestead-07", "done": true, "text": "A garden judge who scores your planting"},
+  {"id": "homestead-08", "done": true, "text": "Name your homestead and see it on the map"}
 ]
 },
 {

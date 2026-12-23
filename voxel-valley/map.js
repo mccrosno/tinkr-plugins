@@ -25,7 +25,7 @@ export class MapView {
     this.canvas.width = this.canvas.height = SIZE
     const legend = document.createElement('div')
     legend.className = 'vv-legend'
-    for (const [cls, text] of [['vv-k-you', 'You'], ['vv-k-tower', 'Place to explore'], ['vv-k-critter', 'Creature'], ['vv-k-wisp', 'Shade wisp'], ['vv-k-pet', 'Companion'], ['vv-k-crawler', 'Gloomcrawler'], ['vv-k-lost', 'Your lost things']]) {
+    for (const [cls, text] of [['vv-k-you', 'You'], ['vv-k-tower', 'Place to explore'], ['vv-k-critter', 'Creature'], ['vv-k-wisp', 'Shade wisp'], ['vv-k-pet', 'Companion'], ['vv-k-crawler', 'Gloomcrawler'], ['vv-k-lost', 'Your lost things'], ['vv-k-home', 'Your homestead']]) {
       const s = document.createElement('span')
       s.className = cls
       s.textContent = text
@@ -51,7 +51,7 @@ export class MapView {
   }
 
   /** Redraws a few times a second while open. */
-  tick(dt, world, player, creatures, wisps, crawlers) {
+  tick(dt, world, player, creatures, wisps, crawlers, home) {
     if (this.el.hidden) return
     this.wait -= dt
     if (this.wait > 0) return
@@ -119,6 +119,18 @@ export class MapView {
       g.fillText(`${SITE_STYLE[nearest.site.kind].label} ${Math.round(nearest.dist)}`, lx, lz)
     }
 
+    // your homestead: a gold house, pinned to the edge of the map when it is further away than that
+    if (home) {
+      let mx = home.x + 0.5 - x0, mz = home.z + 0.5 - z0
+      const edge = mx < 6 || mz < 6 || mx > SIZE - 7 || mz > SIZE - 7
+      mx = Math.max(6, Math.min(SIZE - 7, mx)); mz = Math.max(6, Math.min(SIZE - 7, mz))
+      g.fillStyle = '#000'
+      g.fillRect(mx - 5, mz - 1, 11, 7)
+      g.beginPath(); g.moveTo(mx - 6, mz - 1); g.lineTo(mx, mz - 7); g.lineTo(mx + 6, mz - 1); g.fill()
+      g.fillStyle = edge ? '#ffe9a0' : '#ffcf5a'
+      g.fillRect(mx - 4, mz, 9, 5)
+      g.beginPath(); g.moveTo(mx - 5, mz); g.lineTo(mx, mz - 5); g.lineTo(mx + 5, mz); g.fill()
+    }
     // creatures
     for (const c of creatures.list) {
       const mx = c.pos[0] - x0, mz = c.pos[2] - z0

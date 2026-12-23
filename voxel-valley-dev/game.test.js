@@ -301,3 +301,106 @@ describe('autosave', () => {
     expect([held({}), held({ grid: [{ id: AIR, count: 0 }] }), held({ cursor: stack }), held({ grid: [stack] })]).toEqual([false, false, true, true])
   })
 })
+
+describe('item frames', async () => {
+  const { BlockStates } = await load('blockstate.js')
+  const frame = (held, mode) => {
+    const g = aimingAt(W.FRAME, held)
+    g.states = new BlockStates()
+    g.changeState = (x, y, z, patch) => g.states.set(x, y, z, patch)
+    g.editsDirty = false
+    if (mode === 'creative') { g.survival.mode = 'creative'; g.hotbar[0] = held }
+    return g
+  }
+  test('holding something and right-clicking puts one of it in the frame', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.TORCH)
+    expect(g.survival.bag[0].count).toBe(2)
+  })
+  test('a second thing swaps with the first, which goes back to your bag', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    g.survival.bag[1] = { id: W.LANTERN, count: 1 }
+    g.slot = 1
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.LANTERN)
+    expect(g.survival.count(W.TORCH)).toBe(3)
+  })
+  test('empty hands take the thing out', () => {
+    const g = frame(W.TORCH)
+    g.act('place')
+    g.survival.bag[0] = { id: W.AIR, count: 0 }
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.AIR)
+    expect(g.survival.count(W.TORCH)).toBe(1) // the two left in the bag were swapped for air in the test; the framed one came back
+  })
+  test('in Creative, holding what is already shown empties the frame', () => {
+    const g = frame(W.TORCH, 'creative')
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.TORCH)
+    g.act('place')
+    expect(g.frameItem(0, 0, 0)).toBe(W.AIR)
+  })
+})
+
+describe('Home decor: cloth, paintings, statues, holders', async () => {
+  const { BlockStates } = await load('blockstate.js')
+  const make = (id, held, extra = {}) => {
+    const g = aimingAt(id, held)
+    g.states = new BlockStates()
+    g.changeState = (x, y, z, patch) => g.states.set(x, y, z, patch)
+    g.flash = () => {}
+    g.drawHotbar = () => {}
+    g.journal = { seen: { critters: new Set(extra.met || []) } }
+    return g
+  }
+  test('a banner cycles its pattern, and a dye colours it (using one up)', () => {
+    const g = make(W.HB.BANNER)
+    g.act('place')
+    expect((g.states.variant(0, 0, 0) >> 4) & 3).toBe(1)
+    g.survival.bag[0] = { id: W.DYE_IDS[5], count: 2 }
+    g.act('place')
+    expect(g.states.variant(0, 0, 0) & 15).toBe(5)
+    expect(g.survival.bag[0].count).toBe(1)
+  })
+  test('a curtain steps through colours', () => {
+    const g = make(W.HB.CURTAIN)
+    g.act('place'); g.act('place')
+    expect(g.states.variant(0, 0, 0) & 15).toBe(2)
+  })
+  test('a painting cycles through its four pictures and wraps', () => {
+    const g = make(W.HB.PAINTING)
+    for (let i = 0; i < 4; i++) g.act('place')
+    expect(g.states.variant(0, 0, 0) & 3).toBe(0)
+    g.act('place')
+    expect(g.states.variant(0, 0, 0) & 3).toBe(1)
+  })
+  test('a statue shows the creatures you have met, one after another', () => {
+    const g = make(W.HB.STATUE, null, { met: ['Wisp', 'Warden'] })
+    g.act('place')
+    expect(g.states.get(0, 0, 0).t).toBe('Statue of the Wisp')
+    g.act('place')
+    expect(g.states.get(0, 0, 0).t).toBe('Statue of the Warden')
+    g.act('place')
+    expect(g.states.get(0, 0, 0)?.t).toBeFalsy()
+  })
+  test('an aquarium takes only fish, a vivarium only living things', () => {
+    const a = make(W.HB.AQUARIUM, W.TORCH)
+    a.act('place')
+    expect(a.frameItem(0, 0, 0)).toBe(W.AIR)
+    const f = make(W.HB.AQUARIUM, W.TROUT)
+    f.act('place')
+    expect(f.frameItem(0, 0, 0)).toBe(W.TROUT)
+    const v = make(W.HB.VIVARIUM, W.SKYBELL)
+    v.act('place')
+    expect(v.frameItem(0, 0, 0)).toBe(W.SKYBELL)
+  })
+  test('a name plate is written on like a sign', () => {
+    let opened = null
+    const g = make(W.HB.PLATE)
+    g.openSign = (h) => { opened = h }
+    g.act('place')
+    expect(opened).toBeTruthy()
+  })
+})

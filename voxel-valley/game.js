@@ -1,11 +1,11 @@
 // Voxel Valley: rendering, player, input and HUD for one panel.
 import {
   CS, H, SEA, AIR, WATER, MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP, CRYSTAL, COT, BLOSSOMS,
-  CACHE, SAPLING, LILY, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
+  CACHE, SAPLING, LILY, GOLDGRAIN, SUNORE, GLOWGOURD, SNOW, MUD, MIREMOSS, GLOWMOSS, ASH, STRUCTS,
   GLOOMSILK, TROUT, GLOWFIN, EEL, NEST, REEDS, SUNSTONE, SPINEPLANT, BED_HEAD, CRAFT_TABLE, CAMPFIRE, VENISON, ROAST,
   GRILLED, TOOL_IDS, heightOf, CANOPY, NEEDLES, BLOSSOM, CHEST, FURNACE, DOOR, DOOR_TOP, shapeOf, occludes,
   DESERT, TUNDRA, FOREST, MEADOW, GLOWCAP, ASHLANDS, MIRE,
-  BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
+  HB, DYE_IDS, idx, BLOCKS, BIOME_NAMES, FACES, FLOATS, ATLAS_COLS, World, meshChunk, makeAtlas, tileColors, chunkMap, seedFromText, solid, plant, tileUV, chunkKey, HAND_TILES,
 } from './world.js'
 import { Sfx } from './audio.js'
 import { Creatures } from './creatures.js'
@@ -17,6 +17,7 @@ import { Fishing } from './fishing.js'
 import { Drops } from './drops.js'
 import { Ambient } from './ambient.js'
 import { Folk, PROFESSIONS } from './folk.js'
+import { RECIPES, SECRET, layout as recipeLayout } from './recipes.js'
 import { Warden } from './warden.js'
 import { Wisps } from './wisps.js'
 import { Journal } from './journal.js'
@@ -26,12 +27,16 @@ import { Perf, viewPlanes, boxInView } from './perf.js'
 import { FarTerrain } from './lod.js'
 import { STRIDE as PACKED, NEAR_SCALE, FAR_SCALE, packChunk, packQuads, visibleRuns, quadIndices } from './pack.js'
 import { exportWorld, importWorld } from './backup.js'
-import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers } from './containers.js'
-import { loadStates, saveStates, facingFromYaw } from './blockstate.js'
-import { rayBox, FACING_VEC, boxesFor } from './shapes.js'
+import { kindOf, blockOf, makeContainer, tickFurnace, takeAll, saveContainers, loadContainers, isFurnace, isStation, tickStation } from './containers.js'
+import { loadStates, saveStates, facingFromYaw, FACING_NAMES } from './blockstate.js'
+import { rayBox, FACING_VEC, boxesFor, OPENS, SEATS, LADDERS, WALL_MOUNTED, HOLDERS, WRITABLE } from './shapes.js'
 import { displayName } from './itemextra.js'
+import { analyseRoom, scoreGarden, makeLetter, visitorComment, cleanMail, cleanHome, MAIL_MAX, SENDERS } from './homestead.js'
+import { History, colourOf, recoloured, chiselNext, copyArea, encodeBlueprint, decodeBlueprint, MAX_AREA } from './builder.js'
 
 const HOTBAR = [MOSS, SOIL, STONE, RUBBLE, PLANKS, TIMBER, BRICK, GLASS, LAMP]
+const BANNER_PATTERNS = ['Plain', 'Striped', 'Crossed', 'Bordered']
+const DYE_NAMES = ['White', 'Light grey', 'Grey', 'Black', 'Brown', 'Red', 'Orange', 'Yellow', 'Lime', 'Green', 'Cyan', 'Light blue', 'Blue', 'Purple', 'Magenta', 'Pink']
 /** What cooks into what on a campfire. */
 const COOKS = { [VENISON]: ROAST, [TROUT]: GRILLED, [EEL]: GRILLED }
 const DAY_LENGTH = 600 // seconds for a full day
@@ -189,6 +194,28 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v))
 
 const root_card = (cover) => cover.querySelector('.vv-card')
 
+/**
+ * Draws a shaped block's boxes as a small 3D picture (the same slanted view as a cube): each box shows its
+ * top and its two near sides, with the picture cut to where that part of the box is in the cell.
+ */
+function boxesIcon(g, atlas, B, src) {
+  const boxes = boxesFor(B.shape, 0, 0).slice().sort((a, b) => a[1] - b[1] || (b[0] - b[2]) - (a[0] - a[2]))
+  const part = (tile, m, x0, y0, x1, y1, dark) => {
+    const [sx, sy] = src(tile)
+    const w = (x1 - x0) * 16, h = (y1 - y0) * 16
+    if (w <= 0 || h <= 0) return
+    g.setTransform(...m)
+    g.drawImage(atlas, sx + x0 * 16, sy + y0 * 16, w, h, x0 * 16, y0 * 16, w, h)
+    if (dark) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(x0 * 16, y0 * 16, w, h) }
+  }
+  for (const [x0, y0, z0, x1, y1, z1] of boxes) {
+    part(B.tiles[0], [0.875, -0.4375, 0.875, 0.4375, 2, 9 + 14 * (1 - y1)], x0, z0, x1, z1, 0)
+    part(B.tiles[1], [0.875, 0.4375, 0, 0.875, 2 + 14 * x0, 9 - 7 * x0], z0, 1 - y1, z1, 1 - y0, 0.22)
+    part(B.tiles[1], [0.875, -0.4375, 0, 0.875, 2 + 14 * z1, 9 + 7 * z1], x0, 1 - y1, x1, 1 - y0, 0.4)
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0)
+}
+
 /** Draws a block as a small 3D icon (or a flat picture for plants) on a 32x32 canvas. */
 function drawIcon(canvas, atlas, id) {
   const g = canvas.getContext('2d')
@@ -203,6 +230,7 @@ function drawIcon(canvas, atlas, id) {
     g.drawImage(atlas, sx, sy, 16, 16, 2, 2, 28, 28)
     return
   }
+  if (B.icon === 'boxes') { boxesIcon(g, atlas, B, src); return }
   if (B.icon === 'post') {
     const [sx, sy] = src(B.tiles[0])
     g.drawImage(atlas, sx, sy, 16, 16, 12, 2, 8, 28)
@@ -279,13 +307,31 @@ export class Game {
       sound: (k, m) => this.sfx.play(k, m),
       changed: () => this.drawHotbar(),
       slot: () => this.slot,
+      nearbyChests: () => this.chestsNear(6),
+      known: () => this.known,
+      pinned: () => this.pin,
+      setPin: (id) => { this.pin = id; this.drawPin(); this.editsDirty = true },
+      masterwork: (id, mw) => { this.flash(mw.extra ? `A masterwork! A ${BLOCKS[id].name.toLowerCase()} with a charm already set` : `A lucky batch: one extra ${BLOCKS[id].name.toLowerCase()}`); this.sfx.play('treasure') },
     })
+    this.known = new Set()
+    this.hist = new History()
+    this.clip = null
+    this.wandA = null
+    this.pin = null
+    this.pinEl = document.createElement('div')
+    this.pinEl.className = 'vv-pinned'
+    this.pinEl.hidden = true
+    this.root.append(this.pinEl)
     this.map = new MapView(this.root)
     this.journal = new Journal(this.root, this.sfx)
     this.journal.onChange(() => this.drawJournal())
     this.sleepEl = document.createElement('div')
     this.sleepEl.className = 'vv-sleep'
     this.root.append(this.sleepEl)
+    this.signLabel = document.createElement('div')
+    this.signLabel.className = 'vv-signlabel'
+    this.signLabel.hidden = true
+    this.root.append(this.signLabel)
     this.mining = null
     this.atlas = makeAtlas()
     this.tileCols = tileColors(this.atlas)
@@ -353,6 +399,20 @@ export class Game {
           <input class="vv-psearch" type="text" placeholder="Search blocks…">
           <div class="vv-grid"></div>
           <div class="vv-talk"></div>
+          <div class="vv-signedit" hidden>
+            <input class="vv-signtext" type="text" maxlength="120" placeholder="What does it say?">
+            <div class="vv-signbtns"><button class="tk-button primary vv-signok">Write</button><button class="tk-button vv-signno">Cancel</button></div>
+          </div>
+          <div class="vv-mail" hidden></div>
+          <div class="vv-bpedit" hidden>
+            <input class="vv-bpname" type="text" maxlength="40" placeholder="Name this blueprint">
+            <textarea class="vv-bptext" rows="5" placeholder="Paste a blueprint here, or copy an area with the builder wand and press Make from copy"></textarea>
+            <div class="vv-signbtns">
+              <button class="tk-button vv-bpmake">Make from copy</button><button class="tk-button primary vv-bpuse">Use this text</button>
+              <button class="tk-button vv-bpsave">Save to list</button><button class="tk-button vv-bpclose">Close</button>
+            </div>
+            <div class="vv-bplist"></div>
+          </div>
         </div>
       </div>
       <div class="vv-cover">
@@ -497,6 +557,11 @@ export class Game {
     // what single blocks remember (which way they face, open or shut, text): "x,y,z" -> { f, v, t, p, s }
     this.states = loadStates(fresh ? null : this.opts.load(`save.states.${this.seedText}`))
     this.world.states = this.states
+    this.hist = new History()
+    this.clip = null
+    this.wandA = null
+    this.home = null; this.mail = []; this.bestComfort = 0; this.lastMailDay = null; this.gardenBest = -1; this.room = null; this.mailSeq = 0
+    this.world.recorder = (x, y, z, o, os) => this.hist.record(x, y, z, o, os)
     this.lastSavedStates = JSON.stringify(saveStates(this.states))
     this.offsets = null
     this.particles = []
@@ -518,6 +583,16 @@ export class Game {
     this.survival.restore(p?.survival || { mode: entry.mode })
     if (!p) { this.survival.bag.forEach((s) => { s.id = AIR; s.count = 0; s.wear = 0; delete s.extra }); this.survival.spawnPoint = null; this.hotbar = HOTBAR.slice() }
     this.journal.restore(p?.journal)
+    this.home = cleanHome(p?.home)
+    this.mail = cleanMail(p?.mail)
+    this.mailSeq = this.mail.reduce((n, m) => Math.max(n, m.id), 0)
+    this.bestComfort = Number.isFinite(p?.bestComfort) ? Math.max(0, Math.min(100, p.bestComfort)) : 0
+    this.lastMailDay = Number.isInteger(p?.lastMailDay) ? p.lastMailDay : null
+    this.gardenBest = Number.isInteger(p?.gardenBest) ? p.gardenBest : -1
+    this.survival.rested = Number.isFinite(p?.rested) && p.rested > 0 ? Math.min(900, p.rested) : 0
+    this.known = new Set(Array.isArray(p?.known) ? p.known.filter((n) => Number.isInteger(n) && SECRET.includes(n)) : [])
+    this.pin = Number.isInteger(p?.pin) && BLOCKS[p.pin] ? p.pin : null
+    this.drawPin()
     // planted saplings: "x,y,z" -> game time planted
     this.saplings = new Map(Array.isArray(p?.saplings) ? p.saplings.filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && Number.isFinite(e[1])) : [])
     this.folk.restore(p?.folk)
@@ -612,7 +687,7 @@ export class Game {
     }
     const p = this.player
     const pos = p.pos.map((v) => Math.round(v * 100) / 100)
-    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
+    const state = { pos, yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), fly: p.fly, time: Math.round(this.time), hotbar: this.hotbar, weather: this.weather.state(), survival: this.survival.state(), journal: this.journal.state(), known: [...(this.known || [])], pin: this.pin, home: this.home, mail: this.mail, bestComfort: this.bestComfort, lastMailDay: this.lastMailDay, gardenBest: this.gardenBest, rested: Math.round(this.survival.rested || 0), saplings: [...this.saplings], folk: this.folk.state, wardens: this.warden.state(), companion: this.creatures.petState() || this.petPending, drops: this.drops.state(), deathPos: this.deathPos, dead: this.dead || undefined, beds: [...this.beds], cooking: this.cooking.map((c) => [c.x, c.y, c.z, c.ox, c.oz, c.id, Math.round(c.t * 10) / 10]) }
     const json = JSON.stringify(state)
     if (json !== this.lastSavedPlayer) {
       this.lastSavedPlayer = json
@@ -681,6 +756,7 @@ export class Game {
         if (e.code === 'Escape' && this.menu.screen !== 'main') { e.preventDefault(); this.menu.show('main') }
         return
       }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !this.paletteOpen) { e.preventDefault(); e.stopPropagation(); this.undo(); return }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.code === 'F3') { e.preventDefault(); e.stopPropagation(); this.togglePerf(); return }
       if (this.paletteOpen) {
@@ -814,6 +890,31 @@ export class Game {
   buildPalette() {
     const grid = this.paletteEl.querySelector('.vv-grid')
     const search = this.paletteEl.querySelector('.vv-psearch')
+    const signText = this.paletteEl.querySelector('.vv-signtext')
+    signText.addEventListener('keydown', (e) => {
+      e.stopPropagation() // typing is for the box, not for walking
+      if (e.code === 'Enter') { e.preventDefault(); this.closeSign(true) }
+      else if (e.code === 'Escape') { e.preventDefault(); this.closeSign(false) }
+    })
+    const bp = (q) => this.paletteEl.querySelector(q)
+    for (const q of ['.vv-bpname', '.vv-bptext']) bp(q).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') { e.preventDefault(); this.closeBlueprint() } })
+    bp('.vv-bpmake').addEventListener('click', () => {
+      if (!this.clip) { this.flash('Copy an area first: right-click two corners with the builder wand'); return }
+      bp('.vv-bptext').value = encodeBlueprint(this.clip, bp('.vv-bpname').value)
+    })
+    bp('.vv-bpuse').addEventListener('click', () => this.useBlueprintText(bp('.vv-bptext').value))
+    bp('.vv-bpsave').addEventListener('click', () => {
+      const text = bp('.vv-bptext').value.trim(), r = decodeBlueprint(text)
+      if (r.error) { this.flash(r.error); return }
+      const name = bp('.vv-bpname').value.trim() || r.name || 'Blueprint'
+      const list = (this.opts.load('blueprints') || []).filter((b) => b.name !== name).slice(0, 29)
+      list.unshift({ name, code: text })
+      this.opts.save('blueprints', list)
+      this.drawBlueprintList()
+    })
+    bp('.vv-bpclose').addEventListener('click', () => this.closeBlueprint())
+    this.paletteEl.querySelector('.vv-signok').addEventListener('click', () => this.closeSign(true))
+    this.paletteEl.querySelector('.vv-signno').addEventListener('click', () => this.closeSign(false))
     // typing narrows the list to blocks with that in their name
     search.addEventListener('keydown', (e) => e.stopPropagation())
     search.addEventListener('input', () => {
@@ -876,6 +977,9 @@ export class Game {
     this.paletteEl.querySelector('.vv-ptitle').textContent = villager
       ? `${villager.name}, the ${PROFESSIONS[villager.prof].title}`
       : 'Choose a block for this slot'
+    this.paletteEl.querySelector('.vv-signedit').hidden = true
+    this.paletteEl.querySelector('.vv-bpedit').hidden = true
+    this.paletteEl.querySelector('.vv-mail').hidden = true
     this.paletteEl.querySelector('.vv-grid').hidden = !!villager
     this.paletteEl.querySelector('.vv-psearch').hidden = !!villager
     this.paletteEl.querySelector('.vv-talk').hidden = !villager
@@ -904,7 +1008,8 @@ export class Game {
       w.append(c, mk('b', null, have === undefined ? `×${n}` : `${n}`))
       return w
     }
-    if (greet) this.talkLine = prof.lines[Math.floor(Math.random() * prof.lines.length)]
+    if (greet) this.talkLine = v.visitor ? v.visitor.comment : prof.lines[Math.floor(Math.random() * prof.lines.length)]
+    if (greet && v.visitor?.gift) { this.give([v.visitor.gift]); v.visitor.gift = null }
     const parts = [mk('p', 'vv-say', `“${this.talkLine}”`)]
     if (!surv) {
       parts.push(mk('p', 'vv-note', 'Trading and requests work in Survival, where you have a bag to trade from.'))
@@ -935,6 +1040,30 @@ export class Game {
       trades.append(b)
     }
     parts.push(trades)
+    // recipes they teach
+    if (prof.teaches?.length) {
+      parts.push(mk('div', 'vv-cgroup', 'Recipes they teach'))
+      const lessons = mk('div', 'vv-craft')
+      for (const t of prof.teaches) {
+        const known = this.known.has(t.id)
+        const ok = !known && t.give.every(([id, n]) => this.survival.count(id) >= n)
+        const b = mk('button', 'vv-recipe' + (ok ? '' : ' vv-cant'))
+        const ins = mk('span', 'vv-ins')
+        t.give.forEach(([id, n], i) => { if (i) ins.append('+'); ins.append(icon(id, n, this.survival.count(id))) })
+        b.append(ins, mk('span', 'vv-arrow', '→'), icon(t.id, 1), mk('span', 'vv-rname', known ? `${BLOCKS[t.id].name} (known)` : BLOCKS[t.id].name))
+        b.addEventListener('mousedown', (e) => e.preventDefault())
+        b.addEventListener('click', () => {
+          if (this.known.has(t.id) || !t.give.every(([id, n]) => this.survival.count(id) >= n)) { this.flash(this.known.has(t.id) ? 'You already know that one' : 'Not enough to pay for the lesson'); return }
+          for (const [id, n] of t.give) this.survival.remove(id, n)
+          this.learn(t.id)
+          this.talkLine = 'There. Now you know how.'
+          this.drawHotbar()
+          this.drawTalk(v)
+        })
+        lessons.append(b)
+      }
+      parts.push(lessons)
+    }
     // the request
     const q = this.folk.quest(v)
     const have = this.survival.count(q.want)
@@ -961,8 +1090,59 @@ export class Game {
     el.replaceChildren(...parts)
   }
 
+  /** Learns a recipe that had to be found. */
+  learn(id) {
+    this.known.add(id)
+    this.sfx.play('treasure')
+    this.flash(`You learned how to make a ${BLOCKS[id].name.toLowerCase()}`)
+    this.editsDirty = true
+    this.drawPin()
+  }
+
+  /** Right-click a recipe scroll: it teaches a recipe you do not know yet, and is used up. */
+  readScroll() {
+    const unknown = SECRET.filter((id) => !this.known.has(id))
+    if (!unknown.length) { this.flash('You already know every recipe a scroll could teach'); return }
+    this.survival.take(this.slot)
+    this.drawHotbar()
+    this.learn(unknown[Math.floor(Math.random() * unknown.length)])
+  }
+
+  /** The pinned recipe's list on the screen: what it needs, and how much of that you have (bag and chests close by). */
+  drawPin() {
+    const el = this.pinEl
+    if (!el) return
+    const r = this.pin != null ? RECIPES.find((x) => x.out === this.pin && (!SECRET.includes(x.out) || this.known.has(x.out))) : null
+    if (!r || !this.survival.on) { el.hidden = true; return }
+    const needs = new Map()
+    for (const [, opts] of recipeLayout(r, 3)) {
+      const k = opts.join(',')
+      needs.set(k, { opts, n: (needs.get(k)?.n || 0) + 1 })
+    }
+    const stacks = [...this.survival.bag, ...this.chestsNear(6).flat()]
+    const rows = []
+    const head = document.createElement('b')
+    head.textContent = `${BLOCKS[r.out].name}${r.n > 1 ? ` ×${r.n}` : ''}`
+    rows.push(head)
+    for (const { opts, n } of needs.values()) {
+      const have = stacks.reduce((t, s) => t + (s && s.count && opts.includes(s.id) ? s.count : 0), 0)
+      const row = document.createElement('div')
+      row.className = 'vv-pinrow' + (have >= n ? ' vv-got' : '')
+      const c = document.createElement('canvas')
+      c.width = c.height = 32
+      drawIcon(c, this.atlas, opts[0])
+      const t = document.createElement('span')
+      t.textContent = `${BLOCKS[opts[0]].name}${opts.length > 1 ? ' (or similar)' : ''}  ${Math.min(have, n)}/${n}`
+      row.append(c, t)
+      rows.push(row)
+    }
+    el.replaceChildren(...rows)
+    el.hidden = false
+  }
+
   closePalette(resume) {
     this.inv.hide()
+    for (const q of ['.vv-bpedit', '.vv-mail']) { const e = this.paletteEl?.querySelector?.(q); if (e) e.hidden = true }
     this.paletteOpen = false
     this.paletteEl.hidden = true
     this.root.focus({ preventScroll: true })
@@ -1091,6 +1271,12 @@ export class Game {
       this.nightOutside = false
       this.journal.add('sleep')
       if (this.survival.on) this.survival.revive()
+      const rm = analyseRoom((a, b, c) => this.world.get(a, b, c), hit.x, hit.y + 1, hit.z, (a, c) => !!this.world.getChunk(Math.floor(a / CS), Math.floor(c / CS)))
+      if (rm && rm.comfort >= 25) {
+        this.survival.rested = 240 + rm.comfort * 3
+        this.bestComfort = Math.max(this.bestComfort || 0, rm.comfort)
+        setTimeout(() => this.flash(`Good morning. ${rm.title} bedroom: you feel rested`), 0)
+      }
       this.sleepEl.classList.remove('vv-on')
       this.sleeping = false
       this.flash('Good morning')
@@ -1153,8 +1339,9 @@ export class Game {
     const food = BLOCKS[e.id].food
     this.survival.take(this.slot)
     this.survival.feed(food * 2)
-    this.survival.heal(Math.ceil(food / 3))
+    this.survival.heal(Math.ceil(food / 3) + (BLOCKS[e.id].heal || 0))
     this.journal.add('eat')
+    if (this.room?.kind === 'kitchen' && food > 1) { this.survival.feed(2); this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}: home cooking`) } else
     this.flash(`Ate the ${BLOCKS[e.id].name.toLowerCase()}`)
     this.eating = null
     this.drawHotbar()
@@ -1376,7 +1563,12 @@ export class Game {
 
   /** How hard you hit right now. */
   attackDamage() {
-    return this.survival.on ? damageOf(this.heldTool()) : 99
+    return this.survival.on ? damageOf(this.heldTool()) + (this.heldCharms().includes('keen') ? 2 : 0) : 99
+  }
+
+  /** The charms set into the tool in your hand (see the anvil). */
+  heldCharms() {
+    return (this.survival.on && this.survival.bag[this.slot]?.extra?.charms) || []
   }
 
   /** Using what's in your hand wears it down; a tool that breaks says so. */
@@ -1418,6 +1610,7 @@ export class Game {
   }
 
   drawHotbar() {
+    if (this.pinEl) this.drawPin()
     if (!this.slotEls) {
       this.slotEls = this.hotbar.map((_, i) => {
         const s = document.createElement('div')
@@ -1457,7 +1650,7 @@ export class Game {
 
   eye() {
     const p = this.player.pos
-    return [p[0], p[1] + EYE, p[2]]
+    return [p[0], p[1] + EYE - (this.seat ? 0.4 : 0), p[2]]
   }
 
   forward() {
@@ -1516,6 +1709,14 @@ export class Game {
   }
 
   act(kind) {
+    // in Creative every click is one step that Ctrl+Z takes back whole
+    if (this.survival.on) { this.actCore(kind); return }
+    const h = (this.hist ||= new History())
+    h.begin()
+    try { this.actCore(kind) } finally { h.end() }
+  }
+
+  actCore(kind) {
     // with a line out, either button reels it in
     if (this.fishing.active && kind !== 'pick') { this.fishAction(); return }
     // aiming a lily pad, the water surface counts as something to place it on
@@ -1586,11 +1787,13 @@ export class Game {
         return
       }
     }
+    if (this.builderTool(kind, hit)) return
     if (kind === 'place') {
       if (this.eating) return
       // usable blocks come first, so what you're holding never blocks them
       if (hit && this.useBlock(hit)) return
       if (this.heldTool()?.kind === 'rod') { this.fishAction(); return }
+      if (this.selectedId() === HB.RECIPE_SCROLL && this.survival.on) { this.readScroll(); return }
       if (this.startEat()) return
     }
     if (!hit) return
@@ -1646,30 +1849,496 @@ export class Game {
       if (py + 1 >= H || !free(px, py + 1, pz)) { this.flash('There is no room for a door there'); return null }
       return [[px, py, pz, id, { f }], [px, py + 1, pz, DOOR_TOP, null]]
     }
-    if (shape === 'ladder') {
+    if (WALL_MOUNTED.includes(shape)) {
       // fixed to the wall you aimed at, or failing that to any whole block beside it
       let face = FACING_VEC.findIndex(([dx, dz]) => px + dx === hit.x && pz + dz === hit.z && py === hit.y)
       const wall = (i) => occludes(w.get(px + FACING_VEC[i][0], py, pz + FACING_VEC[i][1]))
       if (face < 0 || !wall(face)) face = [0, 1, 2, 3].find(wall) ?? -1
-      if (face < 0) { this.flash('Ladders need a wall to be fixed to'); return null }
+      if (face < 0) { this.flash(shape === 'ladder' ? 'Ladders need a wall to be fixed to' : 'That hangs on a wall'); return null }
       return [[px, py, pz, id, { f: face }]]
     }
-    // slabs and stairs sit in the top half when aimed at from below, or at the upper half of a side
+    // slabs, stairs and trapdoors sit in the top half when aimed at from below, or at the upper half of a side
     let v = 0
-    if (shape === 'slab' || shape === 'stair') {
+    if (shape === 'slab' || shape === 'stair' || shape === 'trapdoor') {
       const eye = this.eye(), d = this.forward()
       const aimY = hit.t == null ? 0 : eye[1] + d[1] * hit.t - py
-      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = 1
+      if (hit.y > py || (hit.y === py && aimY > 0.5)) v = shape === 'trapdoor' ? 2 : 1
     }
     return [[px, py, pz, id, { f, v }]]
   }
 
-  /** Opens or shuts the door at a cell (either half of it). */
+  /** Opens or shuts the door, gate or trapdoor at a cell (either half of a door). Bit 0 is "open"; a trapdoor's bit 1 (high) stays. */
   toggleDoor(hit) {
     const y = hit.id === DOOR_TOP ? hit.y - 1 : hit.y
-    const open = !(this.states.variant(hit.x, y, hit.z) & 1)
-    this.changeState(hit.x, y, hit.z, { v: open ? 1 : 0 })
-    this.sfx.play('place', BLOCKS[DOOR].sound)
+    const v = this.states.variant(hit.x, y, hit.z)
+    this.changeState(hit.x, y, hit.z, { v: v ^ 1 })
+    this.sfx.play('place', BLOCKS[hit.id === DOOR_TOP ? DOOR : hit.id].sound)
+  }
+
+  /** Sit on a stool, bench or chair: you stay there, lower, until you press a movement key. */
+  sitOn(hit) {
+    if (this.sleeping) return
+    const p = this.player
+    this.seat = { x: hit.x, y: hit.y, z: hit.z, id: hit.id }
+    p.pos = [hit.x + 0.5, hit.y, hit.z + 0.5]
+    p.vel = [0, 0, 0]
+    p.fly = false
+    p.onGround = true
+    this.flash('Sitting. Move to get up')
+  }
+
+  /** Shows the words of the sign you are looking at, under the cross hair (and hides them when you look away). */
+  showSignText(hit) {
+    const kind = hit ? shapeOf(hit.id) : null
+    const sign = WRITABLE.includes(kind) || kind === 'statue' || kind === 'clock' || kind === 'vane'
+    const blank = kind === 'statue' ? 'A statue. Right-click to choose who it shows' : `A blank ${kind === 'plate' ? 'name plate' : 'sign'}. Right-click to write on it`
+    let text = sign ? this.states.get(hit.x, hit.y, hit.z)?.t || blank : ''
+    if (kind === 'clock') text = `${String(this.clockHour ?? 0).padStart(2, '0')}:00`
+    else if (kind === 'vane') text = `Weather: ${this.windText || 'Fair'}`
+    if (this.signLabel.textContent !== text) this.signLabel.textContent = text
+    this.signLabel.hidden = !sign
+  }
+
+  /** Whether a holder (item frame, aquarium, vivarium, mount, stand) will take this block or item. */
+  holderAccepts(kind, id) {
+    if (kind === 'aquarium') return id === TROUT || id === GLOWFIN || id === EEL
+    if (kind === 'vivarium') return !!BLOCKS[id]?.plant || id === MOSS || id === MIREMOSS || id === GLOWMOSS
+    if (kind === 'bowl') return !!BLOCKS[id]?.food
+    return true
+  }
+
+  /** The id of the thing in the item frame at a cell (AIR when it is empty). */
+  frameItem(x, y, z) {
+    return this.states.get(x, y, z)?.s?.[0]?.id ?? AIR
+  }
+
+  /**
+   * Right-click an item frame. Holding something puts one of it in the frame (the thing that was there goes
+   * back to your bag, or drops); with empty hands in Survival, you take out what is in it. In Creative, the
+   * block you hold is shown, and holding what is already there empties the frame.
+   */
+  useFrame(hit) {
+    const { x, y, z } = hit
+    const was = this.frameItem(x, y, z)
+    const held = this.selectedId()
+    const surv = this.survival.on
+    const kind = shapeOf(hit.id)
+    if (held !== AIR && held !== was && !this.holderAccepts(kind, held)) {
+      this.flash(kind === 'aquarium' ? 'An aquarium holds a fish' : kind === 'vivarium' ? 'A vivarium holds something that grows' : kind === 'bowl' ? 'A bowl holds food' : 'That does not fit')
+      return
+    }
+    let now = was
+    if (held !== AIR && held !== was) now = held
+    else if (surv ? held === AIR : held === was) now = AIR
+    if (now === was) return
+    if (surv) {
+      if (now !== AIR) this.survival.take(this.slot)
+      if (was !== AIR && !this.survival.add(was)) this.drops.spawn(was, 1, x + 0.5, y + 0.5, z + 0.5)
+      this.drawHotbar()
+    }
+    this.changeState(x, y, z, { s: now === AIR ? null : [{ id: now, count: 1, wear: 0 }] })
+    this.editsDirty = true
+    this.sfx.play('place', 'wood')
+  }
+
+  /** Steps a block's small number round: the low bits (the part under `mask`) go up by one and wrap. */
+  cycleVariant(hit, mask) {
+    const v = this.states.variant(hit.x, hit.y, hit.z)
+    this.changeState(hit.x, hit.y, hit.z, { v: (v & ~mask) | (((v & mask) + 1) & mask) })
+    this.editsDirty = true
+    this.sfx.play('place', BLOCKS[hit.id].sound)
+  }
+
+  /**
+   * Curtains and banners. Holding a dye colours the cloth with it (using one up in Survival); with nothing
+   * to dye it, a banner turns to its next pattern and a curtain to its next colour.
+   */
+  useCloth(hit, kind) {
+    const { x, y, z } = hit
+    const v = this.states.variant(x, y, z)
+    const dye = DYE_IDS.indexOf(this.selectedId())
+    let next
+    if (dye >= 0) {
+      if (dye === (v & 15)) return
+      next = (v & ~15) | dye
+      if (this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+    } else if (kind === 'banner') next = (v & 15) | ((((v >> 4) & 3) + 1) % 4 << 4)
+    else next = (v & ~15) | (((v & 15) + 1) % 16)
+    this.changeState(x, y, z, { v: next })
+    this.editsDirty = true
+    this.sfx.play('place', 'soft')
+    this.flash(`${BANNER_PATTERNS[(next >> 4) & 3] && kind === 'banner' ? BANNER_PATTERNS[(next >> 4) & 3] + ' ' : ''}${DYE_NAMES[next & 15]} ${kind}`)
+  }
+
+  /** A statue shows a creature you have met: each use moves on to the next one (or back to a plain figure). */
+  useStatue(hit) {
+    const met = [...this.journal.seen.critters]
+    const was = this.states.get(hit.x, hit.y, hit.z)?.t || ''
+    const names = ['', ...met.map((n) => `Statue of the ${n}`)]
+    const next = names[(Math.max(0, names.indexOf(was)) + 1) % names.length]
+    this.changeState(hit.x, hit.y, hit.z, { t: next })
+    this.editsDirty = true
+    this.sfx.play('place', 'hard')
+    if (!met.length) this.flash('Meet some creatures and a statue can show one')
+  }
+
+  /** A music box plays a few notes (a different tune for each place it stands). */
+  playTune(hit) {
+    const scale = [392, 440, 494, 523, 587, 659, 784]
+    let seed = (hit.x * 73 + hit.y * 31 + hit.z * 17) >>> 0
+    seed = (seed ^ (seed >>> 3)) >>> 0
+    for (let i = 0; i < 8; i++) {
+      seed = (seed * 1103515245 + 12345) >>> 0
+      const f = scale[(seed >>> 16) % scale.length]
+      setTimeout(() => this.sfx.tone?.(f, 0.45, 0.07, 'triangle'), i * 260)
+    }
+  }
+
+  /** Smoke rises from fireplaces (out of the top of a chimney above one) and braziers close by. */
+  tickSmoke(dt) {
+    this.smokeWait = (this.smokeWait || 0) - dt
+    if (this.smokeWait > 0) return
+    this.smokeWait = 0.35
+    const w = this.world, pcx = Math.floor(this.player.pos[0] / CS), pcz = Math.floor(this.player.pos[2] / CS)
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = w.getChunk(pcx + dx, pcz + dz)
+        if (!c) continue
+        const d = c.data
+        for (let y = 0; y < H; y++)
+          for (let z = 0; z < CS; z++)
+            for (let x = 0; x < CS; x++) {
+              const id = d[idx(x, y, z)]
+              if (id !== HB.HEARTH && id !== HB.BRAZIER) continue
+              const wx = (pcx + dx) * CS + x, wz = (pcz + dz) * CS + z
+              let top = y
+              if (id === HB.HEARTH) while (w.get(wx, top + 1, wz) === HB.CHIMNEY) top++
+              if (Math.random() < 0.7) this.burstSmoke(wx + 0.5, top + (id === HB.HEARTH && top === y ? 1.1 : 1.05), wz + 0.5)
+            }
+      }
+  }
+
+  /** Opens the box for writing on the sign at a cell. */
+  openSign(hit) {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = hit.id === HB.HOMESTONE ? 'Name your homestead' : 'Sign'
+    el.querySelector('.vv-grid').hidden = true
+    el.querySelector('.vv-psearch').hidden = true
+    el.querySelector('.vv-talk').hidden = true
+    const box = el.querySelector('.vv-signedit'), input = el.querySelector('.vv-signtext')
+    box.hidden = false
+    input.value = hit.id === HB.HOMESTONE ? (this.home && this.home.x === hit.x && this.home.y === hit.y && this.home.z === hit.z ? this.home.name : '') : this.states.get(hit.x, hit.y, hit.z)?.t || ''
+    this.signAt = { x: hit.x, y: hit.y, z: hit.z }
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+    input.focus()
+  }
+
+  /** Writes the sign's words (or leaves them, when `write` is false) and goes back to playing. */
+  closeSign(write) {
+    const s = this.signAt
+    this.signAt = null
+    this.paletteEl.querySelector('.vv-signedit').hidden = true
+    const at = s && this.world.get(s.x, s.y, s.z)
+    if (write && s && (WRITABLE.includes(shapeOf(at)) || at === HB.HOMESTONE)) {
+      const text = this.paletteEl.querySelector('.vv-signtext').value.trim()
+      if (at === HB.HOMESTONE) {
+        this.home = { name: text.slice(0, 40) || 'Homestead', x: s.x, y: s.y, z: s.z }
+        this.flash(`Homestead named: ${this.home.name}`)
+      } else this.changeState(s.x, s.y, s.z, { t: text })
+      this.editsDirty = true
+      this.sfx.play('place', 'wood')
+    }
+    this.closePalette(true)
+  }
+
+  // ---------- the homestead ----------
+
+  /** Once a second: which room you are in, the day's mail and visitors, and where your companion likes to be. */
+  tickHome(dt) {
+    if (!this.player || !this.world) return
+    this.homeWait = (this.homeWait ?? 0) - dt
+    if (this.homeWait > 0) return
+    this.homeWait = 1
+    if (this.survival.rested > 0) this.survival.rested = Math.max(0, this.survival.rested - 1)
+    const p = this.player.pos
+    const room = analyseRoom((x, y, z) => this.world.get(x, y, z), Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]), (x, z) => !!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS)))
+    if (room && room.label !== this.room?.label) this.flash(`${room.label} · comfort ${room.comfort}${room.bonus ? `. ${room.bonus}` : ''}`)
+    this.room = room
+    if (room) { this.bestComfort = Math.max(this.bestComfort || 0, room.comfort); this.lastRoom = room }
+    // the homestead stone going missing ends the homestead
+    if (this.home && this.world.getChunk(Math.floor(this.home.x / CS), Math.floor(this.home.z / CS)) && this.world.get(this.home.x, this.home.y, this.home.z) !== HB.HOMESTONE) this.home = null
+    const day = Math.floor(this.time / DAY_LENGTH)
+    if (this.lastMailDay == null) this.lastMailDay = day
+    if (day > this.lastMailDay) { this.lastMailDay = day; this.newDay() }
+    this.tickPetSpots()
+  }
+
+  /** A new day: maybe a letter in the mailbox, maybe a visitor at the homestead. */
+  newDay() {
+    if ((this.bestComfort || 0) < 15) return
+    this.addMail(makeLetter(Math.random, { comfort: this.bestComfort, name: this.home?.name }))
+    if (this.home && this.bestComfort >= 30 && Math.random() < 0.6) {
+      const h = this.home
+      const garden = scoreGarden((x, y, z) => this.world.get(x, y, z), h.x, h.y, h.z)
+      const profs = Object.keys(PROFESSIONS)
+      this.folk.visit({
+        x: h.x, y: h.y, z: h.z, name: SENDERS[Math.floor(Math.random() * SENDERS.length)], prof: profs[Math.floor(Math.random() * profs.length)],
+        comment: visitorComment(this.lastRoom, garden), gift: this.bestComfort >= 45 ? [CRYSTAL, 1] : [GOLDGRAIN, 3],
+      })
+      this.flash('A visitor has come to the homestead')
+    }
+  }
+
+  addMail(letter) {
+    this.mail.push({ id: (this.mailSeq = (this.mailSeq || 0) + 1), ...letter })
+    while (this.mail.length > MAIL_MAX) this.mail.shift()
+  }
+
+  /** The nearest bed (at night) or fed bowl (by day) within reach of your companion becomes where it likes to be. */
+  tickPetSpots() {
+    const pet = this.creatures?.pet
+    if (!pet) return
+    const px = Math.floor(pet.pos[0]), py = Math.floor(pet.pos[1]), pz = Math.floor(pet.pos[2])
+    let best = null, bd = 1e9
+    const want = this.night ? HB.PET_BED : HB.PET_BOWL
+    for (let x = px - 10; x <= px + 10; x++)
+      for (let z = pz - 10; z <= pz + 10; z++)
+        for (let y = py - 3; y <= py + 3; y++) {
+          if (this.world.get(x, y, z) !== want) continue
+          if (want === HB.PET_BOWL && !this.frameItem(x, y, z)) continue
+          const d = Math.hypot(x - pet.pos[0], z - pet.pos[2])
+          if (d < bd) { bd = d; best = [x, y, z, want === HB.PET_BED ? 'bed' : 'bowl'] }
+        }
+    pet.spot = best
+    // a companion beside a bowl of food eats it
+    if (best && best[3] === 'bowl' && bd < 1.6) {
+      this.changeState(best[0], best[1], best[2], { s: null })
+      pet.happy = 3
+      this.flash(`${pet.tame.name} ate from the bowl`)
+      this.sfx.play('purr', pet.sp.voice)
+    }
+  }
+
+  /** The garden judge's board: scores the planting around it, and sends a prize the first time you reach each rating. */
+  judgeGarden(hit) {
+    const g = scoreGarden((x, y, z) => this.world.get(x, y, z), hit.x, hit.y, hit.z)
+    this.flash(`${g.rating}: ${g.score}/100 (${g.plants} plants of ${g.kinds} kinds)`)
+    const tier = g.score >= 70 ? 4 : g.score >= 50 ? 3 : g.score >= 30 ? 2 : -1
+    if (tier > this.gardenBest) {
+      this.gardenBest = tier
+      this.addMail({ from: 'The garden judge', text: `Your garden is rated "${g.rating}". Here is a small prize.`, gift: tier === 4 ? [SUNSTONE, 1] : tier === 3 ? [CRYSTAL, 2] : [GOLDGRAIN, 6] })
+      setTimeout(() => this.flash('The garden judge has sent you a prize: check the mailbox'), 1800)
+    }
+  }
+
+  /** Opens the mailbox: the letters, with orders to fill and gifts to take. */
+  openMail() {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = 'Mailbox'
+    for (const q of ['.vv-grid', '.vv-psearch', '.vv-talk', '.vv-signedit', '.vv-bpedit']) el.querySelector(q).hidden = true
+    el.querySelector('.vv-mail').hidden = false
+    this.drawMail()
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  drawMail() {
+    const box = this.paletteEl.querySelector('.vv-mail')
+    box.replaceChildren()
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+    if (!this.mail.length) box.append(mk('p', 'vv-note', 'No letters. Folk write once your home is lived in and comfortable, and the garden judge writes when your garden earns it.'))
+    for (const m of [...this.mail].reverse()) {
+      const row = mk('div', 'vv-letter')
+      row.append(mk('b', null, m.from), mk('p', null, m.text))
+      const btns = mk('div', 'vv-signbtns')
+      const done = () => { this.mail = this.mail.filter((x) => x.id !== m.id); this.drawMail(); this.drawHotbar() }
+      if (m.gift) {
+        const b = mk('button', 'tk-button primary', `Take ${m.gift[1]} ${BLOCKS[m.gift[0]].name}`)
+        b.addEventListener('click', () => { this.give([m.gift]); done() })
+        btns.append(b)
+      }
+      if (m.order) {
+        const [wid, wn] = m.order.want, [rid, rn] = m.order.reward
+        const have = this.survival.on ? this.survival.count(wid) : wn
+        const b = mk('button', 'tk-button primary' + (have >= wn ? '' : ' vv-cant'), `Send ${wn} ${BLOCKS[wid].name} for ${rn} ${BLOCKS[rid].name}${this.survival.on ? ` (you have ${have})` : ''}`)
+        b.addEventListener('click', () => {
+          if (this.survival.on) { if (this.survival.count(wid) < wn) { this.flash('Not enough to send'); return } this.survival.remove(wid, wn) }
+          this.give([m.order.reward])
+          this.journal.add('trade')
+          done()
+        })
+        btns.append(b)
+      }
+      const x = mk('button', 'tk-button', m.gift || m.order ? 'Throw away' : 'Done')
+      x.addEventListener('click', done)
+      btns.append(x)
+      row.append(btns)
+      box.append(row)
+    }
+    box.append((() => { const b = mk('button', 'tk-button', 'Close'); b.addEventListener('click', () => this.closePalette(true)); return b })())
+  }
+
+  // ---------- builder tools ----------
+
+  /** Takes back your latest Creative change (Ctrl+Z). */
+  undo() {
+    if (this.survival.on) { this.flash('Undo is for Creative'); return }
+    const chunks = new Set()
+    const n = this.hist.undo((x, y, z, id, st) => {
+      const ch = this.world.set(x, y, z, id, st)
+      if (ch) { chunks.add(ch.now); this.editsDirty = true }
+    })
+    for (const c of chunks) this.remesh(c)
+    this.flash(n ? `Undone: ${n} block${n === 1 ? '' : 's'}` : 'Nothing to undo')
+  }
+
+  /** Writes a copied area with its lowest corner at x, y, z. Returns how many blocks were written. */
+  pasteArea(area, x0, y0, z0) {
+    const chunks = new Set()
+    let n = 0
+    for (const c of area.cells) {
+      const ch = this.world.set(x0 + c.x, y0 + c.y, z0 + c.z, c.id, c.st)
+      if (ch) { chunks.add(ch.now); n++ }
+    }
+    for (const c of chunks) this.remesh(c)
+    if (n) this.editsDirty = true
+    return n
+  }
+
+  /**
+   * The paint brush, chisel, builder wand and blueprint book. True when the click was theirs.
+   * Brush: right-click wool, glass, clay tile, plaster or a crystal lamp for the next colour, or hold a dye
+   * (with a brush in your bag) to give it that colour. Chisel: the next style of the same block (Shift for the
+   * last). Wand (Creative): right-click two corners to copy, right-click to paste, left-click to start over.
+   */
+  builderTool(kind, hit) {
+    const id = this.selectedId()
+    const W = this.world
+    if (id === HB.WAND) {
+      if (this.survival.on) { if (kind === 'place') this.flash('The builder wand is for Creative'); return kind === 'place' }
+      if (kind === 'dig') {
+        if (!this.clip && !this.wandA) return false
+        this.clip = null; this.wandA = null
+        this.flash('Selection cleared')
+        return true
+      }
+      if (kind !== 'place' || !hit) return kind === 'place'
+      if (this.clip) {
+        const n = this.pasteArea(this.clip, hit.px, hit.py, hit.pz)
+        this.flash(n ? `Pasted ${n} blocks. Ctrl+Z takes it back` : 'Nothing could be pasted there')
+        if (n) this.sfx.play('place', 'hard')
+      } else if (!this.wandA) {
+        this.wandA = [hit.x, hit.y, hit.z]
+        this.flash('First corner set. Right-click the opposite corner')
+      } else {
+        const r = copyArea((x, y, z) => W.get(x, y, z), (x, y, z) => this.states.get(x, y, z), this.wandA, [hit.x, hit.y, hit.z])
+        this.wandA = null
+        if (r.error) this.flash(r.error)
+        else { this.clip = r; this.flash(`Copied ${r.cells.length} blocks (${r.w}×${r.h}×${r.d}). Right-click to paste, left-click to start over`) }
+      }
+      this.swing = 1
+      return true
+    }
+    if (kind !== 'place') return false
+    if (id === HB.BLUEPRINT) { this.openBlueprint(); return true }
+    if (!hit) return false
+    const dye = DYE_IDS.indexOf(id)
+    if (id === HB.BRUSH || (dye >= 0 && colourOf(hit.id))) {
+      const c = colourOf(hit.id)
+      if (!c) { const shape = shapeOf(hit.id); if (shape === 'curtain' || shape === 'banner') return false; this.flash('The brush paints wool, glass, clay tile, plaster and crystal lamps'); return true }
+      if (dye >= 0 && this.survival.on && !this.survival.count(HB.BRUSH)) { this.flash('You need a paint brush in your bag to paint with dye'); return true }
+      const to = dye >= 0 ? dye : (c.i + 1) % 16
+      const now = c.list[to]
+      if (now === hit.id) return true
+      if (this.applyChange(W.set(hit.x, hit.y, hit.z, now))) {
+        if (dye >= 0 && this.survival.on) { this.survival.take(this.slot); this.drawHotbar() }
+        this.sfx.play('place', 'soft')
+        this.swing = 1
+        this.flash(BLOCKS[now].name)
+      }
+      return true
+    }
+    if (id === HB.CHISEL) {
+      const next = chiselNext(hit.id, this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))
+      if (next === null) { this.flash('That block has no other styles'); return true }
+      const s = this.states.get(hit.x, hit.y, hit.z)
+      const keep = s ? { f: s.f, v: s.v } : null
+      if (this.applyChange(W.set(hit.x, hit.y, hit.z, next, keep))) {
+        this.sfx.play('dig', BLOCKS[next].sound)
+        this.swing = 1
+        this.flash(BLOCKS[next].name)
+      }
+      return true
+    }
+    return false
+  }
+
+  openBlueprint() {
+    const el = this.paletteEl
+    el.querySelector('.vv-ptitle').textContent = 'Blueprints'
+    el.querySelector('.vv-grid').hidden = true
+    el.querySelector('.vv-psearch').hidden = true
+    el.querySelector('.vv-talk').hidden = true
+    el.querySelector('.vv-signedit').hidden = true
+    el.querySelector('.vv-bpedit').hidden = false
+    this.drawBlueprintList()
+    this.paletteOpen = true
+    this.keys.clear()
+    this.mouse.left = this.mouse.right = false
+    this.mining = null
+    el.hidden = false
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.saveAtPause()
+  }
+
+  closeBlueprint() {
+    this.paletteEl.querySelector('.vv-bpedit').hidden = true
+    this.closePalette(true)
+  }
+
+  /** Makes blueprint text the copy waiting to be pasted with the builder wand. */
+  useBlueprintText(text) {
+    const r = decodeBlueprint(text)
+    if (r.error) { this.flash(r.error); return false }
+    this.clip = r.area
+    this.wandA = null
+    this.flash(`Blueprint ready: ${r.area.cells.length} blocks. Hold the builder wand and right-click to place it`)
+    this.closeBlueprint()
+    return true
+  }
+
+  drawBlueprintList() {
+    const box = this.paletteEl.querySelector('.vv-bplist')
+    box.textContent = ''
+    const list = this.opts.load('blueprints') || []
+    list.forEach((b, i) => {
+      const row = document.createElement('div')
+      row.className = 'vv-bprow'
+      const name = document.createElement('span')
+      name.textContent = b.name
+      const use = document.createElement('button')
+      use.className = 'tk-button'; use.textContent = 'Use'
+      use.addEventListener('click', () => this.useBlueprintText(b.code))
+      const show = document.createElement('button')
+      show.className = 'tk-button'; show.textContent = 'Show text'
+      show.addEventListener('click', () => { this.paletteEl.querySelector('.vv-bptext').value = b.code; this.paletteEl.querySelector('.vv-bpname').value = b.name })
+      const del = document.createElement('button')
+      del.className = 'tk-button'; del.textContent = 'Delete'
+      del.addEventListener('click', () => { this.opts.save('blueprints', list.filter((_, j) => j !== i)); this.drawBlueprintList() })
+      row.append(name, use, show, del)
+      box.append(row)
+    })
   }
 
   /** Right-click a bed to sleep (or set where you wake), a crafting table to craft, a campfire to cook, a chest or furnace to open. True if used. */
@@ -1681,7 +2350,18 @@ export class Game {
       return true
     }
     if (hit.id === CAMPFIRE && this.survival.on && COOKS[this.selectedId()]) { this.cookOn(hit); return true }
-    if (shapeOf(hit.id) === 'door') { this.toggleDoor(hit); return true }
+    if (OPENS.includes(shapeOf(hit.id))) { this.toggleDoor(hit); return true }
+    if (SEATS.includes(shapeOf(hit.id))) { this.sitOn(hit); return true }
+    const kind = shapeOf(hit.id)
+    if (WRITABLE.includes(kind)) { this.openSign(hit); return true }
+    if (HOLDERS[kind]) { this.useFrame(hit); return true }
+    if (kind === 'curtain' || kind === 'banner') { this.useCloth(hit, kind); return true }
+    if (kind === 'painting' && hit.id === HB.PAINTING) { this.cycleVariant(hit, 3); return true }
+    if (hit.id === HB.HOMESTONE) { this.openSign(hit); return true }
+    if (kind === 'mailbox') { this.openMail(); return true }
+    if (kind === 'board') { this.judgeGarden(hit); return true }
+    if (kind === 'statue') { this.useStatue(hit); return true }
+    if (kind === 'musicbox') { this.playTune(hit); return true }
     if (kindOf(hit.id)) {
       if (this.survival.on) this.openContainer(hit.x, hit.y, hit.z)
       else this.flash(`The ${BLOCKS[hit.id].name.toLowerCase()} is for Survival: in Creative, E has every block`)
@@ -1691,6 +2371,20 @@ export class Game {
   }
 
   // ---------- chests and furnaces ----------
+
+  /** The slot lists of the chests within `r` blocks of you (so a crafting table can use what is in them). */
+  chestsNear(r) {
+    const p = this.player?.pos, out = []
+    if (!p) return out
+    for (const [key, c] of this.containers) {
+      if (c.kind !== 'chest') continue
+      const [x, y, z] = key.split(',').map(Number)
+      if (Math.hypot(x + 0.5 - p[0], y + 0.5 - (p[1] + 1), z + 0.5 - p[2]) > r) continue
+      if (this.world.get(x, y, z) !== CHEST) continue
+      out.push(c.slots)
+    }
+    return out
+  }
 
   /** The container at a cell, made empty the first time it's needed (or if the old one was the wrong kind). */
   containerAt(x, y, z) {
@@ -1738,7 +2432,12 @@ export class Game {
       const [x, y, z] = key.split(',').map(Number)
       if (!this.world.getChunk(Math.floor(x / CS), Math.floor(z / CS))) continue
       if (this.world.get(x, y, z) !== blockOf(c.kind)) { this.spillContainer(key); continue }
-      if (c.kind !== 'furnace') continue
+      if (isStation(c)) {
+        const done = tickStation(c, this.room?.kind === 'workshop' ? dt * 1.5 : dt)
+        if (this.inv.container === c) this.inv.tick(done)
+        continue
+      }
+      if (!isFurnace(c)) continue
       const changed = tickFurnace(c, dt)
       if (this.inv.container === c) this.inv.tick(changed)
       if (c.burn > 0 && Math.random() < dt * 2) this.burstSmoke(x + 0.3 + Math.random() * 0.4, y + 1.05, z + 0.3 + Math.random() * 0.4)
@@ -1795,6 +2494,8 @@ export class Game {
 
   dig(hit, harvest = true) {
     const w = this.world
+    // what hangs in an item frame comes out with it (the block's memory goes when the block does)
+    const framed = HOLDERS[shapeOf(hit.id)] ? this.frameItem(hit.x, hit.y, hit.z) : AIR
     // a door comes apart as a whole, broken from its bottom half
     if (hit.id === DOOR_TOP) hit = { ...hit, y: hit.y - 1, id: DOOR }
     if (hit.id === DOOR && w.get(hit.x, hit.y + 1, hit.z) === DOOR_TOP) this.applyChange(w.set(hit.x, hit.y + 1, hit.z, AIR))
@@ -1812,6 +2513,7 @@ export class Game {
     if (hit.id === CACHE) this.openCache(hit)
     if (hit.id === NEST && harvest) this.breakNest(hit)
     if (kindOf(hit.id)) this.spillContainer(`${hit.x},${hit.y},${hit.z}`)
+    if (framed !== AIR && this.survival.on) this.drops.spawn(framed, 1, hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)
     const got = [hit.id]
     // plants resting on it fall too
     const above = w.get(hit.x, hit.y + 1, hit.z)
@@ -1897,7 +2599,7 @@ export class Game {
       return
     }
     const tool = this.heldTool()
-    const bt = breakTime(hit.id, tool)
+    const bt = breakTime(hit.id, tool) * (this.heldCharms().includes('swift') ? 0.65 : 1) * (this.survival.rested > 0 ? 0.85 : 1)
     m.progress += bt > 0 ? dt / bt : 1
     m.tick -= dt
     if (m.tick <= 0) {
@@ -2092,13 +2794,20 @@ export class Game {
       }
     }
 
+    // sitting: you stay on the seat until you ask to move, or the seat is gone
+    if (this.seat) {
+      const s = this.seat
+      if (fwd || side || space || shift || !SEATS.includes(shapeOf(w.get(s.x, s.y, s.z)))) this.seat = null
+      else { p.pos = [s.x + 0.5, s.y, s.z + 0.5]; v[0] = v[1] = v[2] = 0 }
+    }
+    const sitting = !!this.seat
     const before = [p.pos[0], p.pos[2]]
     const steps = Math.max(1, Math.ceil((Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2])) * dt) / 0.4))
     const h = dt / steps
     const wasGround = p.onGround
     this.stepOK = wasGround && !p.fly
-    p.onGround = false
-    for (let i = 0; i < steps; i++) {
+    if (!sitting) p.onGround = false
+    for (let i = 0; !sitting && i < steps; i++) {
       if (this.moveAxis(0, v[0] * h)) v[0] = 0
       if (this.moveAxis(2, v[2] * h)) v[2] = 0
       const vy = v[1]
@@ -2162,7 +2871,7 @@ export class Game {
   /** Whether your body is inside a ladder. */
   onLadder() {
     const p = this.player.pos
-    for (const dy of [0.2, 1.0]) if (shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))) === 'ladder') return true
+    for (const dy of [0.2, 1.0]) if (LADDERS.includes(shapeOf(this.world.get(Math.floor(p[0]), Math.floor(p[1] + dy), Math.floor(p[2]))))) return true
     return false
   }
 
@@ -2781,6 +3490,7 @@ export class Game {
 
     // outline the block being aimed at
     const hit = this.playing && !this.paletteOpen ? this.raycast() : null
+    this.showSignText(hit)
     if (hit) {
       const isP = plant(hit.id)
       const e = 0.004, i0 = isP ? 0.2 : 0, i1 = isP ? 0.8 : 1, top = isP ? 0.8 : 1
@@ -2812,9 +3522,11 @@ export class Game {
 
     const pp = p.pos
     const clock = Math.floor(((phase + 0.25) % 1) * 24)
+    this.clockHour = clock
+    this.windText = storm < 0.25 ? 'Fair' : this.weather.kind === 'snow' ? 'Snow' : this.weather.kind === 'rain' ? 'Rain' : 'Overcast'
     const biome = BIOME_NAMES[this.world.biomeAt(Math.floor(pp[0]), Math.floor(pp[2]))]
     const sky = storm < 0.25 ? '' : this.weather.kind === 'snow' ? ' · snowing' : this.weather.kind === 'rain' ? ' · raining' : ' · overcast'
-    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
+    this.info.textContent = `${biome}${sky} · ${String(clock).padStart(2, '0')}:00${this.survival.on && this.survival.charmed('compass') ? ` · facing ${FACING_NAMES[facingFromYaw(p.yaw)]}` : ''}${this.room ? ` · ${this.room.label}` : ''}${this.survival.rested > 0 ? ' · rested' : ''}${p.fly ? ' · flying' : ''}` + (this.opts.showDebug ? ` · ${Math.floor(pp[0])}, ${Math.floor(pp[1])}, ${Math.floor(pp[2])} · ${this.fps} fps` : '')
   }
 
   renderHand(proj, loc, eyeBlock) {
@@ -2981,7 +3693,7 @@ export class Game {
     try {
       const R = this.manageChunks()
       this.unstick()
-      if (this.playing) this.tickContainers(dt)
+      if (this.playing) { this.tickContainers(dt); this.tickSmoke(dt); this.tickHome(dt) }
       if (this.playing && !this.paletteOpen) {
         this.time += dt
         const simStart = performance.now()
@@ -3043,7 +3755,7 @@ export class Game {
       } else { this.sfx.setRain(0); this.sfx.tickBoss(dt, false) }
       this.swing = Math.max(0, this.swing - dt * 5)
       this.updateParticles(dt)
-      this.perf.time('map', () => this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers))
+      this.perf.time('map', () => this.map.tick(dt, this.world, this.player, this.creatures, this.wisps, this.crawlers, this.home))
       this.perf.time('draw', () => this.render(R))
       this.perf.end(began)
       this.drawPerf(R)

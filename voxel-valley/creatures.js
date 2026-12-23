@@ -132,6 +132,15 @@ export class Creatures {
       else { c.mode = 'look'; c.timer = 0.5; c.pointing = true }
       return
     }
+    // a bed or a bowl the game found nearby draws a companion that is close to home
+    if (c.spot && dist < 9) {
+      const gx = c.spot[0] + 0.5 - c.pos[0], gz = c.spot[2] + 0.5 - c.pos[2]
+      c.pointing = false
+      if (Math.hypot(gx, gz) > 0.9) { c.mode = 'walk'; c.dir = Math.atan2(-gx, -gz); c.timer = 0.4; c.hurry = false; c.resting = null }
+      else { c.mode = 'look'; c.timer = 0.6; c.resting = c.spot[3] }
+      return
+    }
+    c.resting = null
     c.pointing = false
     if (dist > 3.5) { c.mode = 'walk'; c.dir = Math.atan2(dx, dz); c.timer = 0.4; c.hurry = dist > 7 }
     else if (c.mode === 'walk') { c.mode = 'look'; c.timer = 1 + Math.random() * 2 }

@@ -3,7 +3,7 @@ import { cleanExtra, saveSlot } from './itemextra.js'
 import {
   BLOCKS, AIR, MOSS, SOIL, STONE, CANOPY, NEEDLES, GLASS, CRYSTAL, LAMP, BLOSSOM, GLOWMOSS, MIREMOSS, PLANKS,
   STONE_TILES, SUNORE, SUNSTONE, GLOWSHROOM, GOURD, TINTED, CACHE, ICE, plant, GLOOMSILK, NEST, TOOL_IDS, ROD,
-  COAL_ORE, COAL,
+  COAL_ORE, COAL, HB,
 } from './world.js'
 
 /** The hotbar is the first 9 bag slots; the rest is the inventory above it. */
@@ -67,7 +67,7 @@ export function dropOf(id) {
 const LOOT = [
   [CRYSTAL, 1, 3, 5], [SUNORE, 1, 3, 4], [LAMP, 1, 2, 3], [PLANKS, 4, 8, 3], [GLOWSHROOM, 1, 3, 3],
   [49, 1, 2, 3], [SUNSTONE, 1, 1, 1], [TINTED, 2, 4, 2], [GOURD, 1, 2, 2], [STONE_TILES, 4, 8, 2], [GLOOMSILK, 1, 2, 2],
-  [TOOL_IDS[2][0], 1, 1, 1], [TOOL_IDS[3][3], 1, 1, 0.5], [ROD, 1, 1, 1],
+  [TOOL_IDS[2][0], 1, 1, 1], [TOOL_IDS[3][3], 1, 1, 0.5], [ROD, 1, 1, 1], [HB.RECIPE_SCROLL, 1, 1, 2],
 ]
 export function rollLoot() {
   const total = LOOT.reduce((n, l) => n + l[3], 0)
@@ -184,6 +184,7 @@ export class Survival {
   wearOut(i, n = 1) {
     const s = this.bag[i], t = toolOf(s?.id)
     if (!t || !this.on) return false
+    if (s.extra?.charms?.includes('sturdy') && Math.random() < 0.5) return false
     s.wear = (s.wear || 0) + n
     if (s.wear < t.uses) return false
     s.id = AIR
@@ -205,10 +206,15 @@ export class Survival {
     return k
   }
 
+  /** Whether a charm item (a ring or amulet, see blocks.js) is anywhere in the bag: it works while you carry it. */
+  charmed(name) {
+    return this.bag.some((s) => s.count && BLOCKS[s.id]?.charm === name)
+  }
+
   /** Effort makes you hungry: sprinting, jumping, digging, fighting. */
   exert(amount) {
     if (!this.on) return
-    this.tiredness += amount
+    this.tiredness += amount * (this.charmed('hunger') ? 0.6 : 1) * (this.rested > 0 ? 0.8 : 1)
     while (this.tiredness >= 1) { this.tiredness -= 1; this.food = Math.max(0, this.food - 1) }
   }
 
@@ -266,7 +272,7 @@ export class Survival {
   tick(dt, headUnderwater) {
     if (!this.on) return false
     if (headUnderwater) {
-      this.air = Math.max(0, this.air - dt)
+      this.air = Math.max(0, this.air - dt * (this.charmed('breath') ? 0.5 : 1))
       if (this.air <= 0) {
         this.drownTick -= dt
         if (this.drownTick <= 0) { this.drownTick = 1; this.hurt(2) }
@@ -278,7 +284,7 @@ export class Survival {
     this.calm += dt
     this.exert(HUNGER_REST * dt)
     // you heal only when well fed, and healing uses up food
-    if (this.calm > 4 && this.health < MAX_HEALTH && this.food >= 14) {
+    if (this.calm > 4 && this.health < MAX_HEALTH && this.food >= (this.charmed('mending') ? 9 : 14)) {
       this.healTick -= dt
       if (this.healTick <= 0) { this.healTick = 2.5; this.health++; this.exert(0.6) }
     }

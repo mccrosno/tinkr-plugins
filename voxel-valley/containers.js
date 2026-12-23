@@ -7,8 +7,12 @@
 // The game keeps them in a Map by "x,y,z", next to the block they belong to.
 import {
   BLOCKS, AIR, CHEST, FURNACE, COAL, PLANKS, PALE_PLANKS, TIMBER, PALE, CHARWOOD, STICK,
-  VENISON, ROAST, TROUT, EEL, GRILLED, SAND, GLASS, RUBBLE, STONE, CLAY, BRICK, MUD,
+  VENISON, ROAST, TROUT, EEL, GRILLED, SAND, GLASS, RUBBLE, STONE, CLAY, BRICK, MUD, SAWBENCH,
+  PALE_PLANKS as PALE_P, BASALT, STONE_TILES, MOSSY_BRICK, SLAB_PLANKS, SLAB_STONE, STAIRS_PLANKS, STAIRS_STONE, POST, SLAB_PALE,
+  STAIRS_PALE, POST_PALE, SLAB_BRICK, STAIRS_BRICK, SLAB_TILES, STAIRS_TILES, SLAB_BASALT, STAIRS_BASALT, SLAB_MOSSY, STAIRS_MOSSY,
+  WALL_STONE, WALL_BRICK, WALL_TILES, WALL_BASALT, WALL_MOSSY, PLANKS as PLANKS_ID, HB,
 } from './world.js'
+import { STATIONS, STATION_OF_BLOCK, stationAccepts, tickStation } from './stations.js'
 import { stackOf } from './survival.js'
 import { cleanExtra, saveSlot } from './itemextra.js'
 
@@ -30,14 +34,31 @@ export const FUELS = {
 }
 const MAX_BURN = Math.max(...Object.values(FUELS))
 
-const SIZES = { chest: CHEST_SLOTS, furnace: 3 }
-const BLOCK_OF = { chest: CHEST, furnace: FURNACE }
+// The sawbench: put a block in the top slot and it is cut, as fast as you can take it, into the pieces the
+// saw is set to (a button on its screen changes which). A slab is two cuts from one block, the others one for one.
+export const S_IN = 0, S_OUT = 1
+const FAMILIES = [
+  [PLANKS_ID, SLAB_PLANKS, STAIRS_PLANKS, POST], [PALE_P, SLAB_PALE, STAIRS_PALE, POST_PALE],
+  [STONE, SLAB_STONE, STAIRS_STONE, WALL_STONE], [BRICK, SLAB_BRICK, STAIRS_BRICK, WALL_BRICK],
+  [STONE_TILES, SLAB_TILES, STAIRS_TILES, WALL_TILES], [BASALT, SLAB_BASALT, STAIRS_BASALT, WALL_BASALT],
+  [MOSSY_BRICK, SLAB_MOSSY, STAIRS_MOSSY, WALL_MOSSY],
+]
+/** What each cuttable block can be cut into, as [id, how many]; the saw's setting picks one. */
+export const CUTS = Object.fromEntries(FAMILIES.map(([base, slab, stairs, third]) => [base, [[slab, 2], [stairs, 1], [third, 1]]]))
+
+const SIZES = { chest: CHEST_SLOTS, furnace: 3, blast: 3, sawbench: 2, ...Object.fromEntries(Object.entries(STATIONS).map(([k, s]) => [k, s.ins + 1])) }
+const BLOCK_OF = { chest: CHEST, furnace: FURNACE, blast: HB.BLAST_FURNACE, sawbench: SAWBENCH, ...Object.fromEntries(Object.entries(STATIONS).map(([k, s]) => [k, s.block])) }
+/** A furnace or a blast furnace (which works twice as fast). */
+export const isFurnace = (c) => c.kind === 'furnace' || c.kind === 'blast'
+/** Whether a container is a workstation (see stations.js). */
+export const isStation = (c) => !!STATIONS[c.kind]
+const smeltTime = (f) => (f.kind === 'blast' ? SMELT_TIME / 2 : SMELT_TIME)
 
 const empty = () => ({ id: AIR, count: 0, wear: 0 })
 const isEmpty = (s) => !s || !s.count || s.id === AIR
 
 /** 'chest' or 'furnace' for a block that holds things, else null. */
-export const kindOf = (id) => (id === CHEST ? 'chest' : id === FURNACE ? 'furnace' : null)
+export const kindOf = (id) => (id === CHEST ? 'chest' : id === FURNACE ? 'furnace' : id === HB.BLAST_FURNACE ? 'blast' : id === SAWBENCH ? 'sawbench' : STATION_OF_BLOCK[id] || null)
 /** The block a kind of container is. */
 export const blockOf = (kind) => BLOCK_OF[kind]
 export const isFuel = (id) => FUELS[id] > 0
@@ -45,16 +66,43 @@ export const smeltOf = (id) => SMELTS[id] ?? null
 
 export function makeContainer(kind) {
   const c = { kind, slots: Array.from({ length: SIZES[kind] }, empty) }
-  if (kind === 'furnace') Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
+  if (kind === 'furnace' || kind === 'blast') Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
+  if (kind === 'sawbench') c.cut = 0
+  if (STATIONS[kind]) Object.assign(c, { progress: 0, making: null })
   return c
 }
 
 /** Whether a player may put this id into slot `i` (a furnace's output only gives, its fuel slot takes only fuel). */
 export function accepts(c, i, id) {
-  if (c.kind !== 'furnace') return true
+  if (c.kind === 'sawbench') return i === S_IN && !!CUTS[id]
+  if (STATIONS[c.kind]) return stationAccepts(c, i)
+  if (!isFurnace(c)) return true
   if (i === F_OUT) return false
   if (i === F_FUEL) return isFuel(id)
   return true
+}
+
+/** What the saw is set to cut the block in its top slot into: [id, count], or null when it is empty or can't be cut. */
+export function sawCut(c) {
+  const s = c.slots[S_IN]
+  const options = isEmpty(s) ? null : CUTS[s.id]
+  return options ? options[c.cut % options.length] : null
+}
+
+/** Cuts everything in the top slot the saw can, as far as the output slot has room. True if anything changed. */
+export function sawProcess(c) {
+  let changed = false
+  for (let guard = 0; guard < 200; guard++) {
+    const cut = sawCut(c)
+    if (!cut) break
+    const [id, n] = cut, out = c.slots[S_OUT]
+    if (!isEmpty(out) && (out.id !== id || out.count + n > stackOf(id))) break
+    if (isEmpty(out)) c.slots[S_OUT] = { id, count: n, wear: 0 }
+    else out.count += n
+    if (!--c.slots[S_IN].count) c.slots[S_IN] = empty()
+    changed = true
+  }
+  return changed
 }
 
 /** Whether a furnace has something it can smelt and room for what that makes. */
@@ -90,12 +138,12 @@ export function tickFurnace(f, dt) {
       changed = true
     }
     let step = Math.min(dt, f.burn)
-    if (can) step = Math.min(step, SMELT_TIME - f.progress)
+    if (can) step = Math.min(step, smeltTime(f) - f.progress)
     f.burn = Math.max(0, f.burn - step)
     dt -= step
     if (!can) continue
     f.progress += step
-    if (f.progress < SMELT_TIME - 1e-6) continue
+    if (f.progress < smeltTime(f) - 1e-6) continue
     const into = SMELTS[f.slots[F_IN].id]
     const out = f.slots[F_OUT]
     if (isEmpty(out)) f.slots[F_OUT] = { id: into, count: 1, wear: 0 }
@@ -109,7 +157,7 @@ export function tickFurnace(f, dt) {
 
 /** How lit a furnace is (0–1) and how far along the current item is (0–1), for the screen. */
 export function furnaceLevels(f) {
-  return { fire: f.burn > 0 && f.burnMax > 0 ? Math.min(1, f.burn / f.burnMax) : 0, done: Math.min(1, f.progress / SMELT_TIME) }
+  return { fire: f.burn > 0 && f.burnMax > 0 ? Math.min(1, f.burn / f.burnMax) : 0, done: Math.min(1, f.progress / smeltTime(f)) }
 }
 
 /** Empties a container, returning what was in it as [id, count, wear, extra] (for spilling into the world). */
@@ -120,7 +168,8 @@ export function takeAll(c) {
     if (!isEmpty(s)) out.push(s.extra ? [s.id, s.count, s.wear || 0, s.extra] : [s.id, s.count, s.wear || 0])
     c.slots[i] = empty()
   }
-  if (c.kind === 'furnace') Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
+  if (isFurnace(c)) Object.assign(c, { burn: 0, burnMax: 0, progress: 0, cooking: AIR })
+  if (STATIONS[c.kind]) Object.assign(c, { progress: 0, making: null })
   return out
 }
 
@@ -134,7 +183,9 @@ export function saveContainers(map) {
   for (const [key, c] of map) {
     const o = { kind: c.kind, slots: c.slots.map((s) => (isEmpty(s) ? null : saveSlot(s))) }
     // an empty chest needs no saving: it is made again when opened
-    if (c.kind === 'furnace') Object.assign(o, { burn: round(c.burn), burnMax: round(c.burnMax), progress: round(c.progress) })
+    if (isFurnace(c)) Object.assign(o, { burn: round(c.burn), burnMax: round(c.burnMax), progress: round(c.progress) })
+    else if (c.kind === 'sawbench') o.cut = c.cut
+    else if (STATIONS[c.kind]) o.progress = round(c.progress || 0)
     else if (o.slots.every((s) => s === null)) continue
     out[key] = o
   }
@@ -178,13 +229,17 @@ export function loadContainers(raw, strict = false) {
     }
     const c = makeContainer(v.kind)
     c.slots = slots.map((s) => s || empty())
-    if (v.kind === 'furnace') {
+    if (v.kind === 'sawbench') c.cut = Number.isInteger(v.cut) && v.cut >= 0 && v.cut < 3 ? v.cut : 0
+    if (STATIONS[v.kind]) c.progress = num(v.progress, 0, 600)
+    if (v.kind === 'furnace' || v.kind === 'blast') {
       c.burnMax = num(v.burnMax, 0, MAX_BURN)
       c.burn = num(v.burn, 0, c.burnMax)
-      c.progress = num(v.progress, 0, SMELT_TIME - 0.01)
+      c.progress = num(v.progress, 0, smeltTime(c) - 0.01)
       c.cooking = isEmpty(c.slots[F_IN]) ? AIR : c.slots[F_IN].id
     }
     map.set(key, c)
   }
   return map
 }
+
+export { tickStation }

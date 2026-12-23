@@ -9,9 +9,10 @@
 // and work the same way, with Shift+click moving things between it and your bag.
 import { BLOCKS, AIR } from './world.js'
 import { HOTBAR_SLOTS, BAG_SLOTS, stackOf, toolOf } from './survival.js'
-import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes } from './recipes.js'
-import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels } from './containers.js'
-import { displayName } from './itemextra.js'
+import { RECIPES, matchRecipe, recipeSize, layout, recipeGroups, searchRecipes, isKnown } from './recipes.js'
+import { F_IN, F_FUEL, F_OUT, accepts, isFuel, smeltOf, furnaceLevels, S_IN, CUTS, sawCut, sawProcess, isFurnace, isStation, tickStation } from './containers.js'
+import { STATIONS, stationProgress } from './stations.js'
+import { displayName, masterwork } from './itemextra.js'
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag)
@@ -72,6 +73,8 @@ export class Inventory {
     this.grid = Array.from({ length: size * size }, empty)
     this.container = null
     this.cursor = null
+    // at a crafting table the recipe book can also draw on the chests close by
+    this.nearby = size === 3 && this.host.nearbyChests ? this.host.nearbyChests() : []
     this.open = true
     this.el.hidden = false
     this.render()
@@ -118,12 +121,14 @@ export class Inventory {
 
   /** The furnace ran for a frame: its bars move, and the slots are drawn again if they changed. */
   tick(changed) {
-    if (!this.open || this.container?.kind !== 'furnace') return
+    if (!this.open || !this.container || !(isFurnace(this.container) || isStation(this.container))) return
     if (changed) { this.render(); return }
     this.drawLevels()
   }
 
   drawLevels() {
+    if (!this.progEl) return
+    if (isStation(this.container)) { this.progEl.style.width = `${Math.round(stationProgress(this.container) * 100)}%`; return }
     if (!this.fireEl) return
     const { fire, done } = furnaceLevels(this.container)
     this.fireEl.style.height = `${Math.round(fire * 100)}%`
@@ -207,6 +212,17 @@ export class Inventory {
     const toBag = [[HOTBAR_SLOTS, BAG_SLOTS], [0, HOTBAR_SLOTS]]
     if (arr === this.grid || (box && arr === box)) this.pour(s, this.bag, toBag)
     else if (box && this.container.kind === 'chest') this.pour(s, box, [[0, box.length]])
+    else if (box && isStation(this.container)) {
+      // anything goes into the inputs; the rest moves between hotbar and bag
+      const ins = STATIONS[this.container.kind].ins
+      this.pour(s, box, [[0, ins]])
+      if (s.count && s === arr[i]) this.pour(s, this.bag, i < HOTBAR_SLOTS ? [[HOTBAR_SLOTS, BAG_SLOTS]] : [[0, HOTBAR_SLOTS]])
+    }
+    else if (box && this.container.kind === 'sawbench') {
+      // anything the saw can cut goes in its top slot; the rest moves between hotbar and bag
+      if (CUTS[s.id]) this.pour(s, box, [[S_IN, S_IN + 1]])
+      if (s.count && s === arr[i] && !CUTS[s.id]) this.pour(s, this.bag, i < HOTBAR_SLOTS ? [[HOTBAR_SLOTS, BAG_SLOTS]] : [[0, HOTBAR_SLOTS]])
+    }
     else {
       const before = s.count
       if (box && smeltOf(s.id) != null) this.pour(s, box, [[F_IN, F_IN + 1]])
@@ -236,7 +252,9 @@ export class Inventory {
     if (e.shiftKey) {
       let made = 0
       while (made < 64 && this.result() === r && this.host.survival.hasRoom(r.out)) {
-        let left = r.n
+        const mw = this.lucky(r.out)
+        let left = r.n + (mw?.bonus || 0)
+        if (mw?.extra && this.host.survival.add(r.out, 0, mw.extra)) left--
         while (left > 0 && this.host.survival.add(r.out)) left--
         if (left > 0) this.host.dropAtFeet(r.out, left, 0)
         this.consume()
@@ -246,13 +264,23 @@ export class Inventory {
     } else {
       const c = this.cursor
       if (c && (c.id !== r.out || c.count + r.n > stackOf(r.out))) return
-      if (c) c.count += r.n
-      else this.cursor = { id: r.out, count: r.n, wear: 0 }
+      const mw = this.lucky(r.out)
+      const n = Math.min(stackOf(r.out), r.n + (mw?.bonus || 0) + (c ? c.count : 0))
+      if (c) c.count = n
+      else this.cursor = { id: r.out, count: n, wear: 0, ...(mw?.extra ? { extra: mw.extra } : {}) }
       this.consume()
       this.host.crafted(r.out)
     }
     this.host.sound('place', BLOCKS[r.out].sound)
     this.after()
+  }
+
+  /** The chance of a masterwork for what is being crafted: null for an ordinary result (and says so when it is lucky). */
+  lucky(id) {
+    if (!this.host.survival?.on) return null
+    const mw = masterwork(!!toolOf(id), BLOCKS[id].name, this.host.random ? this.host.random() : Math.random())
+    if (mw) this.host.masterwork?.(id, mw)
+    return mw
   }
 
   consume() {
@@ -264,20 +292,22 @@ export class Inventory {
   }
 
   result() {
-    return matchRecipe(this.grid.map((s) => (isEmpty(s) ? AIR : s.id)), this.size)
+    return matchRecipe(this.grid.map((s) => (isEmpty(s) ? AIR : s.id)), this.size, this.host.known?.())
   }
 
   after() {
+    if (this.container?.kind === 'sawbench') sawProcess(this.container)
+    else if (this.container && isStation(this.container)) tickStation(this.container, 0)
     this.host.changed()
     this.render()
   }
 
   // ---------- recipe book ----------
 
-  /** How many of an id you have, in your bag and the crafting grid. */
+  /** How many of an id you have, in your bag, the crafting grid and any chests nearby. */
   have(id) {
     let n = 0
-    for (const s of [...this.bag, ...this.grid]) if (!isEmpty(s) && s.id === id) n += s.count
+    for (const s of [...this.bag, ...this.grid, ...(this.nearby || []).flat()]) if (!isEmpty(s) && s.id === id) n += s.count
     return n
   }
 
@@ -297,7 +327,8 @@ export class Inventory {
     if (!this.canMake(r)) return
     for (let i = 0; i < this.grid.length; i++) if (!isEmpty(this.grid[i])) { this.giveBack(this.grid[i]); this.grid[i] = empty() }
     for (const [cell, opts] of layout(r, this.size)) {
-      const slot = this.bag.find((s) => !isEmpty(s) && opts.includes(s.id))
+      // your bag first, then the chests nearby
+      const slot = [this.bag, ...(this.nearby || [])].map((a) => a.find((s) => !isEmpty(s) && opts.includes(s.id))).find(Boolean)
       if (!slot) continue
       this.grid[cell] = { id: slot.id, count: 1, wear: 0 }
       if (!--slot.count) Object.assign(slot, empty())
@@ -379,13 +410,42 @@ export class Inventory {
     const c = this.container, box = c.slots
     const top = el('div', 'vv-invtop')
     const head = el('div', 'vv-invhead')
-    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : 'Furnace'))
+    head.append(el('b', null, c.kind === 'chest' ? 'Chest' : c.kind === 'sawbench' ? 'Sawbench' : c.kind === 'blast' ? 'Blast furnace' : STATIONS[c.kind]?.name || 'Furnace'))
     top.append(head)
     this.fireEl = this.progEl = null
     if (c.kind === 'chest') {
       const grid = el('div', 'vv-igrid')
       for (let i = 0; i < box.length; i++) grid.append(this.slotEl(box, i))
       top.append(grid)
+      return top
+    }
+    if (isStation(c)) {
+      const st = STATIONS[c.kind]
+      const row = el('div', 'vv-craftrow')
+      for (let i = 0; i < st.ins; i++) row.append(this.slotEl(box, i))
+      const prog = el('div', 'vv-fprog')
+      this.progEl = el('i')
+      prog.append(this.progEl)
+      row.append(prog, this.slotEl(box, st.ins, ' vv-out'))
+      top.append(row, el('div', 'vv-invnote', st.hint))
+      this.drawLevels()
+      return top
+    }
+    if (c.kind === 'sawbench') {
+      const row = el('div', 'vv-craftrow')
+      const inEl = this.slotEl(box, S_IN)
+      if (isEmpty(box[S_IN])) inEl.title = 'A block to cut: planks of either kind, stone, brick, stone tiles, basalt or mossy brick'
+      const cut = sawCut(c)
+      const options = isEmpty(box[S_IN]) ? null : CUTS[box[S_IN].id]
+      const btn = el('button', 'vv-btn vv-small', cut ? `Cutting: ${BLOCKS[cut[0]].name}${cut[1] > 1 ? ` ×${cut[1]}` : ''}` : 'Saw: put a block in')
+      btn.title = 'Click to change what the saw cuts'
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault(); e.stopPropagation()
+        c.cut = (c.cut + 1) % (options ? options.length : 3)
+        this.after()
+      })
+      row.append(inEl, btn, this.slotEl(box, 1, ' vv-out'))
+      top.append(row)
       return top
     }
     const row = el('div', 'vv-craftrow')
@@ -430,6 +490,7 @@ export class Inventory {
     craft.append(grid, el('span', 'vv-carrow', '→'), outEl)
     top.append(head, craft)
     if (this.size === 2) top.append(el('div', 'vv-invnote', 'Bigger things need a crafting table: craft one, place it and right-click it.'))
+    else if (this.nearby?.length) top.append(el('div', 'vv-invnote', `The recipe book also uses what is in the ${this.nearby.length === 1 ? 'chest' : this.nearby.length + ' chests'} nearby.`))
     return top
   }
 
@@ -465,7 +526,7 @@ export class Inventory {
   fillBook(list, find) {
     list.replaceChildren()
     let group = ''
-    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name))
+    const shown = new Set(searchRecipes(find, (id) => BLOCKS[id].name, this.host.known?.()))
     const sorted = RECIPES.map((r, i) => ({ r, i, ok: this.canMake(r) })).filter((x) => shown.has(x.r)).sort((a, b) => (a.r.group === b.r.group ? b.ok - a.ok || a.i - b.i : 0))
     if (!sorted.length) list.append(el('div', 'vv-invnote', 'No recipe matches that.'))
     for (const { r, ok } of sorted) {
@@ -487,7 +548,11 @@ export class Inventory {
       }
       const name = el('span', 'vv-bname', `${BLOCKS[r.out].name}${r.n > 1 ? ` ×${r.n}` : ''}`)
       if (big) name.append(el('small', null, ' · needs a crafting table'))
-      row.append(ic, name, shape)
+      const pinned = this.host.pinned?.() === r.out
+      const pin = el('button', 'vv-pin' + (pinned ? ' vv-on' : ''), pinned ? 'Unpin' : 'Pin')
+      pin.title = 'Pin this recipe: what it needs, and what you are missing, stays on screen while you play'
+      pin.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); this.host.setPin?.(pinned ? null : r.out); this.renderBook() })
+      row.append(ic, name, shape, pin)
       row.title = ok ? 'Click to lay it out in the grid' : big ? 'Use a crafting table for this one' : 'You don\'t have what it takes yet'
       row.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); if (ok) this.fill(r) })
       list.append(row)
